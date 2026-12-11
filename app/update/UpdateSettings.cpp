@@ -20,10 +20,16 @@ const QString kSkipped = QStringLiteral("updates/skipped");
 const QString kLastCheck = QStringLiteral("updates/lastCheck");
 const QString kHintShown = QStringLiteral("updates/hintShown");
 
+// Self-hosted update channel: this fork's GitHub Releases replace the upstream
+// `mitcad/Mitcad` channel (docs/fork-self-update.md). The release manifest and
+// downloads are verified against the public key built into packaging/update-key.txt.
+const QString kForkRepo = QStringLiteral("wodeya163/MitcadToME");
 const QString kStableManifest =
-    QStringLiteral("https://github.com/mitcad/Mitcad/releases/latest/download/update-manifest.json");
+    QStringLiteral("https://github.com/" ) + kForkRepo +
+    QStringLiteral("/releases/latest/download/update-manifest.json");
 // Unauthenticated: one request a day stays far below GitHub's rate limit.
-const QString kReleases = QStringLiteral("https://api.github.com/repos/mitcad/Mitcad/releases?per_page=20");
+const QString kReleases = QStringLiteral("https://api.github.com/repos/") + kForkRepo +
+                          QStringLiteral("/releases?per_page=20");
 
 // The tests' variables (docs/updates.md#the-test-hooks), which only a build with
 // MITCAD_UPDATE_TEST_HOOKS reads.
