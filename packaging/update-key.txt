@@ -1,7 +1,13 @@
 # SPDX-License-Identifier: MIT
-# The public Ed25519 key of Mitcad's releases: a line of 64 hex digits,
-# which `mitcad-release public-key` prints for the release key
-# (docs/updates.md); two lines while the key changes. Mitcad verifies
-# every update manifest and download with them; the build reads them from
-# here (CMake: MITCAD_UPDATE_KEY_FILE).
+# Public Ed25519 release keys (one 64-hex digit line each) that this build
+# trusts when verifying update manifests and downloads (CMake:
+# MITCAD_UPDATE_KEY_FILE). See docs/fork-self-update.md.
+#
+# First line: this fork's own release key (self-hosted channel, wodeya163/MitcadToME).
+# The matching private seed is kept off the repository, in a secure local secret
+# file (e.g. E:\sc_tools\mitcad-fork-release.key); it must never be committed.
+#
+# Second line: the upstream mitcad/Mitcad release key, retained as a fallback
+# trust anchor. Remove it if this build must only accept the fork's own releases.
+b2321553f3955af33eb3e59503410edee5d8d13604c515ee613989a078b0f32d
 32747b4657788add18c157ff5db1010f5882d5f056fd05b829e7041c102c7aa9
