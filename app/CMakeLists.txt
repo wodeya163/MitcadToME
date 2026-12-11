@@ -718,7 +718,7 @@ endif()
 # (report/ReportCenter.hpp): an issue list's address (".../issues") or a
 # template with {title} and {body}. The setting reports/issueUrl overrides
 # it. The default is the issue page README.md names.
-set(MITCAD_ISSUE_URL "https://github.com/mitcad/Mitcad/issues" CACHE STRING
+set(MITCAD_ISSUE_URL "https://github.com/wodeya163/MitcadToME/issues" CACHE STRING
     "The issue tracker feedback and error reports open (an issue list's address, or a template with {title} and {body})")
 target_compile_definitions(mitcad PRIVATE MITCAD_ISSUE_URL="${MITCAD_ISSUE_URL}")
 # Help › User Guide (mitcad#1032) opens docs/user-guide.md in the public
@@ -738,7 +738,7 @@ else()
   set(mitcad_guide_ref "v${PROJECT_VERSION}")
 endif()
 target_compile_definitions(mitcad PRIVATE
-  MITCAD_GUIDE_URL="https://github.com/mitcad/Mitcad/blob/${mitcad_guide_ref}/docs/user-guide.md")
+  MITCAD_GUIDE_URL="https://github.com/wodeya163/MitcadToME/blob/${mitcad_guide_ref}/docs/user-guide.md")
 # The guide's translations (mitcad#4011): docs/user-guide.<code>.md, opened
 # instead in that interface language (framework/UserGuide.hpp), the English
 # guide otherwise. Their codes, comma separated.
