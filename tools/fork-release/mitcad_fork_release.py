@@ -262,7 +262,8 @@ def _api(method: str, url: str, token: str, body=None, raw=None, content_type=No
 
 
 def upload_release(repo: str, tag: str, manifest_path: str, assets: list,
-                   prerelease: bool = False):    token = _github_token()
+                   prerelease: bool = False):
+    token = _github_token()
     if not token:
         raise SystemExit("no GitHub token: set MITCAD_GITHUB_TOKEN or sign in to git credential")
     # Reuse an existing release for the tag, else create one.
