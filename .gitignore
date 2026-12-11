@@ -29,3 +29,9 @@ CMakeUserPresets.json
 /private/
 __pycache__/
 *.pyc
+
+# Fork release private keys and secrets (never commit)
+*.release.key
+mitcad-fork-release.key
+secrets/
+*.pem
