@@ -52,6 +52,7 @@ import json
 import os
 import subprocess
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -267,8 +268,13 @@ def upload_release(repo: str, tag: str, manifest_path: str, assets: list,
     if not token:
         raise SystemExit("no GitHub token: set MITCAD_GITHUB_TOKEN or sign in to git credential")
     # Reuse an existing release for the tag, else create one.
-    st, rel = _api("GET", f"https://api.github.com/repos/{repo}/releases/tags/{tag}", token)
-    if st == 404:
+    rel = None
+    try:
+        st, rel = _api("GET", f"https://api.github.com/repos/{repo}/releases/tags/{tag}", token)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+    if rel is None:
         st, rel = _api("POST", f"https://api.github.com/repos/{repo}/releases", token,
                        body={"tag_name": tag, "name": tag, "target_commitish": "main",
                              "prerelease": prerelease, "body": "MitcadToME fork release."})
