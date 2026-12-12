@@ -318,7 +318,7 @@ void MainWindow::createStartPage() {
   host.issuesUrl = issueList();
   // The version's release page; nothing is fetched (GitHub's releases of
   // the repository README.md names, the tag v<version>).
-  host.releaseUrl = QStringLiteral("https://github.com/mitcad/Mitcad/releases/tag/v%1").arg(host.version);
+  host.releaseUrl = QStringLiteral("https://github.com/wodeya163/MitcadToME/releases/tag/v%1").arg(host.version);
   m_startPage = new StartPage(m_viewer, std::move(host));
   if (m_cloud != nullptr) {
     connect(m_cloud, &CloudController::accountChanged, m_startPage, &StartPage::cloudAccountChanged);
