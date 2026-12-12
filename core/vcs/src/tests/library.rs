@@ -76,7 +76,7 @@ fn default_cache_preserves_the_application_root_and_legacy_cli_revisions() {
         assert_eq!(cache.root, PathBuf::from(root));
         assert!(cache.extra.is_empty());
     } else {
-        assert!(cache.root.ends_with("Mitcad/Mitcad/libraries"));
+        assert!(cache.root.ends_with("MitcadToME/MitcadToME/libraries"));
         let base = cache
             .root
             .parent()
@@ -85,7 +85,7 @@ fn default_cache_preserves_the_application_root_and_legacy_cli_revisions() {
             .unwrap()
             .parent()
             .unwrap();
-        assert_eq!(cache.extra, [base.join("mitcad/libraries")]);
+        assert_eq!(cache.extra, [base.join("MitcadToME/libraries")]);
     }
     assert!(LibraryCache::new("explicit-cache").extra.is_empty());
 }
