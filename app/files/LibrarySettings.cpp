@@ -26,7 +26,7 @@ QList<LibrarySource> defaultLibrarySources() {
   // Where Mitcad's own parts library is published; fetched only when the
   // user asks (Auto-update is off). (The community index went with
   // mitcad#4070: the Community library of MitCad Cloud took its place.)
-  return {{QStringLiteral("https://github.com/mitcad/parts.git"), true, false}};
+  return {{QStringLiteral("https://github.com/wodeya163/parts.git"), true, false}};
 }
 
 QString retiredCommunityIndex() { return QStringLiteral("https://github.com/mitcad/community-index.git"); }
