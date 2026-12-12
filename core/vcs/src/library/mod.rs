@@ -544,7 +544,7 @@ impl Default for LibraryCache {
             // revisions readable; future fetches use the shared application cache.
             cache
                 .extra
-                .push(Self::data_root().join("mitcad").join("libraries"));
+                .push(Self::data_root().join("MitcadToME").join("libraries"));
         }
         cache
     }
@@ -654,8 +654,8 @@ impl LibraryCache {
     pub fn default_root() -> PathBuf {
         Self::environment_root().unwrap_or_else(|| {
             Self::data_root()
-                .join("Mitcad")
-                .join("Mitcad")
+                .join("MitcadToME")
+                .join("MitcadToME")
                 .join("libraries")
         })
     }
@@ -669,8 +669,8 @@ impl LibraryCache {
             .map(PathBuf::from)
             .unwrap_or_else(|| {
                 Self::data_root()
-                    .join("Mitcad")
-                    .join("Mitcad")
+                    .join("MitcadToME")
+                    .join("MitcadToME")
                     .join("print-library")
             })
     }
