@@ -66,7 +66,7 @@ bool updatesDisabledByAdministrator() {
   }
 #ifdef _WIN32
   // Not QSettings' default format, which tests point at an INI file.
-  const QSettings policy(QStringLiteral(R"(HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Mitcad\Mitcad)"),
+  const QSettings policy(QStringLiteral(R"(HKEY_LOCAL_MACHINE\SOFTWARE\Policies\MitcadToME\MitcadToME)"),
                          QSettings::NativeFormat);
   if (policy.value(QStringLiteral("DisableUpdateCheck"), 0).toInt() != 0) {
     return true;
