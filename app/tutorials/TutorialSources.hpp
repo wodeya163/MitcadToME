@@ -23,7 +23,7 @@
 namespace mitcad {
 
 // The public repository of tutorials, the default source.
-inline constexpr char kPublicTutorials[] = "https://github.com/mitcad/tutorials.git";
+inline constexpr char kPublicTutorials[] = "https://github.com/wodeya163/tutorials.git";
 
 struct TutorialSettings {
   QStringList sources; // in the order the user added them
