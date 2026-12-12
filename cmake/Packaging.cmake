@@ -146,14 +146,14 @@ install(FILES "${mitcad_render_install}/oidn/share/doc/OpenImageDenoise/LICENSE.
 # "Mitcad", which the updater and the uninstaller look for; the vendor's key
 # Software\<vendor> is the same key in either spelling (the registry ignores
 # case).
-set(CPACK_PACKAGE_NAME "MitCad")
-set(CPACK_PACKAGE_VENDOR "MitCad developers")
-set(CPACK_PACKAGE_CONTACT "MitCad developers <devs@mitcad.org>")
+set(CPACK_PACKAGE_NAME "MitCadToME")
+set(CPACK_PACKAGE_VENDOR "wodeya163")
+set(CPACK_PACKAGE_CONTACT "https://github.com/wodeya163/MitcadToME")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_DESCRIPTION}")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(mitcad_package_name "mitcad-${MITCAD_VERSION_TEXT}-windows-x64")
 set(CPACK_PACKAGE_FILE_NAME "${mitcad_package_name}")
-set(CPACK_PACKAGE_INSTALL_DIRECTORY "Mitcad")
+set(CPACK_PACKAGE_INSTALL_DIRECTORY "MitcadToME")
 set(CPACK_RESOURCE_FILE_LICENSE "${PROJECT_SOURCE_DIR}/LICENSE")
 set(CPACK_GENERATOR "NSIS;ZIP")
 set(CPACK_ARCHIVE_COMPONENT_INSTALL OFF)
@@ -167,10 +167,10 @@ set(CPACK_STRIP_FILES OFF)
 # the .mitcad file type and an uninstall of an earlier version in the same
 # scope before the new one is put in.
 set(CPACK_MODULE_PATH "${PROJECT_SOURCE_DIR}/packaging/windows" ${CMAKE_MODULE_PATH})
-set(CPACK_NSIS_DISPLAY_NAME "MitCad ${MITCAD_VERSION_TEXT}")
-set(CPACK_NSIS_PACKAGE_NAME "MitCad")
+set(CPACK_NSIS_DISPLAY_NAME "MitCadToME ${MITCAD_VERSION_TEXT}")
+set(CPACK_NSIS_PACKAGE_NAME "MitCadToME")
 set(CPACK_NSIS_INSTALLED_ICON_NAME "bin\\\\mitcad.exe")
-set(CPACK_PACKAGE_EXECUTABLES "mitcad" "MitCad")
+set(CPACK_PACKAGE_EXECUTABLES "mitcad" "MitCadToME")
 # NSIS wants backslashes; CPackConfig.cmake is parsed again, so they are doubled.
 string(REPLACE "/" "\\\\" mitcad_nsis_filetype "${PROJECT_SOURCE_DIR}/packaging/windows/filetype.nsh")
 string(REPLACE "/" "\\\\" mitcad_nsis_icon "${PROJECT_SOURCE_DIR}/app/branding/mitcad.ico")
@@ -194,7 +194,7 @@ include(CPack)
 # environment: MITCAD_RELEASE_KEY (64 hex digits) or MITCAD_RELEASE_KEY_FILE
 # (a file of them), read by mitcad-release when the target runs; never a
 # CMake variable or a file of the repository.
-set(MITCAD_RELEASE_URL "https://github.com/mitcad/Mitcad/releases" CACHE STRING
+set(MITCAD_RELEASE_URL "https://github.com/wodeya163/MitcadToME/releases" CACHE STRING
     "Where releases are published: <url>/download/v<version>/<file>, notes at <url>/tag/v<version>")
 # Not CPACK_PACKAGE_FILE_NAME: include(CPack) leaves the source package's name in it.
 set(mitcad_installer "${mitcad_package_name}.exe")
