@@ -224,17 +224,17 @@ fn cache_root() -> PathBuf {
     let base = if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
-            .map(|d| d.join("MitCad").join("Cache"))
+            .map(|d| d.join("MitcadToME").join("Cache"))
     } else if cfg!(target_os = "macos") {
-        home.map(|h| h.join("Library").join("Caches").join("MitCad"))
+        home.map(|h| h.join("Library").join("Caches").join("MitcadToME"))
     } else {
         std::env::var_os("XDG_CACHE_HOME")
             .filter(|d| !d.is_empty())
             .map(PathBuf::from)
             .or_else(|| home.map(|h| h.join(".cache")))
-            .map(|d| d.join("mitcad"))
+            .map(|d| d.join("MitcadToME"))
     };
-    base.unwrap_or_else(|| std::env::temp_dir().join("mitcad"))
+    base.unwrap_or_else(|| std::env::temp_dir().join("MitcadToME"))
 }
 
 fn known() -> std::sync::MutexGuard<'static, HashMap<String, PathBuf>> {
