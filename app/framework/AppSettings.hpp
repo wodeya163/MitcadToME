@@ -21,7 +21,9 @@ inline QString storedApplicationName() {
 #ifdef MITCAD_3DXWARE_PREVIEW
   return QStringLiteral("MitCad 3DxWare Test");
 #else
-  return QStringLiteral("Mitcad");
+  // Fork: independent settings/data key, isolated from the upstream Mitcad
+  // baseline (separate registry path and local data folder).
+  return QStringLiteral("MitcadToME");
 #endif
 }
 
