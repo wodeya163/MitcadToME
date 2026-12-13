@@ -952,7 +952,30 @@ QVector<InputDef> sideInputs(const QString& suffix, std::function<bool(const Com
                                           : QObject::tr("Taper Angle %1").arg(name),
                            ValueKind::Angle, QStringLiteral("0 deg"))
                     .withTooltip(QObject::tr("Positive widens the profile away from the start"))
-                    .withVisible(taperShown));
+                    .withVisible(taperShown)
+                    // Taper angle ring about the extrusion direction, as the
+                    // Revolve's angle ring: drag the knob to lean the walls, the
+                    // value bound to this Taper Angle input.
+                    .withManipulator([suffix](const CommandState& state,
+                                              const CommandContext& context) -> std::optional<Manipulator> {
+                      auto base = extrudeBase(state, context);
+                      if (!base) {
+                        return std::nullopt;
+                      }
+                      gp_Dir axis = base->second;
+                      const bool one = state.choice(QStringLiteral("direction")) == kOneSide;
+                      const bool turned = (one && state.checked(QStringLiteral("flip"))) || !suffix.isEmpty();
+                      if (turned) {
+                        axis.Reverse();
+                      }
+                      Manipulator handle = ring(base->first, axis);
+                      // Taper within ±89° (radians): keeps the walls off the
+                      // axis' perpendicular so the feature does not collapse.
+                      const double kMaxTaper = 89.0 * std::acos(-1.0) / 180.0;
+                      handle.minimum = -kMaxTaper;
+                      handle.maximum = kMaxTaper;
+                      return handle;
+                    }));
   // Taper Edges beside it, and the sets of edges it leans (mitcad#3910).
   inputs += taperEdgeInputs(suffix, name, taperShown);
   return inputs;
