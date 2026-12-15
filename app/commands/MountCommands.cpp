@@ -44,10 +44,16 @@
 #include <QStringList>
 #include <QtLogging>
 
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRep_Builder.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopoDS_Edge.hxx>
+#include <TopoDS_Face.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
@@ -61,6 +67,7 @@
 #include "../framework/CommandRegistry.hpp"
 #include "../framework/Json.hpp"
 #include "../framework/ModelShapes.hpp"
+#include "../library/FastenerMatch.hpp"
 #include "../library/MountFrames.hpp"
 #include "CommandSupport.hpp"
 #include "GridCells.hpp"
@@ -71,6 +78,9 @@ namespace {
 const QString kRoot = QStringLiteral("C0");
 const QString kAt = QStringLiteral("at");
 const QString kFrame = QStringLiteral("frame");
+// Bolt length (mm) bound to the view's arrow handle; the closed table's row
+// follows the nearest standard length.
+const QString kLength = QStringLiteral("length");
 const QString kToward = QStringLiteral("at_toward");
 // The active component's occurrence path from the root, kept as the
 // command starts ({path}): its own planes are Place On's.
@@ -189,6 +199,118 @@ QJsonArray xyzJson(double x, double y, double z) { return QJsonArray{x, y, z}; }
 
 // The part's frames as the manifest lists them.
 QVector<MountFrameInfo> framesOf(const MountPart& part) { return mountFramesOf(part.frames); }
+
+// A picked round hole/shaft: its bore diameter and axis in the active
+// component's coordinates; none when the pick is no round face or rim.
+struct HolePick {
+  double diameter = 0.0;
+  gp_Pnt origin;
+  gp_Dir axis;
+};
+
+std::optional<HolePick> holePick(const SelectionItem& item, const CommandContext& context) {
+  const auto axis = cmd::axisOf(item, context);
+  if (!axis) {
+    return std::nullopt;
+  }
+  const TopoDS_Shape shape = context.itemShape(item);
+  if (shape.IsNull()) {
+    return std::nullopt;
+  }
+  double radius = 0.0;
+  try {
+    TopExp_Explorer faces(shape, TopAbs_FACE);
+    if (faces.More()) {
+      const BRepAdaptor_Surface surface(TopoDS::Face(faces.Current()));
+      if (surface.GetType() == GeomAbs_Cylinder) {
+        radius = surface.Cylinder().Radius();
+      }
+    }
+    if (!(radius > 0.0)) {
+      TopExp_Explorer edges(shape, TopAbs_EDGE);
+      if (edges.More()) {
+        const BRepAdaptor_Curve curve(TopoDS::Edge(edges.Current()));
+        if (curve.GetType() == GeomAbs_Circle) {
+          radius = curve.Circle().Radius();
+        }
+      }
+    }
+  } catch (const std::exception&) {
+    return std::nullopt;
+  }
+  if (!(radius > 0.0)) {
+    return std::nullopt;
+  }
+  return HolePick{radius * 2.0, axis->first, axis->second};
+}
+
+// Whether the part is a bolt/stud family whose closed table groups by d and L.
+bool isBoltFamily(const MountPart& part) { return fastenerTable(part.table).ok; }
+
+// Match the picked hole to a Size group and set the closed-table row. Takes the
+// group's first standard length for now; the length indicator / thickness step
+// refines it later. No change when no compliant group fits. `tapped` is true for
+// a threaded hole (matched by major diameter), false for a clearance bore.
+void matchBoltToHole(MountPart& part, const HolePick& hole, bool tapped) {
+  const FastenerTable table = fastenerTable(part.table);
+  if (!table.ok) {
+    return;
+  }
+  const FastenerSizeGroup* group = matchFastenerSize(table, hole.diameter, tapped);
+  if (!group || group->lengths.isEmpty()) {
+    return;
+  }
+  const QString row = fastenerRowName(*group, group->lengths.first());
+  if (row.isEmpty()) {
+    return;
+  }
+  part.library.insert(QStringLiteral("config"), row);
+}
+
+// Resolved bolt family for the part: the parsed table, the chosen Size group
+// index (-1 when none) and the current closed row's length.
+struct BoltMatch {
+  FastenerTable table;
+  int group = -1;
+  std::optional<double> length;
+};
+
+BoltMatch boltMatch(const MountPart& part) {
+  BoltMatch out;
+  out.table = fastenerTable(part.table);
+  if (!out.table.ok) {
+    return out;
+  }
+  const QString row = str(part.library, "config");
+  for (int i = 0; i < out.table.groups.size(); ++i) {
+    if (const std::optional<double> length = lengthOfRow(out.table.groups[i], row)) {
+      out.group = i;
+      out.length = length;
+      return out;
+    }
+  }
+  out.group = 0; // no closed row chosen yet: first Size group
+  return out;
+}
+
+// Snap the dragged target to the group's nearest standard length and write the
+// closed row back. Returns the chosen standard length (nullopt when none).
+std::optional<double> applyBoltLength(MountPart& part, const BoltMatch& match, double target) {
+  if (match.group < 0) {
+    return std::nullopt;
+  }
+  const FastenerSizeGroup& group = match.table.groups[match.group];
+  const std::optional<double> length = nearestStandardLength(group, target);
+  if (!length) {
+    return std::nullopt;
+  }
+  const QString row = fastenerRowName(group, *length);
+  if (row.isEmpty()) {
+    return std::nullopt;
+  }
+  part.library.insert(QStringLiteral("config"), row);
+  return length;
+}
 
 // The frame chosen (the first when none is, or Automatic).
 MountFrameInfo chosenFrame(const MountPart& part, const CommandState& state) {
@@ -1848,6 +1970,19 @@ CommandDef mountPartCommand(const std::shared_ptr<MountPart>& part, DocumentHost
                 // On a grid a foot stands on, the cells clicked chosen or
                 // taken out (mitcad#3997).
                 pickCells(*part, item, state, context);
+                // Adaptive fastener: a bolt/stud snaps its Size to the picked
+                // hole. Clearance bore for now (largest d that fits through);
+                // threaded-hole matching follows the model's thread query.
+                if (isBoltFamily(*part)) {
+                  if (const std::optional<HolePick> hole = holePick(item, context)) {
+                    matchBoltToHole(*part, *hole, false);
+                    const BoltMatch match = boltMatch(*part);
+                    if (match.length) {
+                      state.setValue(kLength, *match.length);
+                      state.setExpression(kLength, QStringLiteral("%1 mm").arg(*match.length));
+                    }
+                  }
+                }
               },
               // A click on the face picked already picks it again where it
               // is now (mitcad#3997: another cell of an edge or a grid),
@@ -1892,6 +2027,44 @@ CommandDef mountPartCommand(const std::shared_ptr<MountPart>& part, DocumentHost
           .withTooltip(QObject::tr("About the frame's Z; on a grid in quarter turns")),
       valueInput(QStringLiteral("offset"), QObject::tr("Offset"), ValueKind::Length, QStringLiteral("0 mm"))
           .withTooltip(QObject::tr("Along the frame's Z: a gap from what it is on")),
+      // Bolt/stud length: the arrow handle along the picked hole axis drags it;
+      // the value snaps to the Size group's nearest standard length and writes
+      // the closed-table row back (mitcad fastener adaptive placement).
+      valueInput(kLength, QObject::tr("Length"), ValueKind::Length, QStringLiteral("0 mm"))
+          .withTooltip(QObject::tr("Bolt length; the arrow handle drags it, snapped to a standard length"))
+          .withVisible([part](const CommandState&) { return isBoltFamily(*part); })
+          .withManipulator([part](const CommandState& state,
+                                  const CommandContext& context) -> std::optional<Manipulator> {
+            if (!isBoltFamily(*part)) {
+              return std::nullopt;
+            }
+            const Selection& items = state.items(kAt);
+            if (items.isEmpty()) {
+              return std::nullopt;
+            }
+            const std::optional<HolePick> hole = holePick(items.first(), context);
+            if (!hole) {
+              return std::nullopt;
+            }
+            Manipulator handle = cmd::arrow(hole->origin, hole->axis);
+            handle.scale = cmd::itemsScale(items, context);
+            return handle;
+          })
+          .withOnChange([part](CommandState& state, const CommandContext&) {
+            const BoltMatch match = boltMatch(*part);
+            if (match.group < 0) {
+              return;
+            }
+            const double target = state.value(kLength);
+            if (!std::isfinite(target)) {
+              return;
+            }
+            const std::optional<double> length = applyBoltLength(*part, match, target);
+            if (length) {
+              state.setValue(kLength, *length);
+              state.setExpression(kLength, QStringLiteral("%1 mm").arg(*length));
+            }
+          }),
       checkInput(QStringLiteral("flip"), QObject::tr("Flip"))
           .withTooltip(QObject::tr("The plane's other side, or the hole's other end")),
       // mitcad#3997: a library component's origins hidden unless asked.
@@ -1923,6 +2096,11 @@ CommandDef mountPartCommand(const std::shared_ptr<MountPart>& part, DocumentHost
     const QVector<MountFrameInfo> frames = framesOf(*part);
     if (!frames.isEmpty() && state.choice(kFrame).isEmpty()) {
       state.setChoice(kFrame, kAutoFrame); // mitcad#3997
+    }
+    const BoltMatch initial = boltMatch(*part);
+    if (initial.length) {
+      state.setValue(kLength, *initial.length);
+      state.setExpression(kLength, QStringLiteral("%1 mm").arg(*initial.length));
     }
     QStringList names;
     for (const MountFrameInfo& frame : frames) {
