@@ -1457,7 +1457,9 @@ target_sources(mitcad PRIVATE
   library/OptionChooser.cpp
   library/OptionChooser.hpp
   library/PartOptions.cpp
-  library/PartOptions.hpp)
+  library/PartOptions.hpp
+  library/FastenerMatch.cpp
+  library/FastenerMatch.hpp)
 # The suppliers' articles of a library part's row as a table behind a
 # button (mitcad#979): Insert from Library, Library Components and Edit Options….
 target_sources(mitcad PRIVATE
