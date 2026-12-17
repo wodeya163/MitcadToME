@@ -40,9 +40,11 @@
 #include <vector>
 
 #include <QColor>
+#include <QHash>
 #include <QObject>
 #include <QStringList>
 #include <QtLogging>
+#include <QtMath>
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -69,6 +71,7 @@
 #include "../framework/ModelShapes.hpp"
 #include "../library/FastenerMatch.hpp"
 #include "../library/MountFrames.hpp"
+#include "../library/PartOptions.hpp"
 #include "CommandSupport.hpp"
 #include "GridCells.hpp"
 
@@ -310,6 +313,126 @@ std::optional<double> applyBoltLength(MountPart& part, const BoltMatch& match, d
   }
   part.library.insert(QStringLiteral("config"), row);
   return length;
+}
+
+// Family by the first segment of a linked part's library path
+// ("screws/…", "nuts/…", "washers/…").
+FastenerKind linkFamilyOf(const QString& link) {
+  const QString head = link.section(QLatin1Char('/'), 0, 0);
+  if (head == QLatin1String("screws") || head == QLatin1String("bolts")) {
+    return FastenerKind::Bolt;
+  }
+  if (head == QLatin1String("nuts")) {
+    return FastenerKind::Nut;
+  }
+  if (head == QLatin1String("washers")) {
+    return FastenerKind::Washer;
+  }
+  return FastenerKind::Other;
+}
+
+// Existing bolt occurrences in the design: their occurrence path, Size and the
+// Length rows its closed table offers, read from the `configure` query.
+QList<FastenerBolt> existingBolts(const CommandContext& context) {
+  QJsonObject comps;
+  try {
+    comps = context.queryObject({{QStringLiteral("query"), QStringLiteral("components")}});
+  } catch (const std::exception&) {
+    return {};
+  }
+
+  QHash<QString, QString> linkOf;
+  for (const QJsonValue& value : comps.value(QStringLiteral("components")).toArray()) {
+    const QJsonObject component = value.toObject();
+    linkOf.insert(str(component, "uid"), str(component, "link"));
+  }
+
+  QList<FastenerBolt> bolts;
+  std::function<void(const QJsonArray&, const QString&)> walk = [&](const QJsonArray& level,
+                                                                    const QString& parent) {
+    for (const QJsonValue& value : level) {
+      const QJsonObject node = value.toObject();
+      const QString path = parent.isEmpty() ? str(node, "uid")
+                                            : parent + QLatin1Char('/') + str(node, "uid");
+      const QString component = str(node, "component");
+      if (linkFamilyOf(linkOf.value(component)) == FastenerKind::Bolt) {
+        QJsonObject configure;
+        try {
+          configure = context.queryObject({{QStringLiteral("query"), QStringLiteral("configure")},
+                                           {QStringLiteral("component"), component}});
+        } catch (const std::exception&) {
+          configure = QJsonObject();
+        }
+        const OptionsAnswer answer = optionsAnswer(configure);
+        FastenerBolt bolt;
+        bolt.occurrence = path;
+        if (const PartOption* size = answer.option(QStringLiteral("Size"))) {
+          bolt.size = size->valueText;
+        }
+        if (const PartOption* length = answer.option(QStringLiteral("Length"))) {
+          bolt.currentLength = length->value;
+          if (!std::isfinite(bolt.currentLength)) {
+            bolt.currentLength = constantNumber(length->valueText, length->unit);
+          }
+          for (const OptionValueChoice& choice : length->values) {
+            double candidate = choice.value;
+            if (!std::isfinite(candidate)) {
+              candidate = constantNumber(choice.text, length->unit);
+            }
+            if (std::isfinite(candidate)) {
+              bolt.lengths.append(candidate);
+            }
+          }
+        }
+        if (!bolt.size.isEmpty()) {
+          bolts.append(bolt);
+        }
+      }
+      walk(node.value(QStringLiteral("children")).toArray(), path);
+    }
+  };
+  walk(comps.value(QStringLiteral("occurrences")).toArray(), QString());
+  return bolts;
+}
+
+// After a washer is placed: push the same-Size bolt one standard length up so
+// it clears the washer thickness. No change when no same-Size bolt needs it.
+void linkWasherBolt(const MountPart& part, DocumentHost& host, const CommandContext& context) {
+  const FastenerTable table = fastenerTable(part.table);
+  if (table.kind != FastenerKind::Washer) {
+    return;
+  }
+  const QString washerSize = str(part.library, "config");
+  const FastenerSizeGroup* washer = nullptr;
+  for (const FastenerSizeGroup& group : table.groups) {
+    if (group.size == washerSize) {
+      washer = &group;
+      break;
+    }
+  }
+  if (!washer || !(washer->thickness > 0.0)) {
+    return;
+  }
+
+  const QList<FastenerBolt> bolts = existingBolts(context);
+  const std::optional<FastenerLink> link = linkBoltForWasher(*washer, bolts);
+  if (!link) {
+    return;
+  }
+
+  const double target = link->targetLength;
+  const QString lengthText = std::abs(target - qRound(target)) < 1e-9
+                                 ? QString::number(qRound(target))
+                                 : QString::number(target, 'g', 4);
+  const QString row = QStringLiteral("%1x%2").arg(washerSize, lengthText);
+  QJsonObject command{{QStringLiteral("cmd"), QStringLiteral("set_component_parameters")},
+                      {QStringLiteral("occurrence"), link->occurrence},
+                      {QStringLiteral("config"), row}};
+  QJsonObject result;
+  if (host.runModelCommand(command, &result)) {
+    qInfo().noquote() << QStringLiteral("Washer %1 linked bolt %2 to row %3")
+                         .arg(washerSize, link->occurrence, row);
+  }
 }
 
 // The frame chosen (the first when none is, or Automatic).
@@ -1891,6 +2014,7 @@ bool placeCells(MountPart& part, DocumentHost& host, CommandState& state, const 
     if (!placeOne(part, host, state, cellAt(base, grid, chosen.front(), active))) {
       return false;
     }
+    linkWasherBolt(part, host, context);
     clearPick(state, false);
     return true;
   }
@@ -1935,6 +2059,9 @@ bool place(MountPart& part, DocumentHost& host, CommandState& state, const Comma
   if (!placeOne(part, host, state, at)) {
     return false;
   }
+  // Adaptive fastener: a washer pushes the same-Size bolt one standard length
+  // up. No-op for bolts, nuts and parts with no matching bolt.
+  linkWasherBolt(part, host, context);
   clearPick(state, once);
   return true;
 }
