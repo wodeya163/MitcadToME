@@ -28,12 +28,45 @@ FastenerTable fastenerTable(const QJsonObject& configurations) {
   const QJsonArray rows = configurations.value(QStringLiteral("rows")).toArray();
   QHash<QString, int> groupIndex;
 
+  // Family keys, taken over every row: a bolt carries L, a washer an inner
+  // bore d1, a nut the nominal d without either.
+  bool hasLength = false;
+  bool hasInnerBore = false;
+  bool hasDiameter = false;
+
+  for (const QJsonValue& value : rows) {
+    const QJsonObject row = value.toObject();
+    if (std::isfinite(rowNumber(row, QStringLiteral("L")))) {
+      hasLength = true;
+    }
+    if (!rowOptionText(row, QStringLiteral("d1")).isEmpty()) {
+      hasInnerBore = true;
+    }
+    if (std::isfinite(rowNumber(row, QStringLiteral("d")))) {
+      hasDiameter = true;
+    }
+  }
+  if (hasLength) {
+    out.kind = FastenerKind::Bolt;
+  } else if (hasInnerBore) {
+    out.kind = FastenerKind::Washer;
+  } else if (hasDiameter) {
+    out.kind = FastenerKind::Nut;
+  }
+
   for (const QJsonValue& value : rows) {
     const QJsonObject row = value.toObject();
     const QString size = rowOptionText(row, QStringLiteral("Size"));
     const double diameter = rowNumber(row, QStringLiteral("d"));
+    const double bore = rowNumber(row, QStringLiteral("d1"));
+    const double thickness = rowNumber(row, QStringLiteral("h"));
     const double length = rowNumber(row, QStringLiteral("L"));
-    if (size.isEmpty() || !std::isfinite(diameter)) {
+    if (size.isEmpty()) {
+      continue;
+    }
+    const bool rowHasDiameter = std::isfinite(diameter);
+    const bool rowHasBore = std::isfinite(bore);
+    if (!rowHasDiameter && !rowHasBore) {
       continue;
     }
 
@@ -43,10 +76,18 @@ FastenerTable fastenerTable(const QJsonObject& configurations) {
     } else {
       gi = static_cast<int>(out.groups.size());
       groupIndex.insert(size, gi);
-      out.groups.push_back(FastenerSizeGroup{size, diameter, {}, {}});
+      out.groups.push_back(FastenerSizeGroup{size, 0.0, 0.0, 0.0, {}, {}});
     }
     FastenerSizeGroup& group = out.groups[gi];
-    group.diameter = diameter;
+    if (rowHasDiameter) {
+      group.diameter = diameter;
+    }
+    if (rowHasBore) {
+      group.bore = bore;
+    }
+    if (std::isfinite(thickness)) {
+      group.thickness = thickness;
+    }
 
     if (std::isfinite(length)) {
       if (!group.lengthRow.contains(length)) {
@@ -62,7 +103,7 @@ FastenerTable fastenerTable(const QJsonObject& configurations) {
   }
 
   out.ok = std::any_of(out.groups.begin(), out.groups.end(), [](const FastenerSizeGroup& group) {
-    return group.diameter > 0.0;
+    return group.diameter > 0.0 || group.bore > 0.0;
   });
   return out;
 }
@@ -130,6 +171,30 @@ std::optional<double> lengthOfRow(const FastenerSizeGroup& group, const QString&
     if (it.value() == rowName) {
       return it.key();
     }
+  }
+  return std::nullopt;
+}
+
+std::optional<FastenerLink> linkBoltForWasher(const FastenerSizeGroup& washer,
+                                              const QList<FastenerBolt>& bolts) {
+  if (washer.size.isEmpty() || !(washer.thickness > 0.0)) {
+    return std::nullopt;
+  }
+  for (const FastenerBolt& bolt : bolts) {
+    if (bolt.size != washer.size) {
+      continue;
+    }
+    if (!(bolt.currentLength > 0.0) || bolt.lengths.isEmpty()) {
+      continue;
+    }
+    const FastenerSizeGroup lengths{washer.size, 0.0, 0.0, 0.0, bolt.lengths, {}};
+    const double need = bolt.currentLength + washer.thickness;
+    const std::optional<double> target = standardLengthAtLeast(lengths, need);
+    // Already long enough (or only the same row): leave this bolt alone.
+    if (!target || *target <= bolt.currentLength + 1e-9) {
+      continue;
+    }
+    return FastenerLink{bolt.occurrence, *target};
   }
   return std::nullopt;
 }
