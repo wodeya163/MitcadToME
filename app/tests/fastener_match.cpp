@@ -51,6 +51,28 @@ const char* kBoltTable = R"({
   ]
 })";
 
+// A hex nut table: nominal d, no length, no inner bore row option.
+const char* kNutTable = R"({
+  "options": ["Size"],
+  "closed": true,
+  "parameters": ["d", "m", "s"],
+  "rows": [
+    {"name": "M3", "values": {"Size": "'M3'", "d": "3 mm"}},
+    {"name": "M6", "values": {"Size": "'M6'", "d": "6 mm"}}
+  ]
+})";
+
+// A spring washer table: inner bore d1, outer d2, thickness h; no d, no L.
+const char* kWasherTable = R"({
+  "options": ["Size"],
+  "closed": true,
+  "parameters": ["d1", "d2", "h"],
+  "rows": [
+    {"name": "M3", "values": {"Size": "'M3'", "d1": "3.1 mm", "d2": "6.2 mm", "h": "0.8 mm"}},
+    {"name": "M6", "values": {"Size": "'M6'", "d1": "6.1 mm", "d2": "10.2 mm", "h": "1.6 mm"}}
+  ]
+})";
+
 const FastenerSizeGroup* groupNamed(const FastenerTable& table, const QString& size) {
   for (const FastenerSizeGroup& group : table.groups) {
     if (group.size == size) {
@@ -94,6 +116,26 @@ void sizeMatchTests() {
   CHECK(matchFastenerSize(table, 0.0, false) == nullptr);
 }
 
+void kindTests() {
+  CHECK(fastenerTable(parse(kBoltTable)).kind == FastenerKind::Bolt);
+  CHECK(fastenerTable(parse(kNutTable)).kind == FastenerKind::Nut);
+  CHECK(fastenerTable(parse(kWasherTable)).kind == FastenerKind::Washer);
+
+  // The washer groups by Size with its inner bore d1 and thickness h (no d, no L).
+  const FastenerTable washer = fastenerTable(parse(kWasherTable));
+  CHECK(washer.ok);
+  CHECK(washer.groups.size() == 2);
+  const FastenerSizeGroup* w3 = groupNamed(washer, QStringLiteral("M3"));
+  const FastenerSizeGroup* w6 = groupNamed(washer, QStringLiteral("M6"));
+  CHECK(w3 != nullptr);
+  CHECK(w3->bore == 3.1);
+  CHECK(w3->thickness == 0.8);
+  CHECK(w3->lengths.isEmpty());
+  CHECK(w6 != nullptr);
+  CHECK(w6->bore == 6.1);
+  CHECK(w6->thickness == 1.6);
+}
+
 void lengthTests() {
   const FastenerTable table = fastenerTable(parse(kBoltTable));
   const FastenerSizeGroup* m6 = groupNamed(table, QStringLiteral("M6"));
@@ -113,12 +155,43 @@ void lengthTests() {
   CHECK(nearestStandardLength(*m3, 9.0).value_or(-1.0) == 10.0);
 }
 
+void linkTests() {
+  // Washer M6, thickness 1.6 mm.
+  FastenerSizeGroup washer;
+  washer.size = QStringLiteral("M6");
+  washer.bore = 6.1;
+  washer.thickness = 1.6;
+
+  // Same-Size bolt, 12 mm now; needs >= 13.6 -> first longer row 16.
+  const QList<FastenerBolt> sameSize{
+      {QStringLiteral("O3"), QStringLiteral("M6"), 12.0, {12.0, 16.0, 20.0, 25.0}}};
+  const std::optional<FastenerLink> link = linkBoltForWasher(washer, sameSize);
+  CHECK(link.has_value());
+  CHECK(link->occurrence == QStringLiteral("O3"));
+  CHECK(link->targetLength == 16.0);
+
+  // A different Size does not match.
+  const QList<FastenerBolt> otherSize{
+      {QStringLiteral("O9"), QStringLiteral("M8"), 16.0, {16.0, 20.0}}};
+  CHECK(!linkBoltForWasher(washer, otherSize).has_value());
+
+  // A bolt already at the longest offered row is left alone.
+  const QList<FastenerBolt> longest{
+      {QStringLiteral("O3"), QStringLiteral("M6"), 25.0, {12.0, 16.0, 20.0, 25.0}}};
+  CHECK(!linkBoltForWasher(washer, longest).has_value());
+
+  // No candidates.
+  CHECK(!linkBoltForWasher(washer, {}).has_value());
+}
+
 } // namespace
 
 int fastenerMatchTests() {
   parseTests();
   sizeMatchTests();
+  kindTests();
   lengthTests();
+  linkTests();
   return failures;
 }
 MITCAD_UNIT_TEST(fastenerMatchTests);
