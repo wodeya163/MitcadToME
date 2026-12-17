@@ -113,8 +113,18 @@ install(DIRECTORY "${PROJECT_SOURCE_DIR}/core/model-base/textures/" DESTINATION 
 # beside mitcad.exe, where Language.cpp looks; never the tests'
 # pseudo-language.
 get_property(mitcad_translation_files GLOBAL PROPERTY MITCAD_TRANSLATION_FILES)
-if(mitcad_translation_files)
-  install(FILES ${mitcad_translation_files} DESTINATION bin/translations)
+# Fork slim package: ship English (the source language) and Simplified Chinese
+# only; the other catalogues are dropped from the installer and fall back to
+# English at runtime. Set MITCAD_SHIP_ALL_LANGUAGES=ON to keep every language.
+set(mitcad_shipped_translations "")
+foreach(qm IN LISTS mitcad_translation_files)
+  if(MITCAD_SHIP_ALL_LANGUAGES
+      OR qm MATCHES "mitcad_en\\.qm$" OR qm MATCHES "zh_CN\\.qm$")
+    list(APPEND mitcad_shipped_translations "${qm}")
+  endif()
+endforeach()
+if(mitcad_shipped_translations)
+  install(FILES ${mitcad_shipped_translations} DESTINATION bin/translations)
 endif()
 # three.js, embedded for the web viewer (app/web/viewer).
 install(FILES "${PROJECT_SOURCE_DIR}/third_party/three/LICENSE" DESTINATION licenses/three)
