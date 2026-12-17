@@ -53,6 +53,12 @@ project(Mitcad
   DESCRIPTION "Open source parametric desktop CAD"
   LANGUAGES CXX)
 mitcad_vcpkg_compiler_cache_done()
+# Fork slim release: unreferenced static-library symbols (the bundled OCCT
+# static libs) are dropped and incremental linking is off, so the shipped PE
+# is smaller. /DEBUG still produces the PDB, which is not packaged.
+if(MSVC)
+  add_link_options("/OPT:REF" "/INCREMENTAL:NO")
+endif()
 # An internal test build's mark (tools/cloud-test-build.md, mitcad-cloud#36):
 # appended to the version the application shows and reports and to the
 # packages' names, and such a build checks for no updates. Empty for every
