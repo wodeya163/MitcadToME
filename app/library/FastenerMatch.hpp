@@ -23,11 +23,18 @@
 
 namespace mitcad {
 
+// Family read from a configuration table. A bolt/stud carries a length L; a
+// nut carries the nominal diameter d but no length and no inner bore; a washer
+// carries an inner bore d1 but no d and no L.
+enum class FastenerKind { Other, Bolt, Nut, Washer };
+
 // One nominal diameter group: every length row that shares the same Size
 // ("M6") and nominal diameter d.
 struct FastenerSizeGroup {
   QString size;          // "M6" (the Size option text)
-  double diameter = 0.0; // nominal thread diameter d, mm
+  double diameter = 0.0; // nominal thread diameter d, mm (bolt/nut)
+  double bore = 0.0;     // washer inner bore d1, mm (washer only)
+  double thickness = 0.0; // washer thickness h, mm (washer only)
   // Standard lengths L offered for this Size, ascending, de-duplicated.
   QList<double> lengths;
   // Length -> its closed-table row name ("M6x20"), to write `config` back.
@@ -39,6 +46,8 @@ struct FastenerTable {
   QList<FastenerSizeGroup> groups;
   // At least one group parsed with a positive diameter and a length list.
   bool ok = false;
+  // Family read from the rows' option keys; Other when it matches no fastener.
+  FastenerKind kind = FastenerKind::Other;
 };
 
 // Parse a component's `configurations` into Size groups. Reads Size, d and L.
@@ -65,5 +74,29 @@ QString fastenerRowName(const FastenerSizeGroup& group, double length);
 // The length a closed row name ("M6x20") stands for; nullopt when the group
 // has no such row.
 std::optional<double> lengthOfRow(const FastenerSizeGroup& group, const QString& rowName);
+
+// An existing bolt occurrence the washer may link to: its occurrence path, Size
+// text, current standard length and the length rows its closed table offers.
+struct FastenerBolt {
+  QString occurrence;
+  QString size;
+  double currentLength = 0.0;
+  QList<double> lengths;
+};
+
+// The chosen bolt and its new standard length when a washer should push the
+// bolt one standard length up.
+struct FastenerLink {
+  QString occurrence;
+  double targetLength = 0.0;
+};
+
+// Match a washer group to an existing bolt of the same Size and pick the first
+// standard length that clears the current bolt length plus the washer
+// thickness. A bolt already long enough is left alone; nullopt when no same-Size
+// bolt needs a longer row. Coaxial/spatial filtering stays with the command
+// layer, which reads the occurrence world placements.
+std::optional<FastenerLink> linkBoltForWasher(const FastenerSizeGroup& washer,
+                                              const QList<FastenerBolt>& bolts);
 
 } // namespace mitcad
