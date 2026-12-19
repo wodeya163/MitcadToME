@@ -18,7 +18,7 @@
 //! | align | axes (axes, cylinders, circles) | concentric (`offset` apart, parallel) |
 //! | align | point and plane, point and axis, axis and plane | on it (`offset` off it) |
 //! | angle | planes or axes | the angle between the normals or axes (`flip` turns a over) |
-//! | center | a (and a2); b and b2 | a's point (the middle of a and a2) on the plane midway between b and b2; with b alone on b's normal through its middle (on its axis); `parallel`: a held parallel to b (planar faces' normals along each other, an axis along the planes or along b's axis) |
+//! | center | a (and a2); b and b2 | a's point (the middle of a and a2) on the plane midway between b and b2 (faces across each other: the plane that halves their angle, mitcad#4256); with b alone on b's normal through its middle (on its axis); `parallel`: a held parallel to b (planar faces' normals along each other, an axis along the planes or along b's axis) |
 //! | tangent | plane, cylinder or sphere pairs | touching outside (`flip`: inside) |
 //! | insert | circle, circle | centres together, `offset` along b's normal, planes facing (`flip`: the same way); `lock_rotation`: a's x axis at `angle` about b's |
 //! | insert_axis | circle, circle or cylinder | a's centre on b's axis, depth free; `lock_rotation` as insert |
@@ -257,6 +257,46 @@ fn middle(a: &Transform, b: &Transform) -> Transform {
     }
 }
 
+/// The plane midway between two planar faces across each other
+/// (mitcad#4256: a profile centred on a wedge, its middle plane on the
+/// plane that halves the wedge's angle): of the two planes that halve the
+/// angles between them, the one with the faces' origins on its two sides
+/// (the one along the difference of their normals where both or neither
+/// are), through the line they meet in, its origin there nearest the
+/// middle of their origins and its x axis along that line. None for
+/// faces along each other.
+fn bisector(b: &Transform, b2: &Transform) -> Option<Transform> {
+    let [o1, _, _, n1] = frame_parts(b);
+    let [o2, _, _, n2] = frame_parts(b2);
+    let c = dot(n1, n2);
+    let det = 1.0 - c * c;
+    if det <= 1e-12 {
+        return None;
+    }
+    // The point of the line the planes meet in nearest the origins'
+    // middle: the middle moved across the line (along the normals) onto
+    // both planes.
+    let mid: Vec3 = std::array::from_fn(|i| 0.5 * (o1[i] + o2[i]));
+    let r1 = dot(n1, sub(o1, mid));
+    let r2 = dot(n2, sub(o2, mid));
+    let (s, t) = ((r1 - c * r2) / det, (r2 - c * r1) / det);
+    let p: Vec3 = std::array::from_fn(|i| mid[i] + s * n1[i] + t * n2[i]);
+    let apart = |m: Vec3| dot(m, sub(o1, p)) * dot(m, sub(o2, p)) < 0.0;
+    let minus = unit(sub(n1, n2))?;
+    let plus = unit(mitcad_vec3::add(n1, n2))?;
+    let z = if !apart(minus) && apart(plus) {
+        plus
+    } else {
+        minus
+    };
+    let x = unit(cross(n1, n2))?;
+    let y = cross(z, x);
+    Some(Transform {
+        linear: std::array::from_fn(|r| [x[r], y[r], z[r]]),
+        translation: p,
+    })
+}
+
 /// Why a row's references do not fit its type, and the reference that does
 /// not fit (`a`, `a2`, `b` or `b2`) when it is one of them: the panels show
 /// the message at that reference's field (mitcad#3495).
@@ -282,7 +322,9 @@ impl std::fmt::Display for RowMisfit {
 }
 
 /// A center row: a's point (the middle of a and a2) on the plane midway
-/// between b and b2, else on b's normal (axis) through its middle. With
+/// between b and b2 (two faces across each other: the plane that halves
+/// their angle, [`bisector`]), else on b's normal (axis) through its
+/// middle. With
 /// `parallel` (mitcad#3495: a width between two faces that also holds the
 /// direction) a is held parallel to b: two planar faces' normals along each
 /// other (one plane and the planes: two turns), an axis along the planes, a
@@ -340,31 +382,31 @@ fn center_spec(
             if b2.kind != K::Plane {
                 return Err(RowMisfit::at("b2", PLANAR));
             }
-            if !along(b, b2) {
-                return Err(RowMisfit::at(
-                    "b2",
-                    "the two faces of a center are not parallel",
-                ));
-            }
-            // The same face twice, or two faces in one plane, have no
-            // width to center in (mitcad#3530).
-            let apart = dot(sub(b2.frame.translation, b.frame.translation), z(b)).abs();
-            let size = b
-                .frame
-                .translation
-                .iter()
-                .chain(&b2.frame.translation)
-                .fold(1.0_f64, |m, v| m.max(v.abs()));
-            if apart <= LINEAR * size {
-                return Err(RowMisfit::at(
-                    "b2",
-                    "the two faces of a center lie in one plane, so there is no width between them",
-                ));
-            }
-            (
-                middle(&b.frame, &b2.frame),
-                vec![P::OriginZ(Amount::Fixed(0.0))],
-            )
+            let plane = if along(b, b2) {
+                // The same face twice, or two faces in one plane, have no
+                // width to center in (mitcad#3530).
+                let apart = dot(sub(b2.frame.translation, b.frame.translation), z(b)).abs();
+                let size = b
+                    .frame
+                    .translation
+                    .iter()
+                    .chain(&b2.frame.translation)
+                    .fold(1.0_f64, |m, v| m.max(v.abs()));
+                if apart <= LINEAR * size {
+                    return Err(RowMisfit::at(
+                        "b2",
+                        "the two faces of a center lie in one plane, so there is no width between them",
+                    ));
+                }
+                middle(&b.frame, &b2.frame)
+            } else {
+                // Faces across each other: the plane that halves their
+                // angle (mitcad#4256).
+                bisector(&b.frame, &b2.frame).ok_or_else(|| {
+                    RowMisfit::at("b2", "the two faces of a center are not parallel")
+                })?
+            };
+            (plane, vec![P::OriginZ(Amount::Fixed(0.0))])
         }
         None => (b.frame, vec![P::OriginX, P::OriginY]),
     };
@@ -502,7 +544,6 @@ pub(crate) fn row_spec(
         }
     };
     let facing = if v.flip { Sense::Same } else { Sense::Opposite };
-    let pair = format!("{} and {}", ka.as_str(), kb.as_str());
     match kind {
         ConstraintType::Align => {
             let value = value(Motion::Tz);
@@ -545,12 +586,16 @@ pub(crate) fn row_spec(
                 (K::Plane | K::Axis | K::Cylinder, p) if p.pointlike() => Ok(on(true, ka, kb)),
                 (p, K::Plane) if p.axial() => Ok(on(false, kb, ka)),
                 (K::Plane, p) if p.axial() => Ok(on(true, ka, kb)),
-                _ => Err(format!("an align row does not take a {pair}")),
+                _ => Err(
+                    "an align row takes two planes, two points, two axes, a point and a \
+                          plane or an axis, or an axis and a plane"
+                        .to_owned(),
+                ),
             }
         }
         ConstraintType::Angle => {
             if !(ka == K::Plane || ka.axial()) || !(kb == K::Plane || kb.axial()) {
-                return Err(format!("an angle row takes planes and axes, not a {pair}"));
+                return Err("an angle row takes planes and axes".to_owned());
             }
             let mut s = spec(false, Vec::new(), value(Motion::Rz));
             if v.flip {
@@ -625,34 +670,33 @@ pub(crate) fn row_spec(
                     };
                     Ok(spec(swap, parts, None))
                 }
-                _ => Err(format!(
-                    "a tangent row takes planar, cylindrical and spherical faces, not a {pair}"
-                )),
+                _ => Err("a tangent row takes planar, cylindrical and spherical faces".to_owned()),
             }
         }
+        // What each reference must be, without the kind found as a value
+        // (mitcad#4840).
         ConstraintType::Insert | ConstraintType::InsertAxis => {
             if ka != K::Circle {
-                return Err(format!(
-                    "an insert's a is a circle (a circular edge or a sketch circle), not a {}",
-                    ka.as_str()
-                ));
+                return Err(
+                    "an insert's a must be a circle (a circular edge or a sketch circle)"
+                        .to_owned(),
+                );
             }
             let lock = v.lock_rotation.then_some(P::Twist(v.angle));
             let mut parts = vec![P::OriginX, P::OriginY];
             if kind == ConstraintType::Insert {
                 if kb != K::Circle {
-                    return Err(format!(
-                        "an insert's b is a circle, not a {} (insert_axis takes a hole's face)",
-                        kb.as_str()
-                    ));
+                    return Err(
+                        "an insert's b must be a circle (insert_axis takes a hole's face)"
+                            .to_owned(),
+                    );
                 }
                 parts.extend([P::OriginZ(Amount::Fixed(v.offset)), P::Parallel(facing)]);
             } else {
                 if !kb.axial() {
-                    return Err(format!(
-                        "an axis insert's b is a cylindrical face or a circle, not a {}",
-                        kb.as_str()
-                    ));
+                    return Err(
+                        "an axis insert's b must be a cylindrical face or a circle".to_owned()
+                    );
                 }
                 parts.push(P::Parallel(Sense::Either));
             }
@@ -790,21 +834,29 @@ pub(crate) fn rigid_constraint(
     }
 }
 
-/// Whether a constraint holds between frames, and its value there.
-pub(crate) fn check(
+/// Whether a constraint holds between frames, and its value there: within
+/// [`LINEAR`] times the frames' scale, or times `agreed` where that is
+/// more (0: none): the size of the solve that placed
+/// them, whose rows hold as well as they agree (mitcad#3988: the solver
+/// takes redundant rows that agree within its conflict tolerance, 1e-6 of
+/// its size, as holding), so that a row such a solve left holds after it
+/// as the solve has it (mitcad#4511).
+pub(crate) fn check_within(
     frame_a: &Transform,
     frame_b: &Transform,
     parts: &[ConstraintPart],
     value: Option<&MotionSpec>,
+    agreed: f64,
 ) -> (bool, Option<f64>) {
     let c = rigid_constraint(frame_a, frame_b, parts, value);
     let (d, angle) = c.error();
-    let scale = 1.0
+    let scale = (1.0
         + frame_a
             .translation
             .iter()
             .chain(&frame_b.translation)
-            .fold(0.0_f64, |m, v| m.max(v.abs()));
+            .fold(0.0_f64, |m, v| m.max(v.abs())))
+    .max(agreed);
     (d <= LINEAR * scale && angle <= ANGULAR, c.measured())
 }
 
@@ -848,4 +900,25 @@ pub struct RowCheck {
     /// With a type to check: whether the references fit it, else why not
     /// ([`constraint_fits`]).
     pub fits: Option<Result<(), RowMisfit>>,
+}
+
+#[cfg(test)]
+mod agreed_tests {
+    use super::*;
+
+    /// mitcad#4511: a row 5e-4 mm off, 100 mm from the origin, does not
+    /// hold on its own frames' scale (1e-6 of 101 mm), but holds where a
+    /// solve 1300 mm across placed it (the solver takes rows that agree
+    /// within 1e-6 of its size as holding).
+    #[test]
+    fn a_row_holds_as_well_as_the_solve_that_placed_it() {
+        let a = Transform::translation([100.0, 0.0, 5e-4]);
+        let b = Transform::translation([100.0, 0.0, 0.0]);
+        let parts = [ConstraintPart::OriginZ(Amount::Fixed(0.0))];
+        assert!(!check_within(&a, &b, &parts, None, 0.0).0);
+        assert!(check_within(&a, &b, &parts, None, 1300.0).0);
+        // Farther off than that solve's tolerance, it does not.
+        let c = Transform::translation([100.0, 0.0, 2e-3]);
+        assert!(!check_within(&c, &b, &parts, None, 1300.0).0);
+    }
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! A local section's depth measured to the model (mitcad#3854, GitHub
-//! #1278; commands.md, "A local section's depth picked on a view across
+//! #1278; reference/drawing-views.md, "A local section's depth picked on a view across
 //! it"): an edge, an axis or a hole's centre picked on another view of the
 //! same base view that looks across the local section's view. The pick is
 //! kept as model topology ([`LocalDepthRef`]); whenever the views are
@@ -145,7 +145,9 @@ pub(super) fn local_owner(sheet: &DrawingSheet, id: u32) -> Option<&DrawingView>
     for _ in 0..=sheet.views.len() {
         match view.kind {
             ViewKind::Detail { parent, .. } => view = sheet.view(parent)?,
-            ViewKind::Base { .. } | ViewKind::Projected { .. } => return Some(view),
+            ViewKind::Base { .. } | ViewKind::Projected { .. } | ViewKind::Auxiliary { .. } => {
+                return Some(view);
+            }
             ViewKind::Section { .. } => return None,
         }
     }
@@ -227,6 +229,11 @@ fn pick_level<K: Kernel>(
                 Ok(level(center))
             }
             (CurveGeometry::Other { .. }, Some(PickPoint::Center) | None) => {
+                Err(DepthFault::Unsupported)
+            }
+            // Where a detail's circle cuts an edge (mitcad#4411) gives no
+            // depth of its own.
+            (_, Some(PickPoint::DetailStart | PickPoint::DetailEnd)) => {
                 Err(DepthFault::Unsupported)
             }
         };

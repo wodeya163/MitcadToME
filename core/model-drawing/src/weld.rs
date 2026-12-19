@@ -17,7 +17,12 @@
 //!
 //! In both, sizes stand left of the symbol and lengths right of it, read
 //! from below whichever way the line runs from the arrow; a fillet's,
-//! a bevel's and a J's upright leg is on the left. The circle of a weld
+//! a bevel's and a J's upright leg is on the left. A bevel with a broad
+//! root face (mitcad#4710) comes in two hands, its sloping branch on the
+//! left or on the right of its full-height upright, kept as chosen on
+//! either side of the line and whichever way the line runs; ISO 2553's
+//! identification line follows the kinds, so equal hands on both sides
+//! are symmetrical and opposite hands are not. The circle of a weld
 //! all around and the flag of a field weld are where the arrow's line
 //! meets the reference line; the tail (a fork) with its text at the
 //! line's other end. A contour (flush, convex, concave) is drawn beyond
@@ -36,6 +41,7 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use mitcad_vec3::vec2::{norm as len2, sub as sub2};
 
+use super::DecimalSeparator;
 use super::P2;
 use super::Standard;
 use super::annotate::{FilletMeasure, WeldContour, WeldKind, WeldSide, WeldSymbol, unit2};
@@ -188,6 +194,21 @@ fn parts(kind: WeldKind) -> (Vec<Part>, f64, f64) {
             ],
             1.0,
             0.25,
+        ),
+        // A bevel with a broad root face (mitcad#4710): the upright the
+        // whole height, the sloping branch leaving it at the root face's
+        // top (as the Y's branches leave its stem), toward the chamfer's
+        // hand. The hand is along the sheet's u, never mirrored by the
+        // side or the line's direction.
+        WeldKind::BevelRootFaceRight => (
+            vec![Line(-0.3, 0.0, -0.3, 1.0), Line(-0.3, 0.4, 0.3, 1.0)],
+            0.6,
+            1.0,
+        ),
+        WeldKind::BevelRootFaceLeft => (
+            vec![Line(0.3, 0.0, 0.3, 1.0), Line(0.3, 0.4, -0.3, 1.0)],
+            0.6,
+            1.0,
         ),
     }
 }
@@ -369,13 +390,15 @@ fn side_places(weld: &WeldSymbol, standard: Standard, h: f64) -> [(f64, f64); 2]
 /// away from the arrow (right when the knee is right of the tip or above
 /// it, else left); its welds, sizes, contours and finishes, the circle and
 /// flag at the knee and the tail at the line's other end, by `standard`;
-/// letters `h` high.
+/// letters `h` high. The sizes, lengths and gaps are written with the
+/// drawing's decimal separator (mitcad#4149); the tail's text as typed.
 pub fn weld_symbol(
     g: &mut Group,
     tip: P2,
     knee: P2,
     weld: &WeldSymbol,
     standard: Standard,
+    separator: DecimalSeparator,
     h: f64,
 ) {
     let dir = if knee[0] >= tip[0] { 1.0 } else { -1.0 };
@@ -399,18 +422,30 @@ pub fn weld_symbol(
     let iso_mark = weld.staggered && standard == Standard::Iso;
     let sizes: Vec<String> = sides
         .iter()
-        .map(|side| side.map(|w| size_text(w, standard)).unwrap_or_default())
+        .map(|side| {
+            side.map(|w| separator.write(&size_text(w, standard)))
+                .unwrap_or_default()
+        })
         .collect();
     let split: Vec<(String, String)> = sides
         .iter()
-        .map(|side| side.map(staggered_texts).unwrap_or_default())
+        .map(|side| {
+            side.map(|w| {
+                let (along, gap) = staggered_texts(w);
+                (separator.write(&along), separator.write(&gap))
+            })
+            .unwrap_or_default()
+        })
         .collect();
     let lengths: Vec<String> = if iso_mark {
         split.iter().map(|(along, _)| along.clone()).collect()
     } else {
         sides
             .iter()
-            .map(|side| side.map(|w| length_text(w, standard)).unwrap_or_default())
+            .map(|side| {
+                side.map(|w| separator.write(&length_text(w, standard)))
+                    .unwrap_or_default()
+            })
             .collect()
     };
     let widths: Vec<f64> = sides

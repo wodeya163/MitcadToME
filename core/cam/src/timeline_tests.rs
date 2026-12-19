@@ -32,12 +32,15 @@ fn machine(changer: ToolChanger) -> Machine {
         zones: vec![],
         tool_changer: changer,
         park: None,
+        table: None,
         lathe: None,
+        tool_change_z: None,
     }
 }
 
 fn op(name: &str, tool: u32, rpm: f64, moves: Vec<Move>) -> ProgramOp {
     ProgramOp {
+        copy: None,
         name: name.into(),
         tool: Tool::flat_end_mill(tool, 6.0),
         spindle_rpm: rpm,
@@ -47,6 +50,7 @@ fn op(name: &str, tool: u32, rpm: f64, moves: Vec<Move>) -> ProgramOp {
             moves,
             ..Default::default()
         },
+        notes: String::new(),
     }
 }
 

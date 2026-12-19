@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <map>
@@ -34,6 +35,12 @@
 #include <BRepGProp_Face.hxx>
 #include <IntCurvesFace_Intersector.hxx>
 #include <gp_Lin.hxx>
+#include <gp_Circ.hxx>
+#include <ElCLib.hxx>
+#include <ElSLib.hxx>
+#include <GeomAbs_SurfaceType.hxx>
+#include <gp_Pln.hxx>
+#include <gp_Vec.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRep_Builder.hxx>
 #include <Poly_Triangulation.hxx>
@@ -47,10 +54,15 @@
 #include <ShapeAnalysis_Surface.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
 #include <gp_Pnt2d.hxx>
+#include <IntCurveSurface_TransitionOnCurve.hxx>
+#include <IntCurvesFace_ShapeIntersector.hxx>
+#include <Precision.hxx>
+#include <TopAbs_State.hxx>
 #include <OSD_Parallel.hxx>
 // OSD_Parallel.hxx brings in windows.h on Windows, whose empty near and far
 // macros would remove those names below.
@@ -274,7 +286,16 @@ struct BoundaryIndex {
       if (BRep_Tool::Surface(probe.face).IsNull()) {
         continue;
       }
-      BRepBndLib::Add(probe.face, probe.box);
+      // From the surface and the edges' curves, not a display mesh
+      // (mitcad#4310): the window meshes its bodies for display into their
+      // own faces, and a triangulation's box ends at its nodes, which OCCT
+      // widens by the deviation it measured over the triangles, zero on a
+      // plane. A plane's box then ends up to the display deviation inside
+      // a circular rim, and a point on the face just inside the rim missed
+      // both the probe here and, as a lower bound, nearest's measurement
+      // (1 µm instead of 0 in the window; mitcad-cli makes no display
+      // meshes).
+      BRepBndLib::Add(probe.face, probe.box, false);
       probe.box.Enlarge(kNearBoundary);
       switch (BRepAdaptor_Surface(probe.face, false).GetType()) {
       case GeomAbs_Plane:
@@ -634,6 +655,9 @@ AnalysisDeviation deviation(const analysis::Deviation& d) {
   result.rms = d.rms;
   result.at = xyz(d.at);
   result.samples = d.samples;
+  result.points = d.points;
+  result.every_face = d.every_face;
+  result.seconds = d.seconds;
   return result;
 }
 
@@ -964,6 +988,12 @@ AnalysisMeasure analysis_measure(const geometry::Shape& shape, rust::Str name) {
       if (selected.count == 1 && selected.shape.ShapeType() == TopAbs_FACE) {
         result.has_boundary_length = true;
         result.boundary_length = analysis::boundary_length(selected.shape);
+        // A face's outline and holes apart (planar mitcad#4132, curved mitcad#4688).
+        if (const std::optional<analysis::BoundarySplit> split = analysis::boundary_split(selected.shape)) {
+          result.has_boundary_split = true;
+          result.outer_boundary_length = split->outer;
+          result.inner_boundary_length = split->inner;
+        }
       }
     } else if (selected.kind == "edge") {
       result.has_length = true;
@@ -1196,6 +1226,7 @@ AnalysisComparison analysis_compare_step(const ShapeList& bodies, rust::Str path
     result.a_to_b = deviation(c.a_to_b);
     result.b_to_a = deviation(c.b_to_a);
     result.max_deviation = c.max_deviation;
+    result.complete = c.complete;
     result.bounds_difference = c.bounds_difference;
     return result;
   });
@@ -1205,7 +1236,8 @@ AnalysisComparison analysis_compare_step(const ShapeList& bodies, rust::Str path
 
 AnalysisComparison analysis_compare_shapes(const ShapeList& a, const ShapeList& b,
                                            std::size_t samples, double fuzzy, double seconds,
-                                           double booleans_above) {
+                                           double booleans_above, double b_sliver_width,
+                                           double resolution) {
   return guarded("comparison", [&] {
     const std::vector<TopoDS_Shape> mine = occt(a);
     const std::vector<TopoDS_Shape> theirs = occt(b);
@@ -1217,6 +1249,9 @@ AnalysisComparison analysis_compare_shapes(const ShapeList& a, const ShapeList& 
     options.fuzzy = fuzzy;
     options.seconds = seconds;
     options.booleans_above = booleans_above;
+    options.b_sliver_width = b_sliver_width;
+    // (A point within it of the other side is measured there, mitcad#5394.)
+    options.resolution = resolution > 0.0 ? resolution : 0.0;
     const analysis::Comparison c = analysis::compare(compound(mine), compound(theirs), options);
     AnalysisComparison result{};
     result.volume_a = c.volume_a;
@@ -1228,6 +1263,7 @@ AnalysisComparison analysis_compare_shapes(const ShapeList& a, const ShapeList& 
     result.a_to_b = deviation(c.a_to_b);
     result.b_to_a = deviation(c.b_to_a);
     result.max_deviation = c.max_deviation;
+    result.complete = c.complete;
     result.bounds_difference = c.bounds_difference;
     return result;
   });
@@ -1431,6 +1467,538 @@ bool analysis_face_point(const geometry::Shape& shape, const std::vector<int>& f
   }
 }
 
+namespace {
+
+// Points inside a closed solid by rays (mitcad#4853). OCCT's solid
+// classifier checks each ray it casts against every edge whose box the
+// ray's line crosses, by an extremum between the line and the edge's curve:
+// for a B-spline edge (where two cylinders meet, an edge of a stored body)
+// that is a global search taking milliseconds, and the import's region
+// tests ask it of thousands of points (one 17-face part took 51 s for one
+// cut's regions). Here a ray from the point crosses the solid's faces
+// (IntCurvesFace_ShapeIntersector: the line against each face's surface,
+// the hits classified on the face in its parameters), and an odd number of
+// crossings is inside. A ray is used only when it is clean: every hit
+// inside its face (not on a boundary within the faces' tolerance), none
+// tangent, no two hits nearer along it than the solid's largest edge or
+// vertex tolerance (one crossing of two faces at a tolerant edge). Two
+// clean rays in different directions must agree; a point within the
+// classifier's tolerance of a face is on it (not inside), as OCCT's
+// classifier answers it. A point the rays do not settle so (no two clean
+// rays among seven, or two that disagree) is left to OCCT's classifier,
+// and so is a solid that is not closed or has a face without a surface (a
+// mesh body).
+class RayClassifier {
+public:
+  // `tolerance`: within it of a face a point is on the face (mm).
+  RayClassifier(const TopoDS_Shape& solid, double tolerance) : on_(tolerance) {
+    if (!BRep_Tool::IsClosed(solid)) {
+      return;
+    }
+    int faces = 0;
+    for (TopExp_Explorer it(solid, TopAbs_FACE); it.More(); it.Next()) {
+      TopLoc_Location location;
+      if (BRep_Tool::Surface(TopoDS::Face(it.Current()), location).IsNull()) {
+        return;
+      }
+      ++faces;
+    }
+    if (faces == 0) {
+      return;
+    }
+    double widest = 0.0;
+    for (TopExp_Explorer it(solid, TopAbs_EDGE); it.More(); it.Next()) {
+      widest = std::max(widest, BRep_Tool::Tolerance(TopoDS::Edge(it.Current())));
+    }
+    for (TopExp_Explorer it(solid, TopAbs_VERTEX); it.More(); it.Next()) {
+      widest = std::max(widest, BRep_Tool::Tolerance(TopoDS::Vertex(it.Current())));
+    }
+    apart_ = std::max(1e-6, 2.0 * widest);
+    // The faces' hits within that band of their boundaries count as on
+    // them: such a ray is not clean.
+    intersector_.Load(solid, apart_);
+    usable_ = true;
+  }
+
+  bool usable() const { return usable_; }
+
+  // IN, OUT or ON where the rays settle the point, UNKNOWN where they leave
+  // it. `inverted`: the solid holds the point at infinity (its faces turned
+  // inside out), so an even number of crossings is inside.
+  TopAbs_State classify(const gp_Pnt& p, bool inverted) {
+    static const std::array<std::array<double, 3>, 7> directions = {{{0.31, 0.57, 0.76},
+                                                                     {-0.62, 0.23, 0.75},
+                                                                     {0.47, -0.81, 0.35},
+                                                                     {-0.29, -0.44, -0.85},
+                                                                     {0.83, 0.12, -0.54},
+                                                                     {-0.71, 0.64, -0.29},
+                                                                     {0.13, -0.36, 0.92}}};
+    int clean = 0;
+    bool first = false;
+    for (const std::array<double, 3>& d : directions) {
+      bool on = false;
+      bool odd = false;
+      if (!ray(p, gp_Dir(d[0], d[1], d[2]), on, odd)) {
+        continue;
+      }
+      if (on) {
+        return TopAbs_ON;
+      }
+      const bool inside = odd != inverted;
+      if (clean == 0) {
+        first = inside;
+        clean = 1;
+        continue;
+      }
+      if (inside != first) {
+        return TopAbs_UNKNOWN;
+      }
+      return inside ? TopAbs_IN : TopAbs_OUT;
+    }
+    return TopAbs_UNKNOWN;
+  }
+
+private:
+  // One ray from `p` along `d`: false when it is not clean; else `on` when
+  // a face passes within the tolerance of `p`, and `odd` when it crosses
+  // the faces an odd number of times.
+  bool ray(const gp_Pnt& p, const gp_Dir& d, bool& on, bool& odd) {
+    try {
+      intersector_.Perform(gp_Lin(p, d), -apart_, Precision::Infinite());
+    } catch (const Standard_Failure&) {
+      return false;
+    }
+    if (!intersector_.IsDone()) {
+      return false;
+    }
+    std::vector<double> hits;
+    for (int i = 1; i <= intersector_.NbPnt(); ++i) {
+      const double w = intersector_.WParameter(i);
+      if (std::abs(w) <= on_) {
+        on = true;
+        return true;
+      }
+      if (w < 0.0) {
+        continue;
+      }
+      if (intersector_.State(i) != TopAbs_IN || intersector_.Transition(i) == IntCurveSurface_Tangent) {
+        return false;
+      }
+      hits.push_back(w);
+    }
+    std::sort(hits.begin(), hits.end());
+    for (std::size_t k = 1; k < hits.size(); ++k) {
+      if (hits[k] - hits[k - 1] <= apart_) {
+        return false;
+      }
+    }
+    odd = hits.size() % 2 == 1;
+    return true;
+  }
+
+  IntCurvesFace_ShapeIntersector intersector_;
+  // Within this of a face a point is on it (the classifier's tolerance).
+  double on_ = 1e-7;
+  // Hits nearer than this along a ray, or this near a face's boundary, make
+  // the ray not clean (mm).
+  double apart_ = 1e-6;
+  bool usable_ = false;
+};
+
+// A solid's box, classifier and rays, kept for the next calls on the same
+// solid (mitcad#2929): an import's replay tests points against the file's
+// stored bodies and the bodies before an item at every depth of every
+// region check, and setting the classifier up (an intersector for each
+// face) cost more than the tests themselves on bodies of many faces.
+struct KeptSolid {
+  // Holds the solid, so no other solid can take its place in memory while
+  // it is kept.
+  TopoDS_Shape solid;
+  Bnd_Box box;
+  // Set up on the first point inside the box.
+  std::unique_ptr<BRepClass3d_SolidClassifier> classifier;
+  // The rays (RayClassifier, mitcad#4853), set up with the classifier, and
+  // whether the solid holds the point at infinity (inside out).
+  std::unique_ptr<RayClassifier> rays;
+  bool inverted = false;
+  // Testing points: still so at the next call when a crash inside OCCT
+  // (which does not unwind the frames between on Linux and macOS) ended
+  // the last one halfway, and then set up again.
+  bool busy = false;
+};
+
+// The solids tested last on this thread, the latest at the end.
+constexpr std::size_t kKeptSolids = 8;
+thread_local std::vector<KeptSolid> t_kept_solids;
+
+KeptSolid& kept_solid(const TopoDS_Shape& solid) {
+  auto& kept = t_kept_solids;
+  // (IsEqual: the same solid, location and orientation.)
+  const auto found =
+      std::find_if(kept.begin(), kept.end(), [&](const KeptSolid& k) { return k.solid.IsEqual(solid); });
+  if (found != kept.end() && !found->busy) {
+    std::rotate(found, found + 1, kept.end());
+    return kept.back();
+  }
+  if (found != kept.end()) {
+    kept.erase(found);
+  }
+  KeptSolid fresh;
+  fresh.solid = solid;
+  // The box from the surfaces and the edges' curves, not a display mesh
+  // (mitcad#4310): a mesh's box ends at its nodes, up to the display
+  // deviation inside a curved face, and a point just inside the face came
+  // out outside in the window but inside in mitcad-cli, which makes no
+  // display meshes. A face without a surface (a mesh body) still gives its
+  // triangulation's box.
+  BRepBndLib::Add(solid, fresh.box, false);
+  if (kept.size() >= kKeptSolids) {
+    kept.erase(kept.begin());
+  }
+  kept.push_back(std::move(fresh));
+  return kept.back();
+}
+
+// A plane face's boundary for the segment crossings (mitcad#5048): where a
+// line meets the face's plane, inside the face, outside it, or near its
+// boundary (TopAbs_ON), which is left to OCCT's face intersector.
+//
+// OCCT's intersector classifies the point where a line meets a face with a
+// classifier of the face's wires, which gives up on a wire it cannot walk
+// as one chain (a wire through one vertex twice, as a boolean leaves where
+// two of a sketch's outlines touch) and then classifies every point with
+// the exact face classifier, against every edge of the face; and on a face
+// whose edges' tolerances differ it sets that classifier up anew for a
+// point outside. On the floor a cut left around a sketch's lettering,
+// hundreds of holes, either took milliseconds a point: a region check's
+// 15 495 lines through that one body took 138 s, and its cut's item ran
+// out of time before its definitions were evaluated. These pieces are set
+// up once per face and do not need the wires as chains: the boundary is
+// every edge's curve in the plane, in pieces within a known distance of the
+// curve, each edge's ends at its vertices (so the pieces close wherever the
+// edges meet), and a point is inside where a ray from it crosses the pieces
+// an odd number of times. A point within the face's largest tolerance and
+// the pieces' distance from their curves of a piece is near the boundary:
+// the intersector, at the same tolerances, settles it as before.
+class PlaneBoundary {
+ public:
+  // The boundary of `face` and its plane (`plane`); none for a face that is
+  // no plane or whose boundary cannot be read so (an edge without a curve or
+  // a vertex, or no edges).
+  static std::unique_ptr<PlaneBoundary> make(const TopoDS_Face& face, gp_Pln& plane) {
+    try {
+      const BRepAdaptor_Surface surface(face);
+      if (surface.GetType() != GeomAbs_Plane) {
+        return nullptr;
+      }
+      plane = surface.Plane();
+      std::unique_ptr<PlaneBoundary> out(new PlaneBoundary());
+      // The face's largest tolerance (as the intersector's wider band).
+      double widest = BRep_Tool::Tolerance(face);
+      for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+        const TopoDS_Edge& edge = TopoDS::Edge(it.Current());
+        widest = std::max(widest, BRep_Tool::Tolerance(edge));
+        TopoDS_Vertex first;
+        TopoDS_Vertex last;
+        TopExp::Vertices(edge, first, last);
+        if (first.IsNull() || last.IsNull()) {
+          return nullptr;
+        }
+        widest = std::max({widest, BRep_Tool::Tolerance(first), BRep_Tool::Tolerance(last)});
+        if (BRep_Tool::Degenerated(edge)) {
+          continue;
+        }
+        // An internal or external edge is no boundary between the face and
+        // its outside: it does not count in the ray's crossings, but a point
+        // near it is still left to the intersector.
+        const bool counts = edge.Orientation() == TopAbs_FORWARD || edge.Orientation() == TopAbs_REVERSED;
+        if (!out->add_edge(edge, plane, uv(plane, BRep_Tool::Pnt(first)), uv(plane, BRep_Tool::Pnt(last)), counts)) {
+          return nullptr;
+        }
+      }
+      if (out->pieces_.empty()) {
+        return nullptr;
+      }
+      for (Piece& p : out->pieces_) {
+        p.band += widest + kMargin;
+        out->widest_band_ = std::max(out->widest_band_, p.band);
+      }
+      out->index();
+      return out;
+    } catch (const Standard_Failure&) {
+      // A face whose boundary OCCT cannot evaluate: the intersector alone.
+      return nullptr;
+    }
+  }
+
+  // Where (u, v) in the plane's parameters lies: inside or outside the
+  // face, or near its boundary (TopAbs_ON).
+  TopAbs_State classify(double u, double v) const {
+    if (u < umin_ - widest_band_ || u > umax_ + widest_band_ || v < vmin_ - widest_band_ ||
+        v > vmax_ + widest_band_) {
+      return TopAbs_OUT;
+    }
+    const std::size_t row = row_of(v);
+    bool inside = false;
+    for (std::uint32_t k = first_[row]; k < first_[row + 1]; ++k) {
+      const Piece& p = pieces_[rows_[k]];
+      if (distance(p, u, v) <= p.band) {
+        return TopAbs_ON;
+      }
+      // A ray from the point towards +u: each piece it crosses (one end
+      // above the point's v, the other not) changes the side.
+      if (p.counts && ((p.v1 > v) != (p.v2 > v))) {
+        const double at = p.u1 + (v - p.v1) * (p.u2 - p.u1) / (p.v2 - p.v1);
+        if (at > u) {
+          inside = !inside;
+        }
+      }
+    }
+    return inside ? TopAbs_IN : TopAbs_OUT;
+  }
+
+ private:
+  struct Piece {
+    double u1;
+    double v1;
+    double u2;
+    double v2;
+    bool counts;
+    // Within this of the piece a point is near the boundary: the piece's
+    // distance from its curve, the face's largest tolerance and kMargin.
+    double band;
+  };
+
+  // How far an arc's pieces may lie from it (mm), and beyond the face's
+  // tolerances and the pieces' distance from their curves what is near the
+  // boundary.
+  static constexpr double kDeflection = 1e-3;
+  static constexpr double kMargin = 1e-6;
+  // The most pieces of one edge.
+  static constexpr int kMostPieces = 4096;
+
+  PlaneBoundary() = default;
+
+  static gp_Pnt2d uv(const gp_Pln& plane, const gp_Pnt& p) {
+    double u = 0.0;
+    double v = 0.0;
+    ElSLib::Parameters(plane, p, u, v);
+    return gp_Pnt2d(u, v);
+  }
+
+  static double distance(const Piece& p, double u, double v) {
+    const double du = p.u2 - p.u1;
+    const double dv = p.v2 - p.v1;
+    const double length2 = du * du + dv * dv;
+    double t = 0.0;
+    if (length2 > 0.0) {
+      t = std::clamp(((u - p.u1) * du + (v - p.v1) * dv) / length2, 0.0, 1.0);
+    }
+    return std::hypot(u - (p.u1 + t * du), v - (p.v1 + t * dv));
+  }
+
+  // The edge's curve in pieces, from its first vertex (`from`) to its last
+  // (`to`), each with its distance from the curve as its band. False where
+  // the edge has no curve.
+  bool add_edge(const TopoDS_Edge& edge, const gp_Pln& plane, const gp_Pnt2d& from, const gp_Pnt2d& to, bool counts) {
+    if (!BRep_Tool::IsGeometric(edge)) {
+      return false;
+    }
+    const BRepAdaptor_Curve curve(edge);
+    const double f = curve.FirstParameter();
+    const double l = curve.LastParameter();
+    if (!(l > f) || !std::isfinite(f) || !std::isfinite(l)) {
+      return false;
+    }
+    int count = 1;
+    if (curve.GetType() == GeomAbs_Circle) {
+      const double r = curve.Circle().Radius();
+      const double step = r > kDeflection ? 2.0 * std::acos(1.0 - kDeflection / r) : 1.0;
+      count = static_cast<int>(std::ceil((l - f) / step));
+    } else if (curve.GetType() != GeomAbs_Line) {
+      count = 64;
+    }
+    count = std::clamp(count, 1, kMostPieces);
+    std::vector<gp_Pnt2d> points;
+    points.reserve(static_cast<std::size_t>(count) + 1);
+    points.push_back(from);
+    for (int k = 1; k < count; ++k) {
+      points.push_back(uv(plane, curve.Value(f + (l - f) * k / count)));
+    }
+    points.push_back(to);
+    // Each piece's distance from the curve, measured at its quarters (the
+    // most of an arc's is at its middle), with half again for what lies
+    // between; the ends' too (a vertex within its tolerance of the curve),
+    // on the edge's every piece.
+    const double ends = std::max(from.Distance(uv(plane, curve.Value(f))), to.Distance(uv(plane, curve.Value(l))));
+    for (int k = 0; k < count; ++k) {
+      const gp_Pnt2d& a = points[static_cast<std::size_t>(k)];
+      const gp_Pnt2d& b = points[static_cast<std::size_t>(k) + 1];
+      Piece piece{a.X(), a.Y(), b.X(), b.Y(), counts, ends};
+      if (curve.GetType() != GeomAbs_Line) {
+        for (const double s : {0.25, 0.5, 0.75}) {
+          const gp_Pnt2d on = uv(plane, curve.Value(f + (l - f) * (k + s) / count));
+          piece.band = std::max(piece.band, 1.5 * distance(piece, on.X(), on.Y()));
+        }
+      }
+      umin_ = std::min({umin_, a.X(), b.X()});
+      umax_ = std::max({umax_, a.X(), b.X()});
+      vmin_ = std::min({vmin_, a.Y(), b.Y()});
+      vmax_ = std::max({vmax_, a.Y(), b.Y()});
+      pieces_.push_back(piece);
+    }
+    return true;
+  }
+
+  std::size_t row_of(double v) const {
+    const double at = std::floor((v - base_) / height_);
+    if (!(at > 0.0)) {
+      return 0;
+    }
+    return std::min(static_cast<std::size_t>(at), rows_count_ - 1);
+  }
+
+  // The pieces in rows across v, each in every row its v (within the band)
+  // reaches, so a point's row holds every piece near it and every piece its
+  // ray crosses.
+  void index() {
+    rows_count_ = std::clamp<std::size_t>(pieces_.size() / 4, 1, 4096);
+    base_ = vmin_ - widest_band_;
+    height_ = std::max((vmax_ + widest_band_ - base_) / static_cast<double>(rows_count_), 1e-9);
+    std::vector<std::uint32_t> counts(rows_count_ + 1, 0);
+    const auto span = [&](const Piece& p) {
+      return std::make_pair(row_of(std::min(p.v1, p.v2) - p.band), row_of(std::max(p.v1, p.v2) + p.band));
+    };
+    for (const Piece& p : pieces_) {
+      const auto [lo, hi] = span(p);
+      for (std::size_t r = lo; r <= hi; ++r) {
+        ++counts[r + 1];
+      }
+    }
+    first_.assign(rows_count_ + 1, 0);
+    for (std::size_t r = 0; r < rows_count_; ++r) {
+      first_[r + 1] = first_[r] + counts[r + 1];
+    }
+    rows_.assign(first_[rows_count_], 0);
+    std::vector<std::uint32_t> next(first_.begin(), first_.end() - 1);
+    for (std::size_t i = 0; i < pieces_.size(); ++i) {
+      const auto [lo, hi] = span(pieces_[i]);
+      for (std::size_t r = lo; r <= hi; ++r) {
+        rows_[next[r]++] = static_cast<std::uint32_t>(i);
+      }
+    }
+  }
+
+  std::vector<Piece> pieces_;
+  // The largest piece's band.
+  double widest_band_ = 0.0;
+  double umin_ = std::numeric_limits<double>::infinity();
+  double umax_ = -std::numeric_limits<double>::infinity();
+  double vmin_ = std::numeric_limits<double>::infinity();
+  double vmax_ = -std::numeric_limits<double>::infinity();
+  std::size_t rows_count_ = 1;
+  double base_ = 0.0;
+  double height_ = 1.0;
+  // The rows' pieces: row r's at rows_[first_[r]] up to rows_[first_[r + 1]].
+  std::vector<std::uint32_t> first_;
+  std::vector<std::uint32_t> rows_;
+};
+
+// A face of a shape whose segment crossings are looked for, with its box,
+// its plane's boundary (a plane face's, set up when a segment first reaches
+// the box) and its intersector (when a crossing is first left to it), kept
+// for the next calls on the same shape (mitcad#2929): an import's replay
+// finds the crossings of segments over a sketch's regions with the same
+// stored bodies item after item, and setting a face up was the most of the
+// time on faces with many holes.
+struct KeptFace {
+  TopoDS_Face face;
+  Bnd_Box box;
+  bool set_up = false;
+  std::unique_ptr<IntCurvesFace_Intersector> intersector;
+  std::unique_ptr<BRepGProp_Face> oriented;
+  // A plane face's plane and boundary (PlaneBoundary, mitcad#5048); none on
+  // other faces.
+  gp_Pln plane;
+  std::unique_ptr<PlaneBoundary> boundary;
+};
+
+struct KeptFaces {
+  // Holds the shape, so no other shape can take its place in memory while
+  // it is kept.
+  TopoDS_Shape shape;
+  std::vector<KeptFace> faces;
+  // Finding crossings: still so at the next call when a crash inside OCCT
+  // or an exception ended the last one halfway, and then set up again.
+  bool busy = false;
+};
+
+// The shapes crossed last on this thread, the latest at the end (fewer than
+// the solids: a body of thousands of spline faces keeps an intersector for
+// each).
+constexpr std::size_t kKeptCrossed = 4;
+thread_local std::vector<std::unique_ptr<KeptFaces>> t_kept_crossed;
+
+KeptFaces& kept_faces(const TopoDS_Shape& shape) {
+  auto& kept = t_kept_crossed;
+  const auto found = std::find_if(kept.begin(), kept.end(), [&](const std::unique_ptr<KeptFaces>& k) {
+    return k->shape.IsEqual(shape);
+  });
+  if (found != kept.end() && !(*found)->busy) {
+    std::rotate(found, found + 1, kept.end());
+    return *kept.back();
+  }
+  if (found != kept.end()) {
+    kept.erase(found);
+  }
+  auto fresh = std::make_unique<KeptFaces>();
+  fresh->shape = shape;
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    KeptFace face;
+    face.face = TopoDS::Face(it.Current());
+    // The face's box from its surface and its edges' curves, not from a
+    // display mesh (mitcad#4263). A face the window has meshed for display
+    // holds that triangulation, and a triangulation's box ends at its nodes:
+    // on a flat face about the edges' chords, up to the display deflection
+    // inside a circular rim. Segments 1 µm inside the rim (the outline
+    // probes of Export Face as DXF and cut sheets) then missed the face,
+    // so the window wrote a ring's top without its outer loop, which
+    // mitcad-cli, whose bodies have no display meshes, kept. A face without
+    // a surface (a mesh body) still gives its triangulation's box.
+    BRepBndLib::Add(face.face, face.box, false);
+    fresh->faces.push_back(std::move(face));
+  }
+  if (kept.size() >= kKeptCrossed) {
+    kept.erase(kept.begin());
+  }
+  kept.push_back(std::move(fresh));
+  return *kept.back();
+}
+
+// The segment crossings' intersector tolerance.
+constexpr double kCrossingTolerance = 1e-7;
+
+// Where a segment's `line` of `length` mm meets `plane`: its parameter
+// along the line (`w`, mm) and the point's in the plane (`u`, `v`). False
+// where the line runs along the plane or nearly so, or meets it within a
+// micrometre of the segment's ends or beyond them: the intersector settles
+// those.
+bool meets_plane(const gp_Pln& plane, const gp_Lin& line, double length, double& w, double& u, double& v) {
+  const gp_Dir& normal = plane.Axis().Direction();
+  const double along = normal.Dot(line.Direction());
+  if (std::abs(along) < 1e-6) {
+    return false;
+  }
+  w = gp_Vec(line.Location(), plane.Location()).Dot(gp_Vec(normal)) / along;
+  if (!(w > 1e-3) || !(w < length - 1e-3)) {
+    return false;
+  }
+  ElSLib::Parameters(plane, ElCLib::Value(w, line), u, v);
+  return true;
+}
+
+}  // namespace
+
 rust::Vec<bool> analysis_points_inside(const geometry::Shape& shape, rust::Slice<const double> points) {
   return guarded("points inside", [&] {
     if (points.size() % 3 != 0) {
@@ -1438,25 +2006,53 @@ rust::Vec<bool> analysis_points_inside(const geometry::Shape& shape, rust::Slice
     }
     const std::size_t count = points.size() / 3;
     std::vector<bool> inside(count, false);
-    for (TopExp_Explorer it(shape.occt(), TopAbs_SOLID); it.More(); it.Next()) {
-      // One classifier per solid (its set-up is the expensive part), and
-      // points outside the solid's box are outside.
-      Bnd_Box box;
-      BRepBndLib::Add(it.Current(), box);
-      std::vector<std::size_t> candidates;
-      for (std::size_t i = 0; i < count; ++i) {
-        if (!inside[i] && !box.IsOut(gp_Pnt(points[3 * i], points[3 * i + 1], points[3 * i + 2]))) {
-          candidates.push_back(i);
+    try {
+      for (TopExp_Explorer it(shape.occt(), TopAbs_SOLID); it.More(); it.Next()) {
+        // One classifier per solid, kept across calls (its set-up is the
+        // expensive part), and points outside the solid's box are outside
+        // (the box: kept_solid).
+        KeptSolid& solid = kept_solid(it.Current());
+        std::vector<std::size_t> candidates;
+        for (std::size_t i = 0; i < count; ++i) {
+          if (!inside[i] && !solid.box.IsOut(gp_Pnt(points[3 * i], points[3 * i + 1], points[3 * i + 2]))) {
+            candidates.push_back(i);
+          }
         }
+        if (candidates.empty()) {
+          continue;
+        }
+        constexpr double tolerance = 1e-7;
+        solid.busy = true;
+        if (!solid.classifier) {
+          solid.classifier = std::make_unique<BRepClass3d_SolidClassifier>(solid.solid);
+          // By rays first (RayClassifier, mitcad#4853), OCCT's classifier
+          // for the points they leave. Whether the solid holds the point at
+          // infinity (inside out) from the classifier, once.
+          solid.rays = std::make_unique<RayClassifier>(solid.solid, tolerance);
+          solid.inverted = false;
+          if (solid.rays->usable()) {
+            solid.classifier->PerformInfinitePoint(tolerance);
+            solid.inverted = solid.classifier->State() == TopAbs_IN;
+          }
+        }
+        for (const std::size_t i : candidates) {
+          const gp_Pnt p(points[3 * i], points[3 * i + 1], points[3 * i + 2]);
+          const TopAbs_State state =
+              solid.rays->usable() ? solid.rays->classify(p, solid.inverted) : TopAbs_UNKNOWN;
+          if (state != TopAbs_UNKNOWN) {
+            inside[i] = state == TopAbs_IN;
+            continue;
+          }
+          solid.classifier->Perform(p, tolerance);
+          inside[i] = solid.classifier->State() == TopAbs_IN;
+        }
+        solid.busy = false;
       }
-      if (candidates.empty()) {
-        continue;
-      }
-      BRepClass3d_SolidClassifier classifier(it.Current());
-      for (const std::size_t i : candidates) {
-        classifier.Perform(gp_Pnt(points[3 * i], points[3 * i + 1], points[3 * i + 2]), 1e-7);
-        inside[i] = classifier.State() == TopAbs_IN;
-      }
+    } catch (...) {
+      // A classifier an exception (or a crash OCCT turned into one) left
+      // half way is not kept.
+      t_kept_solids.clear();
+      throw;
     }
     rust::Vec<bool> out;
     for (const bool in : inside) {
@@ -1488,8 +2084,10 @@ rust::Vec<double> analysis_segment_crossings(const geometry::Shape& shape, rust:
     std::vector<std::pair<double, double>> found;
     for (TopExp_Explorer it(shape.occt(), TopAbs_FACE); it.More(); it.Next()) {
       const TopoDS_Face& face = TopoDS::Face(it.Current());
+      // From the surface and the edges' curves, not a display mesh (mitcad#4263):
+      // see analysis_segments_crossings.
       Bnd_Box box;
-      BRepBndLib::Add(face, box);
+      BRepBndLib::Add(face, box, false);
       if (box.IsOut(reach)) {
         continue;
       }
@@ -1553,39 +2151,70 @@ rust::Vec<double> analysis_segments_crossings(const geometry::Shape& shape, rust
     // (its intersector and the classifier of its wires, the expensive part on
     // a face with hundreds of holes) made once for all the segments that
     // reach its box (mitcad#181: the probes of a sketch's regions on a body of
-    // 5 000 faces took 1.5 s each).
+    // 5 000 faces took 1.5 s each), and kept for the next calls on the same
+    // shape (kept_faces, mitcad#2929).
     std::vector<std::vector<std::pair<double, double>>> found(count);
-    for (TopExp_Explorer it(shape.occt(), TopAbs_FACE); it.More(); it.Next()) {
-      const TopoDS_Face& face = TopoDS::Face(it.Current());
-      Bnd_Box box;
-      BRepBndLib::Add(face, box);
-      std::optional<IntCurvesFace_Intersector> intersector;
-      std::optional<BRepGProp_Face> oriented;
+    KeptFaces& kept = kept_faces(shape.occt());
+    kept.busy = true;
+    for (KeptFace& face : kept.faces) {
       for (std::size_t s = 0; s < count; ++s) {
         const Segment& segment = lines[s];
-        if (box.IsOut(segment.reach)) {
+        // The segment's own box, then its line through the face's box: a
+        // segment oblique to the axes has a box as large as the body's,
+        // which every face's box meets, and each face was intersected
+        // with it (mitcad#4970: a region check over a body of large spline
+        // faces took a minute and a half).
+        if (face.box.IsOut(segment.reach) || face.box.IsOut(segment.line)) {
           continue;
         }
-        if (!intersector) {
-          intersector.emplace(face, 1e-7);
-          oriented.emplace(face);
+        if (!face.set_up) {
+          face.set_up = true;
+          face.oriented = std::make_unique<BRepGProp_Face>(face.face);
+          face.boundary = PlaneBoundary::make(face.face, face.plane);
         }
-        intersector->Perform(segment.line, -1e-9, segment.length + 1e-9);
-        if (!intersector->IsDone()) {
+        // A line through a plane face away from its boundary: a crossing
+        // where the face's boundary has the point inside, none where outside,
+        // without OCCT's classifier of the face's wires (PlaneBoundary,
+        // mitcad#5048). Near the boundary the intersector settles it.
+        double w = 0.0;
+        double u = 0.0;
+        double v = 0.0;
+        if (face.boundary && meets_plane(face.plane, segment.line, segment.length, w, u, v)) {
+          const TopAbs_State state = face.boundary->classify(u, v);
+          if (state == TopAbs_OUT) {
+            continue;
+          }
+          if (state == TopAbs_IN) {
+            gp_Pnt point;
+            gp_Vec normal;
+            face.oriented->Normal(u, v, point, normal);
+            const double along = normal.Dot(gp_Vec(segment.line.Direction()));
+            if (std::abs(along) > 1e-9 * normal.Magnitude()) {
+              found[s].emplace_back(w / segment.length, along < 0.0 ? -1.0 : 1.0);
+            }
+            continue;
+          }
+        }
+        if (!face.intersector) {
+          face.intersector = std::make_unique<IntCurvesFace_Intersector>(face.face, kCrossingTolerance);
+        }
+        face.intersector->Perform(segment.line, -1e-9, segment.length + 1e-9);
+        if (!face.intersector->IsDone()) {
           continue;
         }
-        for (int i = 1; i <= intersector->NbPnt(); ++i) {
+        for (int i = 1; i <= face.intersector->NbPnt(); ++i) {
           gp_Pnt point;
           gp_Vec normal;
-          oriented->Normal(intersector->UParameter(i), intersector->VParameter(i), point, normal);
+          face.oriented->Normal(face.intersector->UParameter(i), face.intersector->VParameter(i), point, normal);
           const double along = normal.Dot(gp_Vec(segment.line.Direction()));
           if (std::abs(along) <= 1e-9 * normal.Magnitude()) {
             continue;
           }
-          found[s].emplace_back(intersector->WParameter(i) / segment.length, along < 0.0 ? -1.0 : 1.0);
+          found[s].emplace_back(face.intersector->WParameter(i) / segment.length, along < 0.0 ? -1.0 : 1.0);
         }
       }
     }
+    kept.busy = false;
     rust::Vec<double> out;
     for (auto& crossings : found) {
       std::sort(crossings.begin(), crossings.end());
@@ -1664,6 +2293,7 @@ rust::Vec<double> analysis_changed_volume(const ShapeList& before, const ShapeLi
     rust::Vec<double> out;
     out.push_back(changed.volume);
     out.push_back(changed.slack);
+    out.push_back(changed.widest);
     return out;
   });
 }

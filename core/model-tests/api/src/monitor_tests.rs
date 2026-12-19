@@ -431,6 +431,7 @@ fn a_cancel_from_another_thread_cuts_the_delay_short() {
         job.join().unwrap()
     });
     assert_eq!(result, Err(ModelError::Cancelled));
+    // Not times MITCAD_TEST_TIME_SCALE (mitcad#2683): below the test delay of 60 s.
     assert!(start.elapsed() < limit, "{:?}", start.elapsed());
     assert_eq!(value(&b.doc, "d3"), 20.0);
     // Extrude1 returned after the cancel, so it is evaluated again.
@@ -533,8 +534,13 @@ fn the_import_s_clock_moves_at_the_share_of_the_processors_the_process_gets() {
         last = now;
     }
     assert!(monitor::since(start) > Duration::ZERO);
+    // Its pace against the wall clock (mitcad#4917): a share of the
+    // processors, never none.
+    let pace = monitor::pace();
+    assert!(pace > 0.0 && pace <= 1.0, "{pace}");
     // A test's pace on its own thread.
     monitor::pace_for_tests(Some(0.25));
+    assert_eq!(monitor::pace(), 0.25);
     let start = monitor::now();
     std::thread::sleep(Duration::from_millis(200));
     let paced = monitor::since(start);

@@ -4,10 +4,13 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <utility>
 
+#include <QAction>
 #include <QApplication>
 #include <QClipboard>
 #include <QCheckBox>
@@ -16,16 +19,22 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
 #include <QFormLayout>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHash>
 #include <QHeaderView>
+#include <QHelpEvent>
 #include <QJsonArray>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMouseEvent>
 #include <QPageLayout>
 #include <QPageSize>
 #include <QPainter>
@@ -33,12 +42,16 @@
 #include <QPrinter>
 #include <QPushButton>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QSettings>
 #include <QSaveFile>
+#include <QStyle>
+#include <QStyleOptionHeader>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
+#include <QToolTip>
 #include <QVBoxLayout>
 #include <QtLogging>
 
@@ -46,11 +59,14 @@
 #include "../framework/Command.hpp"
 #include "../framework/DialogFolders.hpp"
 #include "../framework/Dialogs.hpp"
+#include "../framework/Icons.hpp"
 #include "../framework/IdleCall.hpp"
 #include "../framework/Json.hpp"
 #include "../framework/ModelMessages.hpp"
 #include "BuildModel.hpp"
-#include "TimberSections.hpp"
+#include "CutListTables.hpp"
+#include "PurchasedItemDialog.hpp"
+#include "PurchasedItems.hpp"
 #include "../library/SupplierShops.hpp"
 #include "../printing/PaperPrint.hpp"
 
@@ -66,139 +82,23 @@ QString& lastPropertyColumns() {
   return columns;
 }
 
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
-
 QString text(const QJsonObject& object, const char* key) { return object.value(QLatin1String(key)).toString(); }
 
-QString millimetresText(double value) {
-  if (!std::isfinite(value)) {
-    return QString();
-  }
-  return QString::number(std::round(value * 10.0) / 10.0, 'f', 1);
-}
-
-// Where a panel row's panels lie on the design's nests (mitcad#2604, step
-// 5; the cut list's `nested`): "Nest 1: S01-1, S01-2", nests apart by
-// "; "; empty when none is nested.
-QString nestedText(const QJsonObject& row) {
-  QStringList nests;
-  QHash<QString, QStringList> keys;
-  for (const QJsonValue& value : row.value(QStringLiteral("nested")).toArray()) {
-    const QJsonObject copy = value.toObject();
-    const QString nest = copy.value(QStringLiteral("name")).toString();
-    if (!keys.contains(nest)) {
-      nests << nest;
-    }
-    keys[nest] << copy.value(QStringLiteral("key")).toString();
-  }
-  QStringList parts;
-  for (const QString& nest : nests) {
-    parts << QStringLiteral("%1: %2").arg(nest, keys.value(nest).join(QStringLiteral(", ")));
-  }
-  return parts.join(QStringLiteral("; "));
-}
-
-// A cut's angle (radians, as the replies give angles) in degrees: "45 deg",
-// or "0".
-QString angleText(const QJsonValue& angle) {
-  const double degrees = angle.toDouble() * 180.0 / kPi;
-  if (!angle.isDouble() || !std::isfinite(degrees) || std::abs(degrees) < 1e-6) {
-    return QStringLiteral("0");
-  }
-  return QStringLiteral("%1 deg").arg(QString::number(std::round(degrees * 10.0) / 10.0, 'g', 6));
-}
-
-// An end of a cut part: "square", or "45 deg (x)".
-QString endText(const QJsonValue& value) {
-  const QJsonObject end = value.toObject();
-  const QString shown = angleText(end.value(QStringLiteral("angle")));
-  if (shown == QStringLiteral("0")) {
-    return QObject::tr("square");
-  }
-  const QString tilt = text(end, "tilt");
-  return tilt.isEmpty() ? shown : QStringLiteral("%1 (%2)").arg(shown, tilt);
-}
-
-// The holes machined into a part in millimetres: "D6.8 x 15 M8 at end_a".
-// The cut list's are flat, {at, diameter, depth, thread, connector};
-// build_edit's {end, hole: {...}}.
-QString machiningText(const QJsonValue& value) {
-  QStringList holes;
-  for (const QJsonValue& entry : value.toArray()) {
-    const QJsonObject item = entry.toObject();
-    // A joinery cut (mitcad#478): {kind, size, with}, "half_lap 148 x 24 x 148".
-    if (!text(item, "kind").isEmpty()) {
-      QStringList size;
-      for (const QJsonValue& side : item.value(QStringLiteral("size")).toArray()) {
-        size << millimetresText(side.toDouble(kNaN));
-      }
-      holes << QStringLiteral("%1 %2").arg(text(item, "kind"), size.join(QStringLiteral(" x "))).trimmed();
-      continue;
-    }
-    const QJsonObject hole = item.value(QStringLiteral("hole")).isObject() ? item.value(QStringLiteral("hole")).toObject() : item;
-    QString shown = QStringLiteral("D%1").arg(millimetresText(hole.value(QStringLiteral("diameter")).toDouble(kNaN)));
-    const double depth = hole.value(QStringLiteral("depth")).toDouble(kNaN);
-    if (std::isfinite(depth)) {
-      shown += QStringLiteral(" x %1").arg(millimetresText(depth));
-    }
-    if (!text(hole, "thread").isEmpty()) {
-      shown += QLatin1Char(' ') + text(hole, "thread");
-    }
-    if (!text(item, "end").isEmpty()) {
-      shown += QObject::tr(" at end %1").arg(text(item, "end"));
-    } else if (!text(item, "at").isEmpty()) {
-      shown += QObject::tr(" at %1").arg(text(item, "at"));
-    }
-    holes << shown;
-  }
-  return holes.join(QStringLiteral("; "));
-}
-
-// A mass in kilograms.
+// For the log lines, which keep the model's metric units: a mass in
+// kilograms; running metres, three decimals; a volume in m³, four; a
+// covered area in m², three (mitcad#477). The tables show them in the
+// design's units (CutListTables.hpp, mitcad#4287).
 QString massText(const QJsonValue& mass) {
   return mass.isDouble() ? QString::number(mass.toDouble(), 'f', 3) : QString();
 }
-
-// Running metres, three decimals; a volume in m³, four.
 QString metresText(const QJsonValue& metres) {
   return metres.isDouble() ? QString::number(metres.toDouble(), 'f', 3) : QString();
 }
 QString volumeText(const QJsonValue& volume) {
   return volume.isDouble() ? QString::number(volume.toDouble(), 'f', 4) : QString();
 }
-
-// A cut row's timber columns (mitcad#478; commands.md, "BUILD: timber
-// construction", *Lists*): material, grade, finish, nominal and actual
-// section, running metres, volume; empty for a row that is no timber.
-QStringList timberCells(const QJsonObject& row, bool namedNominal) {
-  if (text(row, "kind") != QStringLiteral("timber")) {
-    return QStringList(7, QString());
-  }
-  const QJsonObject material = row.value(QStringLiteral("material")).toObject();
-  return {text(material, "species"),
-          text(material, "grade"),
-          text(material, "finish"),
-          sectionText(row.value(QStringLiteral("nominal")), namedNominal),
-          sectionText(row.value(QStringLiteral("section"))),
-          metresText(row.value(QStringLiteral("running_metres"))),
-          volumeText(row.value(QStringLiteral("volume")))};
-}
-
-// A covered area in m², three decimals (mitcad#477).
 QString areaText(const QJsonValue& area) {
   return area.isDouble() ? QString::number(area.toDouble(), 'f', 3) : QString();
-}
-
-// A cut row's profiled board columns (mitcad#477; commands.md, "BUILD:
-// timber construction", *Profiled boards*): the profile, the cover width
-// and the area covered; empty for a row that is no profiled board.
-QStringList boardCells(const QJsonObject& row) {
-  if (text(row, "profile").isEmpty()) {
-    return QStringList(3, QString());
-  }
-  return {text(row, "profile").replace(QLatin1Char('_'), QLatin1Char(' ')),
-          millimetresText(row.value(QStringLiteral("cover")).toDouble(kNaN)), areaText(row.value(QStringLiteral("area")))};
 }
 
 QString countText(const QJsonValue& value) {
@@ -211,7 +111,9 @@ QString countText(const QJsonValue& value) {
   return value.toString();
 }
 
-void fill(QTableWidget* table, const ListTable& list) {
+// The table's columns and rows; `fit` sizes the columns to them (not when
+// the Bill of Materials is only sorted or filtered again, mitcad#4627).
+void fill(QTableWidget* table, const ListTable& list, bool fit = true) {
   table->clear();
   table->setColumnCount(static_cast<int>(list.columns.size()));
   table->setHorizontalHeaderLabels(list.columns);
@@ -224,11 +126,18 @@ void fill(QTableWidget* table, const ListTable& list) {
       table->setItem(r, c, item);
     }
   }
-  table->resizeColumnsToContents();
+  if (fit) {
+    table->resizeColumnsToContents();
+  }
 }
 
-QTableWidget* newTable(const QString& name) {
+// A list's table; with `header`, that header (the Bill of Materials',
+// mitcad#4627) in place of the table's own.
+QTableWidget* newTable(const QString& name, QHeaderView* header = nullptr) {
   auto* table = new QTableWidget;
+  if (header != nullptr) {
+    table->setHorizontalHeader(header);
+  }
   table->setObjectName(name);
   table->setEditTriggers(QAbstractItemView::NoEditTriggers);
   table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -246,235 +155,203 @@ QStringList logLines(const QString& text) {
 
 } // namespace
 
-QVector<ListTable> cutListTables(const QJsonObject& answer) {
-  // Timber (mitcad#478): its columns only when the design has timber.
-  const bool timber = answer.value(QStringLiteral("timber")).toBool();
-  ListTable rows{QObject::tr("Cut List"),
-                 {QObject::tr("Quantity"), QObject::tr("Component"), QObject::tr("Length (mm)"), QObject::tr("End A"),
-                  QObject::tr("End B"), QObject::tr("Machining"), QObject::tr("Own Features"), QObject::tr("Supplier"),
-                  QObject::tr("Part Number"), QObject::tr("Mass Each (kg)")},
-                 {}};
-  rows.nameColumn = 1;
-  // US lumber by its name (2x4) among the rows: the Nominal column names
-  // no unit and its metric sizes carry " mm" (mitcad#3372).
-  const bool namedNominal = timber && namedNominals(answer.value(QStringLiteral("rows")).toArray());
-  if (timber) {
-    rows.columns << QObject::tr("Material") << QObject::tr("Grade") << QObject::tr("Finish")
-                 << nominalHeader(namedNominal) << QObject::tr("Actual (mm)")
-                 << QObject::tr("Running Meters (m)") << QObject::tr("Volume (m³)");
+// The cut list's Kerf field (mitcad#4287): its value in the design's unit,
+// shown with the unit; a typed plain number is in that unit, a number with
+// a length unit (`3 mm`) in its own.
+class KerfSpinBox : public QDoubleSpinBox {
+public:
+  // The unit, its range (0 to 20 mm), decimals (mm 1 as before; another
+  // unit one more than the lists show) and step (0.5 mm). The value is
+  // set after.
+  void setUnit(const QString& unit) {
+    m_unit = unit;
+    const double size = lengthUnitSize(unit);
+    const int decimals = millimetreUnit(unit) ? 1 : listLengthDecimals(unit) + 1;
+    setDecimals(decimals);
+    setRange(0.0, 20.0 / size);
+    setSingleStep(millimetreUnit(unit) ? 0.5 : std::round(0.5 / size * std::pow(10.0, decimals)) /
+                                                   std::pow(10.0, decimals));
   }
-  // Profiled boards (mitcad#477): their columns only when the design has
-  // them.
-  const bool profiled = timber && answer.value(QStringLiteral("profiled")).toBool();
-  if (profiled) {
-    rows.columns << QObject::tr("Profile") << QObject::tr("Cover Width (mm)") << QObject::tr("Area Covered (m²)");
-  }
-  // The timber frames' members by frame (mitcad#522): the last column, only
-  // when the design has frames.
-  const QJsonArray answerRows = answer.value(QStringLiteral("rows")).toArray();
-  const bool frames = std::any_of(answerRows.begin(), answerRows.end(), [](const QJsonValue& value) {
-    return !value.toObject().value(QStringLiteral("frame")).toString().isEmpty();
-  });
-  if (frames) {
-    rows.columns << QObject::tr("Frame");
-  }
-  for (const QJsonValue& value : answerRows) {
-    const QJsonObject row = value.toObject();
-    const QJsonObject ends = row.value(QStringLiteral("ends")).toObject();
-    QStringList cells{countText(row.value(QStringLiteral("quantity"))), text(row, "designation"),
-                      millimetresText(lengthOf(row.value(QStringLiteral("length")))),
-                      endText(ends.value(QStringLiteral("a"))), endText(ends.value(QStringLiteral("b"))),
-                      machiningText(row.value(QStringLiteral("machining"))),
-                      countText(row.value(QStringLiteral("features"))), text(row, "supplier"),
-                      text(row, "part_number"), massText(row.value(QStringLiteral("mass")))};
-    if (timber) {
-      cells << timberCells(row, namedNominal);
+
+  QValidator::State validate(QString& input, int& /*pos*/) const override {
+    const std::optional<double> millimetres = kerfMillimetres(input, m_unit);
+    if (!millimetres) {
+      return QValidator::Intermediate;
     }
-    if (profiled) {
-      cells << boardCells(row);
-    }
-    if (frames) {
-      cells << text(row, "frame");
-    }
-    rows.rows.append(cells);
+    const double value = *millimetres / lengthUnitSize(m_unit);
+    return value >= minimum() && value <= maximum() ? QValidator::Acceptable : QValidator::Intermediate;
   }
-  if (timber) {
-    // The totals of the timber rows.
-    const QJsonObject totals = answer.value(QStringLiteral("totals")).toObject();
-    QStringList total(rows.columns.size(), QString());
-    total[1] = QObject::tr("Total timber");
-    total[9] = massText(totals.value(QStringLiteral("mass")));
-    total[15] = metresText(totals.value(QStringLiteral("running_metres")));
-    total[16] = volumeText(totals.value(QStringLiteral("volume")));
-    if (profiled) {
-      total[19] = areaText(totals.value(QStringLiteral("area")));
-    }
-    rows.rows.append(total);
+
+  double valueFromText(const QString& text) const override {
+    const std::optional<double> millimetres = kerfMillimetres(text, m_unit);
+    return millimetres ? *millimetres / lengthUnitSize(m_unit) : value();
   }
-  ListTable stock{QObject::tr("Stock"),
-                  {QObject::tr("Component"), QObject::tr("Stock Length (mm)"),
-                   QObject::tr("Pieces (mm, in cutting order; | between stock pieces)"), QObject::tr("Stock Pieces"),
-                   QObject::tr("Offcut (mm)"), QObject::tr("Too Long for the Stock (mm)")},
-                  {}};
-  stock.nameColumn = 0;
-  if (timber) {
-    // Stock per size, each piece's stock length (mitcad#478).
-    stock.columns << QObject::tr("Size") << QObject::tr("Stock Lengths (mm)");
+
+  QString textFromValue(double value) const override {
+    return QString::number(value, 'f', decimals()) + QLatin1Char(' ') + m_unit;
   }
-  for (const QJsonValue& value : answer.value(QStringLiteral("stock")).toArray()) {
-    // {source, designation, stock_length, pieces, bars, needed, offcut, too_long}
-    const QJsonObject entry = value.toObject();
-    const QJsonArray pieces = entry.value(QStringLiteral("pieces")).toArray();
-    // `bars`: where each stock piece's cuts end in `pieces`.
-    QList<int> ends;
-    for (const QJsonValue& end : entry.value(QStringLiteral("bars")).toArray()) {
-      ends << end.toInt();
+
+  void fixup(QString& input) const override { input = textFromValue(value()); }
+
+private:
+  QString m_unit = QStringLiteral("mm");
+};
+
+// The Bill of Materials' header (mitcad#4627): a click on a column's name
+// sorts by it (the dialog keeps the state and sets the sort indicator),
+// the filter button at the column's right end opens its quick filter; the
+// button of a filtered column is highlighted, and its tooltip says the
+// filter.
+class BomHeader : public QHeaderView {
+public:
+  explicit BomHeader(QWidget* parent = nullptr) : QHeaderView(Qt::Horizontal, parent) {
+    setSectionsClickable(true);
+    setHighlightSections(false);
+  }
+
+  std::function<void(int)> onFilter;
+  // A filter button's tooltip.
+  std::function<QString(int)> filterTip;
+
+  void setFiltered(const QVector<bool>& filtered) {
+    m_filtered = filtered;
+    viewport()->update();
+  }
+
+  // The filter button of a column, in the viewport's coordinates; empty
+  // while the column is too narrow for it.
+  QRect filterRect(int section) const {
+    const int width = sectionSize(section);
+    if (section < 0 || isSectionHidden(section) || width < 2 * kStrip) {
+      return {};
     }
-    QStringList bars;
-    QStringList bar;
-    for (int i = 0; i < pieces.size(); ++i) {
-      bar << millimetresText(lengthOf(pieces[i]));
-      if (ends.contains(i + 1)) {
-        bars << bar.join(QStringLiteral(", "));
-        bar.clear();
+    const int right = sectionViewportPosition(section) + width;
+    return QRect(right - kStrip + kMargin, (viewport()->height() - kButton) / 2, kButton, kButton);
+  }
+
+protected:
+  void paintSection(QPainter* painter, const QRect& rect, int logicalIndex) const override {
+    if (!rect.isValid()) {
+      return;
+    }
+    if (rect.width() < 2 * kStrip) {
+      QHeaderView::paintSection(painter, rect, logicalIndex);
+      return;
+    }
+    // The name and the sort indicator left of the button's strip.
+    const QRect label = rect.adjusted(0, 0, -kStrip, 0);
+    painter->save();
+    QHeaderView::paintSection(painter, label, logicalIndex);
+    painter->restore();
+    // The strip: the section's own background, without a name.
+    QStyleOptionHeader option;
+    initStyleOption(&option);
+    initStyleOptionForIndex(&option, logicalIndex);
+    option.rect = rect;
+    option.text.clear();
+    option.icon = QIcon();
+    option.sortIndicator = QStyleOptionHeader::None;
+    painter->save();
+    painter->setClipRect(QRect(label.right(), rect.top(), rect.right() - label.right() + 1, rect.height()));
+    style()->drawControl(QStyle::CE_HeaderSection, &option, painter, this);
+    painter->restore();
+    // The button: highlighted while its column is filtered.
+    const QRect button(rect.right() + 1 - kStrip + kMargin, rect.top() + (rect.height() - kButton) / 2, kButton,
+                       kButton);
+    if (m_filtered.value(logicalIndex)) {
+      painter->save();
+      painter->setRenderHint(QPainter::Antialiasing);
+      QColor tint = palette().color(QPalette::Highlight);
+      tint.setAlphaF(0.3f);
+      painter->setPen(Qt::NoPen);
+      painter->setBrush(tint);
+      painter->drawRoundedRect(QRectF(button), 3.0, 3.0);
+      painter->restore();
+    }
+    themeIcon(QStringLiteral("filter")).paint(painter, button.adjusted(2, 2, -2, -2), Qt::AlignCenter);
+  }
+
+  // The name, the filter button's strip, and the sort indicator's room in
+  // the sorted column only: Qt keeps that room in every column while the
+  // indicator is shown, which made the list wider than its window.
+  QSize sectionSizeFromContents(int logicalIndex) const override {
+    QSize size = QHeaderView::sectionSizeFromContents(logicalIndex);
+    if (isSortIndicatorShown() && logicalIndex != sortIndicatorSection() && model() != nullptr) {
+      QStyleOptionHeader option;
+      initStyleOption(&option);
+      option.section = logicalIndex;
+      option.text = model()->headerData(logicalIndex, orientation(), Qt::DisplayRole).toString();
+      QFont bold = font();
+      bold.setBold(true);
+      option.fontMetrics = QFontMetrics(bold);
+      option.sortIndicator = QStyleOptionHeader::None;
+      const int plain = style()->sizeFromContents(QStyle::CT_HeaderSection, &option, QSize(), this).width();
+      option.sortIndicator = QStyleOptionHeader::SortDown;
+      const int sorted = style()->sizeFromContents(QStyle::CT_HeaderSection, &option, QSize(), this).width();
+      size.rwidth() -= std::max(0, sorted - plain);
+    }
+    size.rwidth() += kStrip;
+    return size;
+  }
+
+  void mousePressEvent(QMouseEvent* event) override {
+    m_pressedFilter = filterAt(event->position().toPoint());
+    if (m_pressedFilter >= 0 && event->button() == Qt::LeftButton) {
+      event->accept();
+      return;
+    }
+    m_pressedFilter = -1;
+    QHeaderView::mousePressEvent(event);
+  }
+
+  void mouseDoubleClickEvent(QMouseEvent* event) override {
+    // A second click on the button is a click of its own.
+    if (filterAt(event->position().toPoint()) >= 0) {
+      mousePressEvent(event);
+      return;
+    }
+    QHeaderView::mouseDoubleClickEvent(event);
+  }
+
+  void mouseReleaseEvent(QMouseEvent* event) override {
+    if (m_pressedFilter >= 0) {
+      const int section = m_pressedFilter;
+      m_pressedFilter = -1;
+      event->accept();
+      if (filterAt(event->position().toPoint()) == section && onFilter) {
+        onFilter(section);
+      }
+      return;
+    }
+    QHeaderView::mouseReleaseEvent(event);
+  }
+
+  bool viewportEvent(QEvent* event) override {
+    if (event->type() == QEvent::ToolTip && filterTip) {
+      const auto* help = static_cast<QHelpEvent*>(event);
+      const int section = filterAt(help->pos());
+      if (section >= 0) {
+        QToolTip::showText(help->globalPos(), filterTip(section), viewport(), filterRect(section));
+        return true;
       }
     }
-    if (!bar.isEmpty()) {
-      bars << bar.join(QStringLiteral(", "));
-    }
-    const QJsonValue tooLong = entry.value(QStringLiteral("too_long"));
-    QStringList longer;
-    for (const QJsonValue& piece : tooLong.toArray()) {
-      longer << millimetresText(lengthOf(piece));
-    }
-    if (tooLong.isDouble() && tooLong.toDouble() > 0.0) {
-      longer << QString::number(tooLong.toInt());
-    } else if (tooLong.isBool() && tooLong.toBool()) {
-      longer << QObject::tr("yes");
-    }
-    const QString part = text(entry, "designation").isEmpty() ? text(entry, "source") : text(entry, "designation");
-    QStringList cells{part, millimetresText(lengthOf(entry.value(QStringLiteral("stock_length")))),
-                      bars.join(QStringLiteral(" | ")), countText(entry.value(QStringLiteral("needed"))),
-                      millimetresText(lengthOf(entry.value(QStringLiteral("offcut")))), longer.join(QStringLiteral(", "))};
-    if (timber) {
-      QStringList lengths;
-      for (const QJsonValue& length : entry.value(QStringLiteral("stock_lengths")).toArray()) {
-        lengths << millimetresText(lengthOf(length));
-      }
-      cells << text(entry, "config") << lengths.join(QStringLiteral(", "));
-    }
-    stock.rows.append(cells);
+    return QHeaderView::viewportEvent(event);
   }
-  ListTable other{QObject::tr("Other Components"),
-                  {QObject::tr("Quantity"), QObject::tr("Component"), QObject::tr("Supplier"),
-                   QObject::tr("Part Number")},
-                  {}};
-  other.nameColumn = 1;
-  // The gear drive a part belongs to (mitcad#2827): the last column, only
-  // when the design has gear drives.
-  const QJsonArray others = answer.value(QStringLiteral("other")).toArray();
-  const bool drives = std::any_of(others.begin(), others.end(), [](const QJsonValue& value) {
-    return value.toObject().value(QStringLiteral("gear_drive")).isObject();
-  });
-  if (drives) {
-    other.columns << QObject::tr("Gear Drive");
+
+private:
+  // The filter button's strip at a column's right end, the button in it.
+  static constexpr int kButton = 18;
+  static constexpr int kMargin = 3;
+  static constexpr int kStrip = kButton + 2 * kMargin;
+
+  int filterAt(const QPoint& at) const {
+    const int section = logicalIndexAt(at);
+    return section >= 0 && filterRect(section).contains(at) ? section : -1;
   }
-  for (const QJsonValue& value : others) {
-    const QJsonObject row = value.toObject();
-    QStringList cells{countText(row.value(QStringLiteral("quantity"))),
-                      text(row, "designation").isEmpty() ? text(row, "name") : text(row, "designation"),
-                      text(row, "supplier"), text(row, "part_number")};
-    if (drives) {
-      cells << text(row.value(QStringLiteral("gear_drive")).toObject(), "name");
-    }
-    other.rows.append(cells);
-  }
-  QVector<ListTable> tables{rows, stock, other};
-  // End caps' plates (mitcad#2243): a fourth table, only when the design
-  // has them.
-  const QJsonArray plates = answer.value(QStringLiteral("plates")).toArray();
-  if (!plates.isEmpty()) {
-    ListTable plate{QObject::tr("End Cap Plates"),
-                    {QObject::tr("Quantity"), QObject::tr("Plate"), QObject::tr("Width (mm)"),
-                     QObject::tr("Height (mm)"), QObject::tr("Thickness (mm)"), QObject::tr("Area (mm²)"),
-                     QObject::tr("Material"), QObject::tr("Mass Each (kg)")},
-                    {}};
-    plate.nameColumn = 1;
-    for (const QJsonValue& value : plates) {
-      const QJsonObject row = value.toObject();
-      plate.rows.append({countText(row.value(QStringLiteral("quantity"))), text(row, "designation"),
-                         millimetresText(lengthOf(row.value(QStringLiteral("width")))),
-                         millimetresText(lengthOf(row.value(QStringLiteral("height")))),
-                         millimetresText(lengthOf(row.value(QStringLiteral("thickness")))),
-                         QString::number(row.value(QStringLiteral("area")).toDouble(), 'f', 1), text(row, "material"),
-                         massText(row.value(QStringLiteral("mass")))});
-    }
-    tables.append(plate);
-  }
-  // The panels as cut (mitcad#2604): a table of their own, only when the
-  // design has them; their sizes include the parts in their joints.
-  const QJsonArray sheets = answer.value(QStringLiteral("sheets")).toArray();
-  if (!sheets.isEmpty()) {
-    ListTable sheet{QObject::tr("Panels"),
-                    {QObject::tr("Quantity"), QObject::tr("Panel"), QObject::tr("Width (mm)"),
-                     QObject::tr("Height (mm)"), QObject::tr("Thickness (mm)"), QObject::tr("Grain"),
-                     QObject::tr("Material"), QObject::tr("Joinery"), QObject::tr("Edge Banding"),
-                     QObject::tr("Size Before Banding (mm)"), QObject::tr("Area (m²)"), QObject::tr("Volume (m³)"),
-                     QObject::tr("Board Feet"), QObject::tr("Mass Each (kg)"), QObject::tr("Nested")},
-                    {}};
-    sheet.nameColumn = 1;
-    for (const QJsonValue& value : sheets) {
-      const QJsonObject row = value.toObject();
-      const QJsonObject material = row.value(QStringLiteral("material")).toObject();
-      const QString species = text(material, "species");
-      QStringList joinery;
-      for (const QJsonValue& cut : row.value(QStringLiteral("machining")).toArray()) {
-        const QJsonObject item = cut.toObject();
-        QStringList size;
-        for (const QJsonValue& v : item.value(QStringLiteral("size")).toArray()) {
-          size << millimetresText(v.toDouble());
-        }
-        joinery << QStringLiteral("%1 %2").arg(text(item, "kind").replace(QLatin1Char('_'), QLatin1Char(' ')),
-                                               size.join(QStringLiteral(" x ")));
-      }
-      const QString grain = text(row, "grain") == QStringLiteral("height") ? QObject::tr("Along height")
-                                                                           : QObject::tr("Along width");
-      // Its edge banding (mitcad#2604, step 5): the banded edges, the
-      // band's thickness and length over the quantity, and the size to cut
-      // before banding.
-      const QJsonObject banding = row.value(QStringLiteral("edge_banding")).toObject();
-      QString bands;
-      QString beforeBanding;
-      if (!banding.isEmpty()) {
-        QStringList edges;
-        for (const QJsonValue& edge : banding.value(QStringLiteral("edges")).toArray()) {
-          const QString name = edge.toString();
-          const QString number = name.section(QLatin1Char('_'), 1);
-          edges << (name.startsWith(QStringLiteral("height")) ? QObject::tr("Height %1").arg(number)
-                                                               : QObject::tr("Width %1").arg(number));
-        }
-        bands = QObject::tr("%1; %2 mm thick; %3 m")
-                    .arg(edges.join(QStringLiteral(", ")),
-                         millimetresText(banding.value(QStringLiteral("thickness")).toDouble()),
-                         QString::number(row.value(QStringLiteral("banding_length")).toDouble() / 1000.0, 'f', 2));
-        beforeBanding = QStringLiteral("%1 x %2").arg(millimetresText(row.value(QStringLiteral("cut_width")).toDouble()),
-                                                      millimetresText(row.value(QStringLiteral("cut_height")).toDouble()));
-      }
-      sheet.rows.append({countText(row.value(QStringLiteral("quantity"))), text(row, "designation"),
-                         millimetresText(lengthOf(row.value(QStringLiteral("width")))),
-                         millimetresText(lengthOf(row.value(QStringLiteral("height")))),
-                         millimetresText(lengthOf(row.value(QStringLiteral("thickness")))), grain,
-                         species.isEmpty() ? text(material, "product") : species,
-                         joinery.join(QStringLiteral(", ")), bands, beforeBanding,
-                         QString::number(row.value(QStringLiteral("area")).toDouble(), 'f', 3),
-                         QString::number(row.value(QStringLiteral("volume")).toDouble(), 'f', 4),
-                         QString::number(row.value(QStringLiteral("board_feet")).toDouble(), 'f', 2),
-                         massText(row.value(QStringLiteral("mass"))), nestedText(row)});
-    }
-    tables.append(sheet);
-  }
-  return tables;
-}
+
+  QVector<bool> m_filtered;
+  int m_pressedFilter = -1;
+};
 
 QStringList propertyKeys(const QString& typed) {
   QStringList keys;
@@ -486,7 +363,8 @@ QStringList propertyKeys(const QString& typed) {
   return keys;
 }
 
-QVector<ListTable> partsListTables(const QJsonObject& answer, const QJsonObject& cut, const QStringList& keys) {
+QVector<ListTable> partsListTables(const QJsonObject& answer, const QJsonObject& cut, const QStringList& keys,
+                                   const LengthFormat& units) {
   ListTable parts{QObject::tr("Bill of Materials"),
                   {QObject::tr("Quantity"), QObject::tr("Component"), QObject::tr("Supplier"),
                    QObject::tr("Part Number"),
@@ -523,7 +401,8 @@ QVector<ListTable> partsListTables(const QJsonObject& answer, const QJsonObject&
   const QString view = answer.value(QStringLiteral("view")).toString();
   const bool numbered = view == QStringLiteral("structured") || view == QStringLiteral("parts");
   if (numbered) {
-    parts.columns.insert(2, QObject::tr("Mass (kg)"));
+    parts.columns.insert(2, massHeader(listMassUnit(units), QT_TRANSLATE_NOOP("QObject", "Mass (kg)"),
+                                       QT_TRANSLATE_NOOP("QObject", "Mass (%1)")));
     parts.columns.prepend(QObject::tr("Item"));
   }
   // The gear drive a part belongs to (mitcad#2827), before the property
@@ -569,7 +448,7 @@ QVector<ListTable> partsListTables(const QJsonObject& answer, const QJsonObject&
       if (text(row, "bom_structure") == QStringLiteral("Reference")) {
         cells[0] = QObject::tr("Ref");
       }
-      cells.insert(2, massText(row.value(QStringLiteral("mass"))));
+      cells.insert(2, listMassText(row.value(QStringLiteral("mass")), units));
       cells.prepend(text(row, "item"));
     }
     if (drives) {
@@ -577,14 +456,21 @@ QVector<ListTable> partsListTables(const QJsonObject& answer, const QJsonObject&
     }
     // The chosen property keys (mitcad#496): empty where the part has none.
     const QJsonObject properties = row.value(QStringLiteral("properties")).toObject();
+    // The same values without thousands separators for the CSV
+    // (mitcad#4791), while the design groups digits.
+    const QJsonObject plain = row.value(QStringLiteral("properties_plain")).toObject();
+    QStringList csv = cells;
     for (const QString& key : keys) {
       cells << properties.value(key).toString();
+      csv << (plain.contains(key) ? plain.value(key).toString() : properties.value(key).toString());
     }
     // The Project scope (mitcad#3538): the row's design first.
     if (project) {
       cells.prepend(text(row, "design"));
+      csv.prepend(text(row, "design"));
     }
     parts.rows.append(cells);
+    parts.csvRows.append(csv);
     QStringList names;
     for (const QJsonValue& name : row.value(QStringLiteral("group_names")).toArray()) {
       names << name.toString();
@@ -592,88 +478,6 @@ QVector<ListTable> partsListTables(const QJsonObject& answer, const QJsonObject&
     parts.tooltips.append(names.join(QLatin1Char('\n')));
   }
   return {parts};
-}
-
-QVector<ListTable> sheetMetalTables(const QJsonObject& answer) {
-  ListTable sheets{QObject::tr("Sheet Parts"),
-                   {QObject::tr("Quantity"), QObject::tr("Component"), QObject::tr("Body"), QObject::tr("Thickness (mm)"),
-                    QObject::tr("Material"), QObject::tr("Flat Width (mm)"), QObject::tr("Flat Height (mm)"),
-                    QObject::tr("Area (mm²)"), QObject::tr("Bends"), QObject::tr("Flat Pattern")},
-                   {}};
-  sheets.nameColumn = 1;
-  const auto number = [](const QJsonValue& value, int decimals) {
-    return value.isDouble() ? QString::number(value.toDouble(), 'f', decimals) : QString();
-  };
-  for (const QJsonValue& value : answer.value(QStringLiteral("rows")).toArray()) {
-    const QJsonObject row = value.toObject();
-    sheets.rows.append({countText(row.value(QStringLiteral("quantity"))), text(row, "component_name"), text(row, "name"),
-                        number(row.value(QStringLiteral("thickness")), 2), text(row, "material"),
-                        number(row.value(QStringLiteral("width")), 1), number(row.value(QStringLiteral("height")), 1),
-                        number(row.value(QStringLiteral("area")), 1),
-                        row.value(QStringLiteral("bends")).isDouble() ? countText(row.value(QStringLiteral("bends")))
-                                                                     : QString(),
-                        text(row, "problem")});
-  }
-  return {sheets};
-}
-
-QVector<ListTable> weldsTables(const QJsonArray& welds) {
-  if (welds.isEmpty()) {
-    return {};
-  }
-  ListTable table{QObject::tr("Welds"),
-                  {QObject::tr("Weld"), QObject::tr("Type"), QObject::tr("Parts"), QObject::tr("Side"),
-                   QObject::tr("Bead"), QObject::tr("Size (mm)"), QObject::tr("Welds"), QObject::tr("Length (mm)"),
-                   QObject::tr("Volume (mm³)"), QObject::tr("Mass (kg)"), QObject::tr("Process"),
-                   QObject::tr("Not built")},
-                  {}};
-  table.nameColumn = 0;
-  const auto number = [](const QJsonValue& value, int decimals) {
-    return value.isDouble() ? QString::number(value.toDouble(), 'f', decimals) : QString();
-  };
-  // The model's keys in words.
-  const QHash<QString, QString> words{{QStringLiteral("fillet"), QObject::tr("Fillet")},
-                                      {QStringLiteral("groove"), QObject::tr("Groove")},
-                                      {QStringLiteral("spot"), QObject::tr("Spot")},
-                                      {QStringLiteral("stake"), QObject::tr("Stake")},
-                                      {QStringLiteral("arrow"), QObject::tr("Arrow side")},
-                                      {QStringLiteral("other"), QObject::tr("Other side")},
-                                      {QStringLiteral("both"), QObject::tr("Both sides")},
-                                      {QStringLiteral("solid"), QObject::tr("Solid")},
-                                      {QStringLiteral("cosmetic"), QObject::tr("Cosmetic")}};
-  double length = 0.0;
-  double volume = 0.0;
-  double mass = 0.0;
-  for (const QJsonValue& value : welds) {
-    const QJsonObject row = value.toObject();
-    const bool built = text(row, "status") == QStringLiteral("ok");
-    QStringList parts;
-    for (const QJsonValue& part : row.value(QStringLiteral("parts")).toArray()) {
-      parts << part.toString();
-    }
-    // A spot weld counts its spots, the others their welds.
-    const QJsonValue count =
-        text(row, "kind") == QStringLiteral("spot") ? row.value(QStringLiteral("spots")) : row.value(QStringLiteral("welds"));
-    QString problem;
-    if (!built) {
-      problem = row.contains(QStringLiteral("error")) ? text(row, "error") : QObject::tr("Suppressed or rolled back");
-    }
-    table.rows.append({text(row, "name"), words.value(text(row, "kind"), text(row, "kind")),
-                       parts.join(QStringLiteral(" / ")), words.value(text(row, "side"), text(row, "side")),
-                       words.value(text(row, "bead"), text(row, "bead")), number(row.value(QStringLiteral("size")), 1),
-                       built ? countText(count) : QString(), built ? number(row.value(QStringLiteral("length")), 1) : QString(),
-                       built ? number(row.value(QStringLiteral("volume")), 0) : QString(),
-                       built ? massText(row.value(QStringLiteral("mass"))) : QString(), text(row, "process"), problem});
-    if (built) {
-      length += row.value(QStringLiteral("length")).toDouble();
-      volume += row.value(QStringLiteral("volume")).toDouble();
-      mass += row.value(QStringLiteral("mass")).toDouble();
-    }
-  }
-  table.rows.append({QObject::tr("Total"), QString(), QString(), QString(), QString(), QString(), QString(),
-                     QString::number(length, 'f', 1), QString::number(volume, 'f', 0), QString::number(mass, 'f', 3),
-                     QString(), QString()});
-  return {table};
 }
 
 BuildListsDialog::BuildListsDialog(const CommandContext& model, const QString& design, Page page, QWidget* parent,
@@ -696,13 +500,10 @@ BuildListsDialog::BuildListsDialog(const CommandContext& model, const QString& d
   auto* cutPage = new QWidget;
   auto* cut = new QVBoxLayout(cutPage);
   auto* options = new QFormLayout;
-  m_kerf = new QDoubleSpinBox;
+  // In the design's unit (mitcad#4287): load() sets its unit, range and
+  // first value (3 mm, 1/8 in in an inch design).
+  m_kerf = new KerfSpinBox;
   m_kerf->setObjectName(QStringLiteral("cutListKerf"));
-  m_kerf->setRange(0.0, 20.0);
-  m_kerf->setDecimals(1);
-  m_kerf->setSingleStep(0.5);
-  m_kerf->setSuffix(QStringLiteral(" mm"));
-  m_kerf->setValue(3.0);
   m_kerf->setToolTip(tr("What each saw cut takes from the stock, for the stock pieces needed"));
   options->addRow(tr("&Kerf:"), m_kerf);
   cut->addLayout(options);
@@ -830,9 +631,38 @@ BuildListsDialog::BuildListsDialog(const CommandContext& model, const QString& d
   filters->addWidget(structureLabel);
   filters->addWidget(m_structure);
   filters->addStretch(1);
+  // The quick filters (mitcad#4627): how many rows they leave, and Clear
+  // Filters, while a column is filtered.
+  m_filterNote = new QLabel;
+  m_filterNote->setObjectName(QStringLiteral("buildPartsFilterNote"));
+  m_filterNote->setVisible(false);
+  m_clearFilters = new QPushButton(tr("Clear &Filters"));
+  m_clearFilters->setObjectName(QStringLiteral("buildPartsClearFilters"));
+  m_clearFilters->setToolTip(tr("Shows every row of the list again"));
+  m_clearFilters->setVisible(false);
+  filters->addWidget(m_filterNote);
+  filters->addWidget(m_clearFilters);
   parts->addLayout(filters);
-  m_partsTable = newTable(QStringLiteral("buildPartsList"));
+  // Sorting and the quick filters (mitcad#4627): a header's click sorts by
+  // its column, its filter button filters it.
+  m_partsHeader = new BomHeader;
+  m_partsTable = newTable(QStringLiteral("buildPartsList"), m_partsHeader);
+  // After the header is the table's: a table without sorting of its own
+  // hides the indicator when it takes a header.
+  m_partsHeader->setSortIndicatorShown(true);
+  m_partsHeader->setSortIndicator(-1, Qt::AscendingOrder);
+  m_partsHeader->onFilter = [this](int column) { openFilter(column); };
+  m_partsHeader->filterTip = [this](int column) {
+    const QString filter = m_filters.value(m_parts.isEmpty() ? QString() : m_parts.first().columns.value(column));
+    return filter.isEmpty() ? tr("Filters the rows by this column: text anywhere in it, * and ? as wildcards")
+                            : tr("Filtered by “%1”").arg(filter);
+  };
   parts->addWidget(m_partsTable, 1);
+  // The filter of the current cell's column from the keyboard.
+  auto* findKey = new QShortcut(QKeySequence::Find, m_partsTable);
+  findKey->setContext(Qt::WidgetWithChildrenShortcut);
+  connect(findKey, &QShortcut::activated, this,
+          [this] { openFilter(std::max(0, m_partsTable->currentColumn())); });
   // Editing (mitcad#3538): a Part Number, Supplier or property cell that
   // can be set is typed in place; why another cannot, in its tooltip and
   // the note below the table after a try.
@@ -852,7 +682,16 @@ BuildListsDialog::BuildListsDialog(const CommandContext& model, const QString& d
     auto* noteRow = new QHBoxLayout;
     noteRow->addWidget(m_partsNote, 1);
     noteRow->addWidget(m_assign);
+    // The design's purchased items (mitcad#5005): added here, and edited
+    // or removed from a row's menu.
+    m_addPurchased = new QPushButton(tr("Add Pu&rchased Item…"));
+    m_addPurchased->setObjectName(QStringLiteral("buildPartsAddPurchased"));
+    m_addPurchased->setToolTip(tr("Adds something bought but not modeled, such as grease or paint, as a row"));
+    noteRow->addWidget(m_addPurchased);
     parts->addLayout(noteRow);
+    connect(m_addPurchased, &QPushButton::clicked, this, &BuildListsDialog::addPurchasedRow);
+    m_partsTable->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_partsTable, &QWidget::customContextMenuRequested, this, &BuildListsDialog::partsMenu);
   } else {
     parts->addWidget(m_partsNote);
     m_assign->setParent(partsPage);
@@ -932,15 +771,19 @@ BuildListsDialog::BuildListsDialog(const CommandContext& model, const QString& d
   connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
   // A double click or Return on a row's product pages opens one (a menu
   // of them when there are several, mitcad#950).
+  // The links are the listed row's, whatever its place on screen
+  // (mitcad#4627).
   connect(m_partsTable, &QAbstractItemView::activated, this, [this](const QModelIndex& index) {
     const QTableWidgetItem* heading = m_partsTable->horizontalHeaderItem(index.column());
-    if (heading == nullptr || heading->text() != QObject::tr("Product Pages")) {
+    const int listed = listedRow(index.row());
+    if (heading == nullptr || heading->text() != QObject::tr("Product Pages") || listed < 0) {
       return;
     }
     const QRect cell = m_partsTable->visualRect(index);
-    openProductLinks(this, m_partsTable->viewport()->mapToGlobal(cell.bottomLeft()),
-                     index.data().toString().split(QLatin1Char(' '), Qt::SkipEmptyParts));
+    openProductLinks(this, m_partsTable->viewport()->mapToGlobal(cell.bottomLeft()), productUrls(m_partRows.at(listed)));
   });
+  connect(m_partsHeader, &QHeaderView::sectionClicked, this, &BuildListsDialog::sortClicked);
+  connect(m_clearFilters, &QPushButton::clicked, this, &BuildListsDialog::clearFilters);
   connect(m_kerf, &QDoubleSpinBox::valueChanged, this, [this] { load(); });
   connect(m_kind, &QComboBox::currentIndexChanged, this, [this] { load(); });
   connect(m_structure, &QComboBox::currentIndexChanged, this, [this] { load(); });
@@ -971,13 +814,58 @@ BuildListsDialog::BuildListsDialog(const CommandContext& model, const QString& d
   mac::styleDialog(this);
 }
 
+bool BuildListsDialog::readUnits() {
+  const LengthFormat units = m_model.lengthFormat();
+  const QString unit = units.unit.isEmpty() ? QStringLiteral("mm") : units.unit;
+  if (m_unitsRead && unit == m_units.unit && units.display == m_units.display) {
+    return false;
+  }
+  // The kerf keeps its length in the new unit; at first 3 mm, a sensible
+  // value of another unit (1/8 in).
+  const double kerf = m_unitsRead ? m_kerf->value() * lengthUnitSize(m_units.unit)
+                                  : (millimetreUnit(unit) ? 3.0 : niceLength(3.0, unit) * lengthUnitSize(unit));
+  m_units = LengthFormat{unit, units.display};
+  m_unitsRead = true;
+  const bool blocked = m_kerf->blockSignals(true);
+  m_kerf->setUnit(unit);
+  m_kerf->setValue(kerf / lengthUnitSize(unit));
+  m_kerf->blockSignals(blocked);
+  qInfo().noquote() << QStringLiteral("Build lists units: %1, %2").arg(unit, lengthDisplayName(m_units.display));
+  return true;
+}
+
+void BuildListsDialog::changeEvent(QEvent* event) {
+  QDialog::changeEvent(event);
+  // The design's unit changed while the window was open (mitcad#4287): the
+  // tables again in the new unit.
+  if (event->type() != QEvent::ActivationChange || !isActiveWindow() || !m_unitsRead) {
+    return;
+  }
+  const LengthFormat units = m_model.lengthFormat();
+  const QString unit = units.unit.isEmpty() ? QStringLiteral("mm") : units.unit;
+  if (unit != m_units.unit || units.display != m_units.display) {
+    load();
+  }
+}
+
 void BuildListsDialog::load() {
+  // The design's length unit and display (mitcad#4287), read each time:
+  // the tables follow a change of Manage › Design › Units….
+  readUnits();
+  const LengthFormat& units = m_units;
+  const double kerf = m_kerf->value() * lengthUnitSize(units.unit);
+  // A length of the logs with its unit after it; a fractional text has its
+  // marks.
+  const QString unitSuffix =
+      units.display == LengthDisplay::Decimal ? QLatin1Char(' ') + listLengthUnit(units) : QString();
+  const QString massSuffix = QLatin1Char(' ') + listMassUnit(units);
+  const bool imperial = imperialLists(units);
   const QStringList keys = propertyKeys(m_columns->text());
   QJsonObject cut;
   QJsonObject parts;
   try {
     cut = m_model.queryObject({{QStringLiteral("query"), QStringLiteral("build_cut_list")},
-                               {QStringLiteral("kerf"), m_kerf->value()},
+                               {QStringLiteral("kerf"), kerf},
                                {QStringLiteral("welds"), true}});
   } catch (const std::exception& error) {
     qWarning().noquote() << QStringLiteral("Cut list not read: %1").arg(errorText(error));
@@ -1020,26 +908,26 @@ void BuildListsDialog::load() {
     qWarning().noquote() << QStringLiteral("Sheet metal list not read: %1").arg(errorText(error));
   }
   m_sheetRows = sheets.value(QStringLiteral("rows")).toArray();
-  m_cut = cutListTables(cut);
-  m_parts = partsListTables(parts, cut, keys);
-  m_sheets = sheetMetalTables(sheets);
+  m_cut = cutListTables(cut, units);
+  m_parts = partsListTables(parts, cut, keys, units);
+  m_sheets = sheetMetalTables(sheets, units);
   fill(m_sheetTable, m_sheets.first());
   // The welds (mitcad#2644), as the cut list's answer carries them.
   const QJsonArray welds = cut.value(QStringLiteral("welds")).toArray();
-  m_welds = weldsTables(welds);
+  m_welds = weldsTables(welds, units);
   fill(m_weldsTable, m_welds.isEmpty() ? ListTable{} : m_welds.first());
   if (m_welds.isEmpty()) {
     m_weldsTotal->setText(tr("The design has no welds."));
   } else {
     const QStringList& total = m_welds.first().rows.last();
-    m_weldsTotal->setText(tr("%n weld(s): %1 mm long, %2 kg of filler", nullptr, static_cast<int>(welds.size()))
-                              .arg(total.value(7), total.value(9)));
+    m_weldsTotal->setText(tr("%n weld(s): %1 long, %2 of filler", nullptr, static_cast<int>(welds.size()))
+                              .arg(total.value(7) + unitSuffix, total.value(9) + massSuffix));
   }
   if (!m_welds.isEmpty()) {
     for (const QStringList& row : std::as_const(m_welds.first().rows)) {
-      qInfo().noquote() << QStringLiteral("Welds row: %1: %2, %3, %4 mm, %5 weld(s), %6 mm, %7 kg%8")
-                               .arg(row.value(0), row.value(1), row.value(4), row.value(5), row.value(6),
-                                    row.value(7), row.value(9),
+      qInfo().noquote() << QStringLiteral("Welds row: %1: %2, %3, %4, %5 weld(s), %6, %7%8")
+                               .arg(row.value(0), row.value(1), row.value(4), row.value(5) + unitSuffix, row.value(6),
+                                    row.value(7) + unitSuffix, row.value(9) + massSuffix,
                                     row.value(11).isEmpty() ? QString() : QStringLiteral(": ") + row.value(11));
     }
   }
@@ -1071,17 +959,19 @@ void BuildListsDialog::load() {
   }
   if (plates != nullptr) {
     for (const QStringList& row : plates->rows) {
-      qInfo().noquote() << QStringLiteral("Cut list plates: %1 x %2, %3 mm, %4").arg(row[0], row[1], row[4], row[6]);
+      qInfo().noquote() << QStringLiteral("Cut list plates: %1 x %2, %3, %4")
+                               .arg(row[0], row[1], row[4] + unitSuffix, row[6]);
     }
   }
   if (panels != nullptr) {
     for (const QStringList& row : panels->rows) {
-      qInfo().noquote() << QStringLiteral("Cut list panel: %1 x %2, %3 x %4 x %5 mm, grain %6, joinery %7")
-                               .arg(row[0], row[1], row[2], row[3], row[4], row[5],
+      qInfo().noquote() << QStringLiteral("Cut list panel: %1 x %2, %3 x %4 x %5, grain %6, joinery %7")
+                               .arg(row[0], row[1], row[2], row[3], row[4] + unitSuffix, row[5],
                                     row[7].isEmpty() ? QStringLiteral("none") : row[7]);
       // Its edge banding (mitcad#2604, step 5).
       if (!row[8].isEmpty()) {
-        qInfo().noquote() << QStringLiteral("Cut list panel banding: %1: %2, before banding %3 mm").arg(row[1], row[8], row[9]);
+        qInfo().noquote() << QStringLiteral("Cut list panel banding: %1: %2, before banding %3")
+                                 .arg(row[1], row[8], row[9] + unitSuffix);
       }
     }
   }
@@ -1091,12 +981,20 @@ void BuildListsDialog::load() {
     m_partRows.append(value.toObject());
   }
   m_partKeys = keys;
-  {
-    const bool blocked = m_partsTable->blockSignals(true);
-    fill(m_partsTable, m_parts.first());
-    m_partsTable->blockSignals(blocked);
+  // The design's own purchased items (mitcad#5005): their rows' cells can
+  // be typed in.
+  m_ownItems = QJsonArray();
+  m_ownNames.clear();
+  m_root = QJsonValue(QJsonValue::Undefined);
+  if (m_host != nullptr) {
+    m_ownItems = designPurchasedItems(m_model, &m_root);
+    for (const QJsonValue& value : std::as_const(m_ownItems)) {
+      m_ownNames << value.toObject().value(QStringLiteral("designation")).toString();
+    }
   }
-  markEditableCells();
+  // Shown as sorted and filtered (mitcad#4627), the cells that can be set
+  // marked.
+  showParts(true);
   // For UI tests: what the lists hold; a frame's members with their frame
   // (mitcad#522, the last column).
   const bool byFrame = !m_cut[0].columns.isEmpty() && m_cut[0].columns.last() == QObject::tr("Frame");
@@ -1105,21 +1003,23 @@ void BuildListsDialog::load() {
       continue; // the timber's totals (mitcad#478)
     }
     const QString frame = byFrame && !row.last().isEmpty() ? QStringLiteral(", frame ") + row.last() : QString();
-    qInfo().noquote() << QStringLiteral("Cut list row: %1 x %2, %3 mm, A %4, B %5%6%7")
-                             .arg(row[0], row[1], row[2], row[3], row[4],
+    qInfo().noquote() << QStringLiteral("Cut list row: %1 x %2, %3, A %4, B %5%6%7")
+                             .arg(row[0], row[1], row[2] + unitSuffix, row[3], row[4],
                                   row[5].isEmpty() ? QString() : QStringLiteral(", machining ") + row[5], frame);
   }
   for (const QStringList& row : std::as_const(m_cut[1].rows)) {
-    qInfo().noquote() << QStringLiteral("Cut list stock: %1, %2 mm stock x %3, pieces %4, offcut %5")
-                             .arg(row[0], row[1], row[3], row[2], row[4]);
+    qInfo().noquote() << QStringLiteral("Cut list stock: %1, %2 stock x %3, pieces %4, offcut %5")
+                             .arg(row[0], row[1] + unitSuffix, row[3], row[2], row[4]);
   }
   // Timber (mitcad#478): its columns, the totals and the stock per size.
   if (cut.value(QStringLiteral("timber")).toBool()) {
     for (const QStringList& row : std::as_const(m_cut[0].rows)) {
       if (row.size() > 16 && !row[10].isEmpty()) {
-        qInfo().noquote() << QStringLiteral("Cut list timber row: %1: %2 %3 %4, nominal %5, actual %6, %7 m, %8 m3")
+        qInfo().noquote() << QStringLiteral("Cut list timber row: %1: %2 %3 %4, nominal %5, actual %6, %7, %8")
                                  .arg(row[1], row[10], row[11].isEmpty() ? QStringLiteral("(no grade)") : row[11], row[12],
-                                      row[13], row[14], row[15], row[16]);
+                                      row[13], row[14] + unitSuffix,
+                                      row[15] + (imperial ? QStringLiteral(" ft") : QStringLiteral(" m")),
+                                      row[16] + (imperial ? QStringLiteral(" board feet") : QStringLiteral(" m3")));
       }
     }
     const QJsonObject totals = cut.value(QStringLiteral("totals")).toObject();
@@ -1136,8 +1036,9 @@ void BuildListsDialog::load() {
     if (cut.value(QStringLiteral("profiled")).toBool()) {
       for (const QStringList& row : std::as_const(m_cut[0].rows)) {
         if (row.size() > 19 && !row[17].isEmpty()) {
-          qInfo().noquote() << QStringLiteral("Cut list profiled row: %1: %2, cover %3 mm, %4 m2")
-                                   .arg(row[1], row[17], row[18], row[19]);
+          qInfo().noquote() << QStringLiteral("Cut list profiled row: %1: %2, cover %3, %4")
+                                   .arg(row[1], row[17], row[18] + unitSuffix,
+                                        row[19] + (imperial ? QStringLiteral(" ft2") : QStringLiteral(" m2")));
         }
       }
       qInfo().noquote() << QStringLiteral("Cut list profiled boards: %1 m2")
@@ -1150,7 +1051,7 @@ void BuildListsDialog::load() {
                            .arg(m_cut[0].rows.size())
                            .arg(m_cut[1].rows.size())
                            .arg(m_cut[2].rows.size())
-                           .arg(m_kerf->value());
+                           .arg(kerf);
   qInfo().noquote() << QStringLiteral("Build parts list: %1 row(s)").arg(m_parts.first().rows.size());
   // The filters (mitcad#1980).
   qInfo().noquote() << QStringLiteral("Build parts list filter: kind %1, structure %2")
@@ -1182,9 +1083,11 @@ void BuildListsDialog::load() {
   // The Sheet Metal list (mitcad#1980).
   for (const QStringList& row : std::as_const(m_sheets.first().rows)) {
     const QString problem = row.value(9).isEmpty() ? QString() : QStringLiteral(": ") + row.value(9);
-    qInfo().noquote() << QStringLiteral("Sheet metal row: %1 x %2 / %3: %4 mm %5, %6 x %7 mm, %8 mm2, %9 bend(s)")
-                                 .arg(row.value(0), row.value(1), row.value(2), row.value(3), row.value(4), row.value(5),
-                                      row.value(6), row.value(7), row.value(8)) +
+    qInfo().noquote() << QStringLiteral("Sheet metal row: %1 x %2 / %3: %4 %5, %6 x %7, %8, %9 bend(s)")
+                                 .arg(row.value(0), row.value(1), row.value(2), row.value(3) + unitSuffix, row.value(4),
+                                      row.value(5), row.value(6) + unitSuffix,
+                                      row.value(7) + (imperial ? QStringLiteral(" in2") : QStringLiteral(" mm2")),
+                                      row.value(8)) +
                              problem;
   }
   qInfo().noquote() << QStringLiteral("Sheet metal list: %1 row(s)").arg(m_sheets.first().rows.size());
@@ -1314,14 +1217,21 @@ void BuildListsDialog::markEditableCells() {
   const bool blocked = m_partsTable->blockSignals(true);
   m_filling = true;
   for (int r = 0; r < m_partsTable->rowCount(); ++r) {
-    const QJsonObject row = m_partRows.value(r);
+    // The listed row of the row on screen (mitcad#4627).
+    const int listed = listedRow(r);
+    const QJsonObject row = m_partRows.value(listed);
     for (int c = 0; c < m_partsTable->columnCount(); ++c) {
       QTableWidgetItem* item = m_partsTable->item(r, c);
       if (item == nullptr) {
         continue;
       }
+      // A purchased item's row (mitcad#5005): its own cells.
+      if (m_host != nullptr && !text(row, "purchased_item").isEmpty()) {
+        markPurchasedCell(item, row, list.columns.value(c));
+        continue;
+      }
       const bool settable = c == partColumn || c == supplierColumn || (!m_partKeys.isEmpty() && c >= firstKey);
-      const QJsonObject target = targetOf(r, c);
+      const QJsonObject target = targetOf(listed, c);
       if (target.isEmpty()) {
         item->setFlags(item->flags() & ~Qt::ItemIsEditable);
         if (m_host == nullptr || !settable) {
@@ -1386,8 +1296,15 @@ void BuildListsDialog::cellChanged(QTableWidgetItem* item) {
   if (m_filling || item == nullptr || m_host == nullptr) {
     return;
   }
-  const int r = item->row();
+  // The listed row of the row on screen (mitcad#4627): sorted or filtered,
+  // the edit goes to the part the row shows.
+  const int r = listedRow(item->row());
   const int c = item->column();
+  // A purchased item's cell (mitcad#5005).
+  if (r >= 0 && !text(m_partRows.value(r), "purchased_item").isEmpty() && !m_parts.isEmpty()) {
+    purchasedCellChanged(item, m_partRows.value(r), m_parts.first().columns.value(c));
+    return;
+  }
   const QJsonObject target = targetOf(r, c);
   if (target.isEmpty()) {
     return;
@@ -1514,6 +1431,158 @@ void BuildListsDialog::assignMissingNumbers() {
   });
 }
 
+bool BuildListsDialog::ownPurchased(const QJsonObject& row) const {
+  return m_host != nullptr && ownPurchasedRow(row, m_root, m_ownNames, m_project ? m_project->currentPath : QString());
+}
+
+QString BuildListsDialog::componentNameOf(const QJsonValue& component) const {
+  for (const QJsonObject& row : m_partRows) {
+    if (!row.value(QStringLiteral("purchased")).toBool() && row.value(QStringLiteral("component")) == component) {
+      return text(row, "designation").isEmpty() ? text(row, "name") : text(row, "designation");
+    }
+  }
+  return QString();
+}
+
+void BuildListsDialog::markPurchasedCell(QTableWidgetItem* item, const QJsonObject& row, const QString& heading) {
+  const QString field = purchasedCellField(row, heading);
+  const auto addTip = [item](const QString& why) {
+    item->setToolTip(item->toolTip().isEmpty() ? why : item->toolTip() + QLatin1Char('\n') + why);
+  };
+  if (!ownPurchased(row)) {
+    // Another design's item: read-only, saying where it comes from (as a
+    // library's values say it).
+    item->setFlags(item->flags() & ~Qt::ItemIsEditable);
+    if (field.isEmpty() && heading != QObject::tr("Component")) {
+      return;
+    }
+    const QString design = text(row, "design_path");
+    const QString current = m_project ? m_project->currentPath : QString();
+    const QString component = componentNameOf(row.value(QStringLiteral("component")));
+    if (!design.isEmpty() && design != current) {
+      addTip(tr("A purchased item of the design %1: open that design to change it").arg(text(row, "design")));
+    } else if (!component.isEmpty()) {
+      addTip(tr("A purchased item of %1, from the design it was inserted from: change it there").arg(component));
+    } else {
+      addTip(tr("A purchased item of an inserted design: change it in that design"));
+    }
+    return;
+  }
+  if (field.isEmpty()) {
+    item->setFlags(item->flags() & ~Qt::ItemIsEditable);
+    if (heading == QObject::tr("Component")) {
+      addTip(tr("An item cut to a length: rename it with Edit Purchased Item… in its menu"));
+    }
+    return;
+  }
+  item->setFlags(item->flags() | Qt::ItemIsEditable);
+  item->setData(Qt::UserRole, item->text());
+  // A quantity written as an expression: what is typed replaces it.
+  if (field == QStringLiteral("quantity")) {
+    const PurchasedItemFields own = purchasedItemFields(purchasedItemNamed(m_ownItems, text(row, "purchased_item")));
+    if (!own.quantity.isEmpty() && own.quantity.trimmed() != item->text().trimmed()) {
+      addTip(tr("Quantity as written: %1").arg(own.quantity));
+    }
+  }
+}
+
+void BuildListsDialog::purchasedCellChanged(QTableWidgetItem* item, const QJsonObject& row, const QString& heading) {
+  const QString field = purchasedCellField(row, heading);
+  if (field.isEmpty() || !ownPurchased(row)) {
+    return;
+  }
+  const QString typed = item->text().trimmed();
+  if (typed == item->data(Qt::UserRole).toString().trimmed()) {
+    return;
+  }
+  const QJsonObject command = purchasedCellCommand(row, field, typed);
+  const QString name = text(row, "purchased_item");
+  // The model command refreshes the window: not while the table is still
+  // handling its edit.
+  afterEventWhenIdle(*m_host, this, [this, command, name, heading, typed] {
+    if (m_host->runModelCommand(command)) {
+      m_partsNote->clear();
+      m_partsNote->setVisible(false);
+      qInfo().noquote() << QStringLiteral("Build BOM purchased item set: %1 %2: %3").arg(name, heading, typed);
+    } else {
+      const QString error = m_host->lastCancelled() ? tr("Canceled.") : mitcad::modelMessage(m_host->lastError());
+      m_partsNote->setText(QStringLiteral("%1: %2").arg(heading, error));
+      m_partsNote->setVisible(true);
+      qInfo().noquote() << QStringLiteral("Build BOM cell refused: %1 %2: %3: %4").arg(name, heading, typed, error);
+    }
+    load();
+  });
+}
+
+void BuildListsDialog::addPurchasedRow() {
+  if (m_host == nullptr) {
+    return;
+  }
+  if (build::addPurchasedItem(*m_host, this)) {
+    load();
+  }
+}
+
+void BuildListsDialog::editPurchasedRow(const QString& designation) {
+  if (m_host != nullptr && build::editPurchasedItem(*m_host, this, designation)) {
+    load();
+  }
+}
+
+void BuildListsDialog::removePurchasedRow(const QString& designation) {
+  if (m_host == nullptr) {
+    return;
+  }
+  afterEventWhenIdle(*m_host, this, [this, designation] {
+    if (build::removePurchasedItem(*m_host, designation)) {
+      m_partsNote->clear();
+      m_partsNote->setVisible(false);
+      qInfo().noquote() << QStringLiteral("Build BOM purchased item removed: %1").arg(designation);
+    } else {
+      m_partsNote->setText(mitcad::modelMessage(m_host->lastError()));
+      m_partsNote->setVisible(true);
+    }
+    load();
+  });
+}
+
+void BuildListsDialog::partsMenu(const QPoint& at) {
+  if (m_host == nullptr) {
+    return;
+  }
+  const int listed = listedRow(m_partsTable->rowAt(at.y()));
+  const QJsonObject row = m_partRows.value(listed);
+  const QString designation = text(row, "purchased_item");
+  QMenu menu(this);
+  QAction* edit = nullptr;
+  QAction* remove = nullptr;
+  if (listed >= 0 && !designation.isEmpty()) {
+    edit = menu.addAction(tr("Edit Purchased Item…"));
+    remove = menu.addAction(tr("Remove Purchased Item"));
+    // An inserted design's item is changed in that design.
+    if (!ownPurchased(row)) {
+      edit->setEnabled(false);
+      remove->setEnabled(false);
+    }
+    menu.addSeparator();
+  }
+  QAction* add = menu.addAction(tr("Add Purchased Item…"));
+  qInfo().noquote() << QStringLiteral("Build BOM menu: %1").arg(designation.isEmpty() ? QStringLiteral("(no item)")
+                                                                                      : designation);
+  QAction* chosen = execMenu(&menu, m_partsTable->viewport()->mapToGlobal(at));
+  if (chosen == nullptr || menuReleased(&menu)) {
+    return;
+  }
+  // The dialog or the command after the menu's own event is over.
+  if (chosen == add) {
+    QTimer::singleShot(0, this, &BuildListsDialog::addPurchasedRow);
+  } else if (chosen == edit) {
+    QTimer::singleShot(0, this, [this, designation] { editPurchasedRow(designation); });
+  } else if (chosen == remove) {
+    removePurchasedRow(designation);
+  }
+}
+
 void BuildListsDialog::showEvent(QShowEvent* event) {
   QDialog::showEvent(event);
   QTimer::singleShot(0, this, &BuildListsDialog::logLayout);
@@ -1533,8 +1602,12 @@ void BuildListsDialog::logLayout() {
   if (m_host != nullptr && !m_parts.isEmpty()) {
     const QRect viewport = m_partsTable->viewport()->rect();
     const ListTable& list = m_parts.first();
-    for (int r = 0; r < m_partsTable->rowCount() && r < m_partRows.size(); ++r) {
-      const QJsonObject& row = m_partRows.at(r);
+    for (int r = 0; r < m_partsTable->rowCount(); ++r) {
+      const int listed = listedRow(r);
+      if (listed < 0) {
+        continue;
+      }
+      const QJsonObject& row = m_partRows.at(listed);
       const QString name = text(row, "designation").isEmpty() ? text(row, "name") : text(row, "designation");
       const QString design = text(row, "design").isEmpty() ? QString() : text(row, "design") + QLatin1Char('/');
       for (int c = 0; c < m_partsTable->columnCount(); ++c) {
@@ -1549,6 +1622,30 @@ void BuildListsDialog::logLayout() {
         const QPoint place = m_partsTable->viewport()->mapToGlobal(cell.center()) - origin;
         lines << QStringLiteral("Build BOM cell %1%2 %3 at %4,%5")
                      .arg(design, name, list.columns.value(c))
+                     .arg(place.x())
+                     .arg(place.y());
+      }
+    }
+  }
+  // The headers' names, where a click sorts, and their filter buttons
+  // (mitcad#4627); those in sight only.
+  if (!m_parts.isEmpty() && m_partsHeader != nullptr) {
+    const ListTable& list = m_parts.first();
+    const int width = m_partsHeader->viewport()->width();
+    const int middle = m_partsHeader->viewport()->height() / 2;
+    for (int c = 0; c < m_partsHeader->count() && c < list.columns.size(); ++c) {
+      const int left = m_partsHeader->sectionViewportPosition(c);
+      const QRect button = m_partsHeader->filterRect(c);
+      const int right = button.isEmpty() ? left + m_partsHeader->sectionSize(c) : button.left();
+      const int name = (left + right) / 2;
+      if (name >= 0 && name < width) {
+        const QPoint place = m_partsHeader->viewport()->mapToGlobal(QPoint(name, middle)) - origin;
+        lines << QStringLiteral("Build BOM header %1 at %2,%3").arg(list.columns.value(c)).arg(place.x()).arg(place.y());
+      }
+      if (!button.isEmpty() && button.center().x() >= 0 && button.center().x() < width) {
+        const QPoint place = m_partsHeader->viewport()->mapToGlobal(button.center()) - origin;
+        lines << QStringLiteral("Build BOM filter button %1 at %2,%3")
+                     .arg(list.columns.value(c))
                      .arg(place.x())
                      .arg(place.y());
       }
@@ -1583,9 +1680,214 @@ QVector<ListTable> BuildListsDialog::shownTables() const {
     tables.append(none);
     return tables;
   }
-  default:
-    return m_parts + m_welds;
+  default: {
+    // The Bill of Materials as shown: its rows sorted and filtered
+    // (mitcad#4627); the welds' table as it is.
+    QVector<ListTable> tables;
+    for (int i = 0; i < m_parts.size(); ++i) {
+      tables.append(i == 0 ? shownBomTable(m_parts.at(i), m_shown) : m_parts.at(i));
+    }
+    return tables + m_welds;
   }
+  }
+}
+
+int BuildListsDialog::listedRow(int shownRow) const {
+  const int listed = m_shown.rows.value(shownRow, -1);
+  return listed >= 0 && listed < m_partRows.size() ? listed : -1;
+}
+
+QVector<BomColumnKind> BuildListsDialog::partKinds() const {
+  QVector<BomColumnKind> kinds;
+  if (m_parts.isEmpty()) {
+    return kinds;
+  }
+  // Quantity and Mass are typed numbers, Item numbers are dotted; the rest,
+  // property columns too, are text.
+  const QString mass = massHeader(listMassUnit(m_units), QT_TRANSLATE_NOOP("QObject", "Mass (kg)"),
+                                  QT_TRANSLATE_NOOP("QObject", "Mass (%1)"));
+  for (const QString& heading : m_parts.first().columns) {
+    if (heading == QObject::tr("Quantity") || heading == mass) {
+      kinds.append(BomColumnKind::Number);
+    } else if (heading == QObject::tr("Item")) {
+      kinds.append(BomColumnKind::Outline);
+    } else {
+      kinds.append(BomColumnKind::Text);
+    }
+  }
+  return kinds;
+}
+
+void BuildListsDialog::showParts(bool fit) {
+  if (m_parts.isEmpty() || m_partsTable == nullptr) {
+    return;
+  }
+  const ListTable& list = m_parts.first();
+  // A sort or a filter of a column that is no longer listed goes with it.
+  int sortColumn = m_sortHeading.isEmpty() ? -1 : static_cast<int>(list.columns.indexOf(m_sortHeading));
+  if (sortColumn < 0) {
+    m_sortHeading.clear();
+    m_sortOrder = BomOrder::None;
+  }
+  for (auto it = m_filters.begin(); it != m_filters.end();) {
+    it = list.columns.contains(it.key()) && !it.value().trimmed().isEmpty() ? std::next(it) : m_filters.erase(it);
+  }
+  QStringList filters;
+  QVector<bool> filtered;
+  for (const QString& heading : list.columns) {
+    filters << m_filters.value(heading);
+    filtered << m_filters.contains(heading);
+  }
+  // The Structured view sorts and filters within each parent.
+  const bool structured = m_view->currentData().toString() == QStringLiteral("structured");
+  QVector<int> levels;
+  for (const QJsonObject& row : std::as_const(m_partRows)) {
+    levels << (structured ? std::max(1, row.value(QStringLiteral("level")).toInt(1)) : 1);
+  }
+  m_shown = presentBomRows(list.rows, levels, partKinds(), sortColumn, m_sortOrder, filters);
+  {
+    const bool blocked = m_partsTable->blockSignals(true);
+    fill(m_partsTable, shownBomTable(list, m_shown), fit);
+    // A parent shown only for a row under it that matches, in gray.
+    const QColor context = m_partsTable->palette().color(QPalette::PlaceholderText);
+    for (int r = 0; r < m_shown.rows.size(); ++r) {
+      if (!m_shown.context.value(r)) {
+        continue;
+      }
+      for (int c = 0; c < m_partsTable->columnCount(); ++c) {
+        if (QTableWidgetItem* item = m_partsTable->item(r, c); item != nullptr) {
+          item->setForeground(context);
+          const QString why = tr("Shown for the rows under it that match the filters");
+          item->setToolTip(item->toolTip().isEmpty() ? why : item->toolTip() + QLatin1Char('\n') + why);
+        }
+      }
+    }
+    // The headers: the sort's indicator, each name's tooltip with its
+    // state.
+    const bool headerBlocked = m_partsHeader->blockSignals(true);
+    m_partsHeader->setSortIndicator(m_sortOrder == BomOrder::None ? -1 : sortColumn,
+                                    m_sortOrder == BomOrder::Descending ? Qt::DescendingOrder : Qt::AscendingOrder);
+    m_partsHeader->blockSignals(headerBlocked);
+    // Only the sorted column keeps room for the indicator: widen it when
+    // its name would be cut.
+    if (m_sortOrder != BomOrder::None && sortColumn >= 0 &&
+        m_partsHeader->sectionSize(sortColumn) < m_partsHeader->sectionSizeHint(sortColumn)) {
+      m_partsHeader->resizeSection(sortColumn, m_partsHeader->sectionSizeHint(sortColumn));
+    }
+    for (int c = 0; c < m_partsTable->columnCount(); ++c) {
+      if (QTableWidgetItem* heading = m_partsTable->horizontalHeaderItem(c); heading != nullptr) {
+        const BomOrder state = c == sortColumn ? m_sortOrder : BomOrder::None;
+        heading->setToolTip(state == BomOrder::Ascending    ? tr("Sorted A-Z: a click sorts Z-A")
+                            : state == BomOrder::Descending ? tr("Sorted Z-A: a click shows the list's own order")
+                                                            : tr("Not sorted: a click sorts A-Z by this column"));
+      }
+    }
+    m_partsHeader->setFiltered(filtered);
+    m_partsTable->blockSignals(blocked);
+  }
+  markEditableCells();
+  // How many rows the filters leave.
+  const bool anyFilter = !m_filters.isEmpty();
+  m_filterNote->setText(tr("Showing %1 of %n row(s)", nullptr, static_cast<int>(list.rows.size()))
+                            .arg(m_shown.rows.size()));
+  m_filterNote->setVisible(anyFilter);
+  m_clearFilters->setVisible(anyFilter);
+  // For UI tests: the sort, the filters and the rows in the order shown,
+  // each by its name (its design's first in the Project scope).
+  QStringList filterTexts;
+  for (int c = 0; c < list.columns.size(); ++c) {
+    if (!filters.at(c).isEmpty()) {
+      filterTexts << QStringLiteral("%1 = %2").arg(list.columns.at(c), filters.at(c));
+    }
+  }
+  qInfo().noquote() << QStringLiteral("Build BOM shown: %1 of %2 row(s), sort %3, filters %4")
+                           .arg(m_shown.rows.size())
+                           .arg(list.rows.size())
+                           .arg(m_sortOrder == BomOrder::None ? QStringLiteral("none")
+                                                              : QStringLiteral("%1 %2").arg(
+                                                                    m_sortHeading, m_sortOrder == BomOrder::Ascending
+                                                                                       ? QStringLiteral("A-Z")
+                                                                                       : QStringLiteral("Z-A")),
+                                filterTexts.isEmpty() ? QStringLiteral("none") : filterTexts.join(QStringLiteral("; ")));
+  QStringList names;
+  for (int r = 0; r < m_shown.rows.size(); ++r) {
+    const QJsonObject row = m_partRows.value(listedRow(r));
+    const QString name = text(row, "designation").isEmpty() ? text(row, "name") : text(row, "designation");
+    const QString design = text(row, "design").isEmpty() ? QString() : text(row, "design") + QLatin1Char('/');
+    names << (m_shown.context.value(r) ? QStringLiteral("(%1%2)").arg(design, name) : design + name);
+  }
+  qInfo().noquote() << QStringLiteral("Build BOM order: %1").arg(names.join(QStringLiteral(", ")));
+  QTimer::singleShot(0, this, &BuildListsDialog::logLayout);
+}
+
+void BuildListsDialog::sortClicked(int column) {
+  if (m_parts.isEmpty()) {
+    return;
+  }
+  const QString heading = m_parts.first().columns.value(column);
+  if (heading.isEmpty()) {
+    return;
+  }
+  // Not sorted, A-Z, Z-A, and back; another column starts at A-Z.
+  m_sortOrder = heading == m_sortHeading ? nextBomOrder(m_sortOrder) : BomOrder::Ascending;
+  m_sortHeading = m_sortOrder == BomOrder::None ? QString() : heading;
+  showParts();
+}
+
+void BuildListsDialog::openFilter(int column) {
+  if (m_parts.isEmpty() || column < 0 || column >= m_parts.first().columns.size()) {
+    return;
+  }
+  if (m_filterPopup == nullptr) {
+    // A field under the header that filters while it is typed in; Enter or
+    // Esc closes it, the filter stays.
+    m_filterPopup = new QFrame(this, Qt::Popup);
+    m_filterPopup->setObjectName(QStringLiteral("buildPartsFilterPopup"));
+    m_filterPopup->setFrameShape(QFrame::StyledPanel);
+    auto* popupLayout = new QHBoxLayout(m_filterPopup);
+    popupLayout->setContentsMargins(4, 4, 4, 4);
+    m_filterField = new QLineEdit;
+    m_filterField->setObjectName(QStringLiteral("buildPartsFilter"));
+    m_filterField->setClearButtonEnabled(true);
+    m_filterField->setToolTip(tr("Shows the rows with this text in the column; * and ? are wildcards"));
+    popupLayout->addWidget(m_filterField);
+    connect(m_filterField, &QLineEdit::returnPressed, m_filterPopup, &QWidget::close);
+    connect(m_filterField, &QLineEdit::textChanged, this, [this](const QString& typed) {
+      if (m_filterHeading.isEmpty()) {
+        return;
+      }
+      if (typed.trimmed().isEmpty()) {
+        m_filters.remove(m_filterHeading);
+      } else {
+        m_filters.insert(m_filterHeading, typed);
+      }
+      showParts();
+    });
+  }
+  m_filterHeading = m_parts.first().columns.at(column);
+  {
+    const QSignalBlocker blocker(m_filterField);
+    m_filterField->setText(m_filters.value(m_filterHeading));
+  }
+  m_filterField->setPlaceholderText(tr("Filter %1").arg(m_filterHeading));
+  m_filterField->selectAll();
+  // Under the column's header, at least as wide as the field needs.
+  const int left = std::max(0, m_partsHeader->sectionViewportPosition(column));
+  const QPoint below = m_partsHeader->viewport()->mapToGlobal(QPoint(left, m_partsHeader->viewport()->height()));
+  m_filterPopup->resize(std::max(m_partsHeader->sectionSize(column), 240), m_filterPopup->sizeHint().height());
+  m_filterPopup->move(below);
+  m_filterPopup->show();
+  m_filterField->setFocus(Qt::PopupFocusReason);
+  qInfo().noquote() << QStringLiteral("Build BOM filter opened: %1").arg(m_filterHeading);
+}
+
+void BuildListsDialog::clearFilters() {
+  m_filters.clear();
+  if (m_filterPopup != nullptr) {
+    m_filterPopup->close();
+  }
+  qInfo().noquote() << QStringLiteral("Build BOM filters cleared");
+  showParts();
 }
 
 QString BuildListsDialog::shownTitle() const {

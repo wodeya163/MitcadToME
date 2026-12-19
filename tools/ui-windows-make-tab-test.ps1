@@ -12,7 +12,7 @@
 # with its flat pattern (Body1) and a 40 x 30 x 10 block with a
 # counterbored hole (Body2) that sets Walls 5 of its own; the design prints
 # with the printer Bench and the process Standard.
-#   1. The tabs Solid, Surface, Sheet Parts, Assembly, Build, 3D Print, Laser, CNC
+#   1. The tabs Solid, Surface, Mesh, Sheet Parts, Assembly, Build, 3D Print, Laser, CNC
 #      and Manage (mitcad#1975); 3D Print's groups Printers and Prepare
 #      (every command a button), Laser's Export, CNC's Setup, 2D Milling,
 #      3D Milling, Turning and Toolpath, and on each Materials (the
@@ -23,7 +23,9 @@
 #      Manage tab's Materials group; run by a shortcut of the test's),
 #      Printers... and Processes... (mitcad#1135), Print Analysis, Send to Slicer and
 #      Export Flat Pattern... (its DXF written, from the Laser tab); Export
-#      Face as DXF... on Body2's top face.
+#      Face as DXF... on Body2's top face, which opens its panel with the
+#      face for its Outline (mitcad#5281) and writes the body's outline
+#      along it (Body along the face).
 #   3. The Annotate group places each kind: Dimension and Note from their
 #      buttons (the note previewed before Add, then added where its preview
 #      was, mitcad#1097), Datum Label, Feature Control Frame, Hole Callout,
@@ -99,7 +101,7 @@ Set-Content -Encoding ascii $modelJson @'
   {"cmd":"create_print_profile","kind":"process","name":"Fine detail 0.12 mm layers with extra walls and a slow outer wall","values":{"layer_height":0.12}}
 ]
 '@
-$output = & $cli run $modelJson --save $design 2>&1
+$output = Ui-Run $cli run $modelJson --save $design
 if ($LASTEXITCODE -ne 0) { Ui-Fail "mitcad-cli: $($output -join ' / ')" }
 # The card's pickers (mitcad#1239): a box with the printer Bench in the
 # design, none chosen, no process.
@@ -111,7 +113,7 @@ Set-Content -Encoding ascii $pickersJson @'
   {"cmd":"create_print_profile","kind":"printer","name":"Bench","values":{"nozzle_diameter":0.4}}
 ]
 '@
-$output = & $cli run $pickersJson --save $pickers 2>&1
+$output = Ui-Run $cli run $pickersJson --save $pickers
 if ($LASTEXITCODE -ne 0) { Ui-Fail "mitcad-cli (pickers): $($output -join ' / ')" }
 # My library in the test's own folder: a process for Bench and one for
 # another printer, by their names' @.
@@ -143,7 +145,7 @@ Set-Content -Encoding ascii $materialJson @'
   {"cmd":"add_feature","def":{"type":"box","plane":"xy","corner":[-10,-10],"length":20,"width":20,"height":20,"operation":"new_body"}}
 ]
 '@
-$output = & $cli run $materialJson --save $materialDesign 2>&1
+$output = Ui-Run $cli run $materialJson --save $materialDesign
 if ($LASTEXITCODE -ne 0) { Ui-Fail "mitcad-cli (material): $($output -join ' / ')" }
 
 $ellipsis = [string][char]0x2026
@@ -209,7 +211,7 @@ Ui-ExpectLog 'Browser Make markers: none' 'no markers on the Solid tab'
 Write-Host "--- 1. The Make workspace's tabs and their groups"
 # The Docked tab row's selector (mitcad#2082): Design's tabs in sight,
 # Make's in its own workspace until it is chosen (Ui-ClickTab chooses it).
-foreach ($tab in 'SOLID', 'SURFACE', 'SHEET PARTS', 'ASSEMBLY', 'BUILD', 'MANAGE') {
+foreach ($tab in 'SOLID', 'SURFACE', 'MESH', 'SHEET PARTS', 'ASSEMBLY', 'BUILD', 'MANAGE') {
   Ui-ExpectLog "Ribbon tab $tab at" "the $tab tab"
 }
 foreach ($tab in 'MAKE_PRINT', 'MAKE_LASER', 'MAKE_CNC') {
@@ -226,13 +228,13 @@ foreach ($group in 'SLICE', 'PRINTERS', 'PREPARE', 'MATERIALS', 'ANNOTATE', 'INS
 Ui-ExpectNew 'Browser Make markers: Root/Bodies/Body2: Own print settings: Walls' 'Body2 marked'
 Group-Menu 'MAKE_PRINT/SLICE' 'Send to Slicer'
 Group-Menu 'MAKE_PRINT/PRINTERS' 'Printers... | Processes... | Plates...'
-Group-Menu 'MAKE_PRINT/PREPARE' 'Print Analysis | Split for Print Bed | Print Regions'
+Group-Menu 'MAKE_PRINT/PREPARE' 'Print Analysis | Split for Print Bed | Print Regions | Support Regions'
 Group-Menu 'MAKE_PRINT/MATERIALS' 'Material'
 Group-Menu 'MAKE_PRINT/ANNOTATE' $annotate
 Group-Menu 'MAKE_PRINT/INSPECT' $inspect
 # Every command of 3D Print's own groups a button of its own (the owner,
 # 18.11.2026).
-foreach ($id in 'make.printers', 'make.processes', 'make.plates', 'inspect.print_analysis', 'make.split_for_bed', 'make.print_regions', 'make.print3d') {
+foreach ($id in 'make.printers', 'make.processes', 'make.plates', 'inspect.print_analysis', 'make.split_for_bed', 'make.print_regions', 'make.support_regions', 'make.print3d') {
   Ui-ExpectLog "Ribbon button $id at" "$id a button on the 3D Print tab"
 }
 Ui-Mark
@@ -249,7 +251,7 @@ Ui-ExpectNew 'Ribbon tab shown: MAKE_CNC' 'the CNC tab shown'
 foreach ($group in 'SETUP', '2D MILLING', '3D MILLING', 'TURNING', 'TOOLPATH', 'MATERIALS', 'ANNOTATE', 'INSPECT') {
   Ui-ExpectNew "Ribbon MAKE_CNC/$group at" "its $group group"
 }
-Group-Menu 'MAKE_CNC/SETUP' 'New Setup | Machines and Tools... | Tool Library... | Nest Parts... | Export Nest PDF...'
+Group-Menu 'MAKE_CNC/SETUP' 'New Setup | New Pattern | Machines and Tools... | Tool Library... | Nest Parts... | Export Nest PDF...'
 Group-Menu 'MAKE_CNC/2D MILLING' 'Facing | Contour | 2D Chamfer | Pocket | Adaptive Clearing | Rest Machining | Drill | Router Edge Milling'
 Group-Menu 'MAKE_CNC/3D MILLING' '3D Roughing | Raster Finishing | Waterline Finishing'
 Group-Menu 'MAKE_CNC/TURNING' 'Turn Facing | Turn Roughing | Turn Finishing | Grooving | Parting Off | Threading | Points Profile'
@@ -306,6 +308,8 @@ Ui-Mark
 Ui-Step 'select Body2''s top face'         { Ui-ClickPick $top }
 Ui-ExpectNew 'Selected: 1 face' 'the top face selected'
 Ui-Step 'Export Face as DXF...'            { Ui-ClickLogged 'Ribbon button make.export_face_dxf' }
+Ui-ExpectNew 'Export Face as DXF: a planar face selected, the panel opens with it' 'the panel with the face (mitcad#5281)'
+Ui-Step 'Export (Enter)'                   { Ui-Key 'Return' }
 Save-Path 'Export Face as DXF' (Join-Path $work 'face.dxf')
 Ui-ExpectNew "Exported $workLogged/face.dxf: dxf outline of Body2 along F5:end(" 'the face''s outline written' 30
 if (-not (Test-Path (Join-Path $work 'face.dxf'))) { Ui-Fail 'no face DXF' }

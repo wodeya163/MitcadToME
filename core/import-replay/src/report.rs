@@ -131,6 +131,41 @@ pub struct ItemReport {
     /// choice (mitcad#379).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub accepted_deviation: Option<crate::DeviationReport>,
+    /// How long the replay spent on it, s, to the hundredth, on the
+    /// import's clock, which leaves the machine's load out (mitcad#874):
+    /// a design that slows down shows which items did (mitcad#4796). None
+    /// for an item not replayed one by one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<f64>,
+    /// The part of `seconds` its definitions took to evaluate on the
+    /// item's own document, or the replay waited for a worker evaluating
+    /// one ahead, s, to the hundredth, on the same clock: the rest is its
+    /// translation, its checks and a fallback (mitcad#5048). None when it
+    /// evaluated none (or all in under 0.005 s).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evaluated_seconds: Option<f64>,
+    /// The named steps of its translation that took 0.01 s or more, each
+    /// with its time, s, to the hundredth, on the same clock, in the order
+    /// they first ran (mitcad#2930): where the time before its first
+    /// definition was evaluated went (the regions by the stored bodies, the
+    /// crossings of each set of bodies, the points classified). A step that
+    /// runs inside another counts in both. Empty when none was timed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub step_seconds: Vec<StepSeconds>,
+    /// It ran on the bodies of a history state the file stores, with this
+    /// many faces narrower than the geometric tolerance taken out
+    /// (mitcad#4822); its note says so too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cleaned_faces: Option<usize>,
+}
+
+/// A named step of an item's translation and its time
+/// ([`ItemReport::step_seconds`], mitcad#2930).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StepSeconds {
+    pub step: String,
+    /// s, to the hundredth, on the import's clock.
+    pub seconds: f64,
 }
 
 /// An item's retry on the file's state before it exactly (mitcad#283,
@@ -241,6 +276,33 @@ pub struct HistoryReport {
     pub matched: usize,
     /// The replay followed the history to its last state.
     pub reached_end: bool,
+    /// The flat patterns the file keeps in assets of their own (mitcad#4318):
+    /// the developed blanks of its sheet-metal components, which are no
+    /// bodies of the design. Their bodies are kept out of the states and
+    /// of the bodies the replay is compared with; MitCad's Flat Pattern of
+    /// a sheet-metal body is derived from the body when it is asked for.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub flat_patterns: usize,
+    /// The import did not use the history (`Options::verify` off,
+    /// `mitcad-cli import-f3d --no-verify`; mitcad#5206): it neither
+    /// checked the replay against the states nor let them choose the
+    /// profiles, edges and bodies the decoded definitions leave open, so
+    /// the replay may differ from the file where the history would have
+    /// chosen. The report's text and its `replay_message` say so.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub not_used: bool,
+}
+
+/// A body's surface deviation measured in part ([`BodyReport::deviation_in_part`],
+/// mitcad#4992): both sides' points together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct DeviationPart {
+    /// The points measured, of `points` sampled.
+    pub measured: usize,
+    pub points: usize,
+    /// Every face of both bodies had a point measured (each side's points
+    /// come one on each face first).
+    pub every_face: bool,
 }
 
 /// One body stored in the file against the replay.
@@ -260,6 +322,11 @@ pub struct BodyReport {
     /// Largest distance between the surfaces, mm (geometric comparison).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_deviation: Option<f64>,
+    /// The comparison's time ran out before it measured every point of
+    /// both sides (mitcad#4992): `max_deviation` is the largest of the
+    /// points measured. None when every point was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deviation_in_part: Option<DeviationPart>,
     /// (|A − B| + |B − A|) / max(|A|, |B|) from the boolean differences.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relative_difference: Option<f64>,
@@ -269,6 +336,16 @@ pub struct BodyReport {
     pub file_faces: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mitcad_faces: Option<usize>,
+    /// Of the file's faces, how many are its splits and slivers that the
+    /// replay need not make (mitcad#4832, `file_splits.rs`): faces narrower
+    /// than the geometric tolerance, and all but one of the pieces of a face
+    /// the replay has whole (on its surface, their areas adding up to its
+    /// area within the tolerance). Counted where the replay's body has fewer
+    /// faces than the file's; a body with at least `file_faces` less these
+    /// and at most `file_faces` has the file's faces
+    /// ([`BodyReport::face_difference`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_split_faces: Option<usize>,
     /// Where the Mitcad body lies against the file's, both in their
     /// component's coordinates (mitcad#1802): the distance between their
     /// centres of mass and the largest difference between their bounding
@@ -593,6 +670,15 @@ impl DesignReport {
             ..at_end
         });
         self.replay_message = self.replay_text();
+        // An import told not to use the history says so (mitcad#5206): a
+        // replay that differs then is no fault the history would show.
+        if self.history.not_used
+            && self.history.states > 0
+            && self.replay_result != ReplayResult::NotReplayed
+        {
+            self.replay_message.push(' ');
+            self.replay_message.push_str(HISTORY_NOT_USED);
+        }
     }
 
     /// [`DesignReport::replay_message`]: what the replay came to, in words.
@@ -761,6 +847,12 @@ pub struct ReferenceReport {
     pub item_notes: Vec<ReferenceItemReport>,
 }
 
+/// The sentence a `replay_message` ends with when the import did not use
+/// the history ([`HistoryReport::not_used`], mitcad#5206).
+pub const HISTORY_NOT_USED: &str = "The file's history was not used: it did not choose the \
+     profiles, edges and bodies the decoded definitions leave open, so the replay may differ \
+     from the file.";
+
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }
@@ -778,6 +870,16 @@ impl BodyReport {
             && self
                 .volume_difference
                 .is_some_and(|d| d.abs() < Self::VOLUME_LINE_TOLERANCE)
+    }
+
+    /// The face counts (the replay's body's, the file's) where they differ
+    /// beyond the file's splits and slivers (mitcad#4832): the replay's
+    /// count between the file's less [`BodyReport::file_split_faces`] and
+    /// the file's is the file's. None where they agree or one is unknown.
+    pub fn face_difference(&self) -> Option<(usize, usize)> {
+        let (mine, file) = (self.mitcad_faces?, self.file_faces?);
+        let splits = self.file_split_faces.unwrap_or(0);
+        (mine > file || mine < file.saturating_sub(splits)).then_some((mine, file))
     }
 }
 
@@ -1164,10 +1266,8 @@ impl DesignReport {
             let volume = body
                 .volume_difference
                 .filter(|d| d.abs() > BODY_VOLUME_TOLERANCE);
-            let faces = match (body.mitcad_faces, body.file_faces) {
-                (Some(m), Some(f)) if m != f => Some((m, f)),
-                _ => None,
-            };
+            // (The file's splits and slivers are its faces, mitcad#4832.)
+            let faces = body.face_difference();
             if volume.is_none() && faces.is_none() {
                 continue;
             }
@@ -1269,7 +1369,15 @@ impl DesignReport {
         if p.undecoded > 0 {
             let _ = writeln!(out, "  parameters not decoded: {}", p.undecoded);
         }
-        if self.history.states > 0 {
+        if self.history.states > 0 && self.history.not_used {
+            let _ = writeln!(
+                out,
+                "  ASM history: {} states, not used: the replay was not checked against them, \
+                 and they did not choose the profiles, edges and bodies the decoded \
+                 definitions leave open",
+                self.history.states
+            );
+        } else if self.history.states > 0 {
             let _ = writeln!(
                 out,
                 "  ASM history: {} states, {} built, {} not rebuilt, {} items matched{}",
@@ -1519,7 +1627,19 @@ impl DesignReport {
                     body.mitcad_volume.unwrap_or_default(),
                     dv * 100.0,
                     body.max_deviation
-                        .map_or(String::new(), |d| format!(", deviation {d:.4} mm"))
+                        .map_or(String::new(), |d| match body.deviation_in_part {
+                            Some(part) => format!(
+                                ", deviation {d:.4} mm (measured in part: {} of {} points{})",
+                                part.measured,
+                                part.points,
+                                if part.every_face {
+                                    ", every face"
+                                } else {
+                                    ", not every face"
+                                }
+                            ),
+                            None => format!(", deviation {d:.4} mm"),
+                        })
                 ),
                 _ => writeln!(
                     out,
@@ -1629,6 +1749,42 @@ mod notice_tests {
         );
     }
 
+    /// (mitcad#4832) The file's splits and slivers are its faces: a body
+    /// with the file's 97 faces less up to its 17 splits and slivers has
+    /// the file's faces, and is no difference; one with fewer still, or
+    /// with more than the file's, is.
+    #[test]
+    fn the_files_splits_and_slivers_are_its_faces() {
+        let body = |mine: usize, splits: Option<usize>| BodyReport {
+            file: "Body1".to_owned(),
+            file_volume: 1000.0,
+            mitcad: Some("F2.b0 Body1".to_owned()),
+            mitcad_volume: Some(1000.0),
+            volume_difference: Some(-5e-7),
+            file_faces: Some(97),
+            mitcad_faces: Some(mine),
+            file_split_faces: splits,
+            ..BodyReport::default()
+        };
+        assert_eq!(body(80, Some(17)).face_difference(), None);
+        assert_eq!(body(90, Some(17)).face_difference(), None);
+        assert_eq!(body(97, None).face_difference(), None);
+        assert_eq!(body(79, Some(17)).face_difference(), Some((79, 97)));
+        assert_eq!(body(80, None).face_difference(), Some((80, 97)));
+        assert_eq!(body(98, Some(17)).face_difference(), Some((98, 97)));
+        let report = |mine: usize| DesignReport {
+            bodies: vec![body(mine, Some(17))],
+            ..DesignReport::default()
+        };
+        assert_eq!(report(80).body_differences(), None);
+        assert_eq!(
+            report(79).body_differences().as_deref(),
+            Some(
+                "the final bodies differ from those stored in the file: Body1: 79 faces against the file's 97"
+            )
+        );
+    }
+
     /// (mitcad#2966) A package's top design stores no solids of its own:
     /// each linked document carries the solids its file stores and those
     /// its import's bodies match by volume (within 0.1 %, as the Import
@@ -1706,6 +1862,10 @@ mod notice_tests {
                     exact_retry: None,
                     deviation: None,
                     accepted_deviation: None,
+                    seconds: None,
+                    evaluated_seconds: None,
+                    step_seconds: Vec::new(),
+                    cleaned_faces: None,
                 }
             };
         let partial_note = "sketch without 2 of its constraints: their entities are not in it";
@@ -1852,6 +2012,10 @@ mod notice_tests {
                 exact_retry: None,
                 deviation: None,
                 accepted_deviation: None,
+                seconds: None,
+                evaluated_seconds: None,
+                step_seconds: Vec::new(),
+                cleaned_faces: None,
             };
         let body = |file: &str| BodyReport {
             file: file.to_owned(),
@@ -1980,6 +2144,91 @@ mod notice_tests {
         assert_eq!(
             not.replay_message,
             "Not replayed: the file's stored bodies came in as they are."
+        );
+    }
+
+    /// (mitcad#5206) An import that did not use the history (`--no-verify`)
+    /// says so: the history line names its states as not used, without
+    /// the counts of states built and items matched, the replay message
+    /// ends with the sentence that the replay may differ from the file,
+    /// and the JSON carries `history.not_used`. With the history used,
+    /// none of it.
+    #[test]
+    fn an_import_without_the_history_says_so() {
+        let design = |not_used: bool| {
+            let mut report = DesignReport {
+                label: "part.f3d".to_owned(),
+                items: vec![ItemReport {
+                    index: 0,
+                    name: "Item0".to_owned(),
+                    object_type: "ExtrudeFeature".to_owned(),
+                    outcome: Outcome::Parametric,
+                    features: Vec::new(),
+                    verified: None,
+                    input_provenance: None,
+                    change_difference: None,
+                    geometric_check: None,
+                    geometric_deviation: None,
+                    note: None,
+                    component: None,
+                    exact_retry: None,
+                    deviation: None,
+                    accepted_deviation: None,
+                    seconds: None,
+                    evaluated_seconds: None,
+                    step_seconds: Vec::new(),
+                    cleaned_faces: None,
+                }],
+                bodies: vec![BodyReport {
+                    file: "Body1".to_owned(),
+                    file_volume: 1000.0,
+                    mitcad: Some("F1.b0 Body1".to_owned()),
+                    mitcad_volume: Some(1400.0),
+                    volume_difference: Some(0.4),
+                    ..BodyReport::default()
+                }],
+                history: HistoryReport {
+                    states: 27,
+                    not_used,
+                    ..HistoryReport::default()
+                },
+                ..DesignReport::default()
+            };
+            report.settle_replay();
+            report
+        };
+        let off = design(true);
+        assert_eq!(off.replay_result, ReplayResult::Differs);
+        assert_eq!(
+            off.replay_message,
+            format!(
+                "Replayed, but its bodies differ from those stored in the file. {HISTORY_NOT_USED}"
+            )
+        );
+        let text = off.text();
+        assert!(
+            text.contains("\n  ASM history: 27 states, not used: the replay was not checked"),
+            "{text}"
+        );
+        assert!(!text.contains("items matched"), "{text}");
+        let json = serde_json::to_value(&off).unwrap();
+        assert_eq!(json["history"]["not_used"], true);
+
+        let on = design(false);
+        assert_eq!(
+            on.replay_message,
+            "Replayed, but its bodies differ from those stored in the file."
+        );
+        assert!(
+            on.text()
+                .contains("\n  ASM history: 27 states, 0 built, 0 not rebuilt, 0 items matched\n"),
+            "{}",
+            on.text()
+        );
+        assert!(
+            serde_json::to_value(&on).unwrap()["history"]
+                .get("not_used")
+                .is_none()
         );
     }
 }

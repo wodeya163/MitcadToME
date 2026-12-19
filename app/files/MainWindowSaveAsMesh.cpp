@@ -169,11 +169,16 @@ std::optional<SaveMeshOptions> askOptions(QWidget* parent, const MeshPlan& plan)
   });
   showRows();
   format->setFocus();
-  qDebug().noquote() << QStringLiteral("Save As Mesh dialog opened: bodies %1%2; print bed face %3")
+  // The surface and empty bodies left out, then those left out as hidden
+  // in a component picked (mitcad#5366).
+  qDebug().noquote() << QStringLiteral("Save As Mesh dialog opened: bodies %1%2%3; print bed face %4")
                             .arg(plan.names.join(QStringLiteral(", ")),
                                  plan.skipped.isEmpty()
                                      ? QString()
                                      : QStringLiteral("; left out %1").arg(plan.skipped.join(QStringLiteral(", "))),
+                                 plan.hidden.isEmpty()
+                                     ? QString()
+                                     : QStringLiteral("; left out as hidden %1").arg(plan.hidden.join(QStringLiteral(", "))),
                                  plan.bedBlocked.isEmpty() ? QStringLiteral("available")
                                                            : QStringLiteral("unavailable (%1)").arg(plan.bedBlocked));
 
@@ -236,6 +241,17 @@ QStringList MainWindow::exportBodies(const Selection& items) const {
                     .toArray();
   }
   return meshItemsBodies(chosen, instances);
+}
+
+QJsonObject MainWindow::selectionExportOccurrences(const Selection& items) const {
+  const QVector<MeshItem> chosen = meshItems(items);
+  QJsonArray instances;
+  if (std::any_of(chosen.begin(), chosen.end(),
+                  [](const MeshItem& item) { return item.kind == MeshItem::Kind::Component; })) {
+    instances = query({{QStringLiteral("query"), QStringLiteral("instances")}, {QStringLiteral("hidden"), true}})
+                    .toArray();
+  }
+  return meshItemsOccurrences(chosen, instances);
 }
 
 MeshPlan MainWindow::saveAsMeshPlan(const Selection& items) const {

@@ -20,6 +20,7 @@ class QTableWidgetItem;
 namespace mitcad {
 
 class ColumnHeader;
+class DecimalAlignDelegate;
 class DocumentHost;
 
 // The Tables tab of Change Parameters (mitcad#667, docs/table-lookups.md):
@@ -30,7 +31,7 @@ class DocumentHost;
 // buttons that add, remove and move rows and columns, and the parameters
 // that use it. Each change is one model command and one undo step (the
 // model's `set_table`, `rename_table`, `rename_table_column`,
-// `delete_table`, `import_table_csv`; commands.md); what the model refuses
+// `delete_table`, `import_table_csv`; reference/parameters.md); what the model refuses
 // stays in its cell in red with the reason, as in the Parameters tab.
 // Logged for UI tests (app/COMMANDS.md, "Tables").
 class TablesPage : public QWidget {
@@ -45,6 +46,13 @@ public:
   void logLayout();
   // The keys to the grid (the list while there is no table).
   void takeFocus();
+  // The Parameters window's Search (mitcad#4492): the tables as the model
+  // has them (the `tables` query's answer), and a hit shown: `table`
+  // selected in the list and, for a column (`row` -1) or a cell, the
+  // grid's cell made current and scrolled to. The keyboard stays where it
+  // is.
+  const QJsonArray& tables() const { return m_tables; }
+  void reveal(const QString& table, int row, int column);
 
 signals:
   // A command changed the design: the parameters' values may follow.
@@ -109,6 +117,7 @@ private:
   QPushButton* m_columnRight = nullptr;
   QTableWidget* m_grid = nullptr;
   ColumnHeader* m_header = nullptr;
+  DecimalAlignDelegate* m_align = nullptr; // the numeric columns on their decimal axis (mitcad#4540)
   QLabel* m_usedBy = nullptr;
   QLabel* m_problems = nullptr;
   QLabel* m_message = nullptr;

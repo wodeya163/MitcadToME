@@ -90,3 +90,29 @@ mod sketch_perpendicular_spline_pick_3946_tests;
 // A full circle's Tangent Near inside depth keeps its cap past the radius
 // (mitcad#3971).
 mod sketch_tangent_inside_circle_3971_tests;
+// Coincident of a point and a circle, an arc or an ellipse: the point at the
+// place on the curve nearest where it stood, the curve kept still
+// (mitcad#4497, GitHub mitcad/Mitcad#1458).
+mod sketch_coincident_round_nearest_4497_tests;
+// Auto Constrain dimensions the free tangents of fit point splines
+// (mitcad#4567, GitHub mitcad/Mitcad#1597).
+mod sketch_auto_constrain_handles_4567_tests;
+// Tangent between a line and a full ellipse, shared and free contact
+// (mitcad#4623, cloud report #1819).
+mod sketch_ellipse_line_tangent_4623_tests;
+// An arc's length and sweep placed by Sketch Dimension on one arc by itself,
+// driving and driven, across 180 degrees (mitcad#4709, GitHub
+// mitcad/Mitcad#1600).
+mod sketch_arc_measures_4709_tests;
+
+// Constraints and dimensions on the control polygon segments of control
+// point splines, planar and 3D (mitcad#4706, GitHub mitcad/Mitcad#1584).
+mod sketch_polygon_segments_4706_tests;
+
+// Driving angles of 0 and 180 degrees on control polygon segments, the
+// segment along or against its line (mitcad#4836).
+mod sketch_polygon_segments_4836_tests;
+
+// The sketch commands refuse an entity or a dimension of the wrong kind in
+// whole messages, the kind no value in them (mitcad#4840).
+mod sketch_kind_messages_4840_tests;

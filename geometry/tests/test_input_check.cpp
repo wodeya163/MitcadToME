@@ -3,24 +3,40 @@
 // input check, and the operations that wrote into their inputs' sub-shapes
 // in place (the face merge after booleans, sections, shape healing).
 
+#include <cmath>
+#include <cstdio>
 #include <exception>
+#include <string>
+#include <utility>
+#include <vector>
 
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_NurbsConvert.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom_Plane.hxx>
 #include <Geom_Surface.hxx>
+#include <NCollection_List.hxx>
+#include <Poly_Triangulation.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
+#include <gp_Ax2.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec2d.hxx>
 
 #include "../src/history.hpp"
+#include "../src/util.hpp"
 #include "check.hpp"
 #include "mitcad/analysis/compare.hpp"
 #include "mitcad/analysis/interference.hpp"
@@ -209,6 +225,194 @@ void test_own_pcurves() {
   for (std::size_t i = 0; i < before.size() && i < after.size() && i < moved.size(); ++i) {
     CHECK(after[i].Distance(before[i]) < 1e-12);
     CHECK(std::abs(moved[i].X() - before[i].X() - 2.0 * kPi) < 1e-9);
+  }
+}
+
+// (mitcad#4925) A face whose seam's two curves were swapped in place, as
+// OCCT's face merge swaps them on a face it then leaves as it was, is no
+// longer among the faces a check where changed may skip
+// (detail::FaceCurves): before, the check passed it as kept, and a Join on
+// a tube left the tube's side not closed on its surface and unmeshed.
+void test_rewritten_curves_checked() {
+  const ShapePtr rod = extrude("F2", {circle(1, 0, 0, 10)}, 0, 20);
+  const ShapePtr copy = detail::working_copy(*rod);
+  detail::own_pcurves(copy->occt());
+  const detail::FaceCurves curves(copy->occt());
+  ShapeMap unchanged;
+  CHECK(curves.add_kept(unchanged) == 0);
+  CHECK(unchanged.Extent() == copy->face_count());
+  // The side's seam, its curves swapped as the merge swaps them.
+  TopoDS_Face side;
+  TopoDS_Edge seam;
+  for (int i = 0; i < copy->face_count() && seam.IsNull(); ++i) {
+    for (TopExp_Explorer e(copy->face(i), TopAbs_EDGE); e.More(); e.Next()) {
+      if (BRep_Tool::IsClosed(TopoDS::Edge(e.Current()), copy->face(i))) {
+        side = copy->face(i);
+        seam = TopoDS::Edge(e.Current());
+        break;
+      }
+    }
+  }
+  CHECK(!seam.IsNull());
+  if (seam.IsNull()) {
+    return;
+  }
+  const TopoDS_Edge forward = TopoDS::Edge(seam.Oriented(TopAbs_FORWARD));
+  const TopoDS_Edge reversed = TopoDS::Edge(seam.Oriented(TopAbs_REVERSED));
+  // The curves are taken from the surface, not the face: the face's own
+  // orientation would swap which of the two its forward edge reads, and
+  // the update below would then store them as they were.
+  TopLoc_Location location;
+  const occ::handle<Geom_Surface>& surface = BRep_Tool::Surface(side, location);
+  double f = 0.0, l = 0.0;
+  const occ::handle<Geom2d_Curve> first = BRep_Tool::CurveOnSurface(forward, surface, location, f, l);
+  const occ::handle<Geom2d_Curve> second = BRep_Tool::CurveOnSurface(reversed, surface, location, f, l);
+  CHECK(!first.IsNull() && !second.IsNull() && first != second);
+  BRep_Builder().UpdateEdge(forward, second, first, surface, location, BRep_Tool::Tolerance(seam));
+  ShapeMap kept;
+  CHECK(curves.add_kept(kept) == 1);
+  CHECK(!kept.Contains(side));
+  CHECK(kept.Extent() == copy->face_count() - 1);
+  // The check where changed now looks at the side (and its neighbours);
+  // with every face taken as kept it looked at none.
+  detail::WhereChanged before;
+  (void)detail::is_valid_where_changed(copy->occt(), unchanged, &before);
+  CHECK(before.whole == nullptr && before.faces == 0);
+  detail::WhereChanged after;
+  (void)detail::is_valid_where_changed(copy->occt(), kept, &after);
+  CHECK(after.whole == nullptr && after.faces >= 1);
+}
+
+// A body made by OCCT, each face named `feature`:import(i).
+ShapePtr imported(const TopoDS_Shape& shape, const std::string& feature) {
+  std::vector<Shape::NamedFace> names;
+  int i = 0;
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    names.push_back({it.Current(), {feature + ":import(" + std::to_string(i++) + ")"}});
+  }
+  return std::make_shared<Shape>(shape, names);
+}
+
+// A ring of radii `inner` and `outer` about the line x = 0, z = 36, from
+// y = side * from to the axis (y = 0).
+TopoDS_Shape ring_along_y(double side, double from, double outer, double inner) {
+  const gp_Ax2 axes(gp_Pnt(0, side * from, 36), gp_Dir(0, -side, 0), gp_Dir(1, 0, 0));
+  return BRepAlgoAPI_Cut(BRepPrimAPI_MakeCylinder(axes, outer, from).Shape(),
+                         BRepPrimAPI_MakeCylinder(axes, inner, from).Shape())
+      .Shape();
+}
+
+// OCCT's join of `tool` onto a copy of `target`, as the boolean runs it
+// (non-destructive, the face merge after it): whether its result is valid,
+// and in `rewritten` the copy's faces left in it whose edges' curves on
+// them the merge wrote anew in place (detail::FaceCurves).
+bool merged_join(const Shape& target, const Shape& tool, int& rewritten) {
+  const detail::InputCopy copy(std::vector<TopoDS_Shape>{target.occt(), tool.occt()});
+  const detail::FaceCurves before(copy.shape(0));
+  BRepAlgoAPI_Fuse fuse;
+  NCollection_List<TopoDS_Shape> arguments;
+  arguments.Append(copy.shape(0));
+  NCollection_List<TopoDS_Shape> tools;
+  tools.Append(copy.shape(1));
+  fuse.SetArguments(arguments);
+  fuse.SetTools(tools);
+  fuse.SetNonDestructive(true);
+  fuse.Build();
+  rewritten = -1;
+  if (!fuse.IsDone() || fuse.HasErrors()) {
+    return false;
+  }
+  fuse.SimplifyResult();
+  ShapeMap unchanged;
+  (void)before.add_kept(unchanged);
+  ShapeMap own;
+  TopExp::MapShapes(copy.shape(0), TopAbs_FACE, own);
+  rewritten = 0;
+  for (TopExp_Explorer it(fuse.Shape(), TopAbs_FACE); it.More(); it.Next()) {
+    if (own.Contains(it.Current()) && !unchanged.Contains(it.Current())) {
+      ++rewritten;
+    }
+  }
+  return BRepCheck_Analyzer(fuse.Shape()).IsValid();
+}
+
+// The volume of OCCT's plain join of `tool` onto `target`, without the
+// merge, run on copies: a plain join raises its arguments' tolerances in
+// place, which the check mode reports as a change outside an operation.
+double unmerged_volume(const Shape& target, const Shape& tool) {
+  const detail::InputCopy copy(std::vector<TopoDS_Shape>{target.occt(), tool.occt()});
+  return volume(Shape(BRepAlgoAPI_Fuse(copy.shape(0), copy.shape(1)).Shape()));
+}
+
+// Every face of `shape` gets a triangulation (a copy meshed at sizes like
+// the 3D view's).
+bool every_face_meshed(const TopoDS_Shape& shape) {
+  const TopoDS_Shape copy = BRepBuilderAPI_Copy(shape, true, false).Shape();
+  const BRepMesh_IncrementalMesh mesher(copy, 0.05, false, 0.2, false);
+  for (TopExp_Explorer it(copy, TopAbs_FACE); it.More(); it.Next()) {
+    TopLoc_Location location;
+    if (BRep_Tool::Triangulation(TopoDS::Face(it.Current()), location).IsNull()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// (mitcad#5052) As test_rewritten_curves_checked, through the real merge:
+// a pillar of radius 25 from z = 24 to 65 whose side's seam a flange's
+// footprint reaches (MitCad Cloud report #1927, mitcad#4925: a flange ring
+// of radii 20 and 25 about the point 36 up, the two cylinders of one
+// radius crossing in two ellipses that meet at the seam, the flange
+// reaching below the pillar's foot), joined, and then a pipe of radii 10
+// and 14 in the flange's bore, joined. The join splits the pillar's side
+// into two faces meeting at the seam's vertex; OCCT's merge after the join
+// swapped the seam's curves trying to join them, gave them up and left
+// them so, the side no longer closed on its surface; the boolean found
+// that (mitcad#4925) and made the join again without the merge. With port
+// patch 5052 the merge puts the curves back: the merged results are valid
+// with no face left with its curves rewritten, and the boolean's joins
+// are valid bodies of both volumes, every face meshed, their inputs as
+// they were. The seam at +x with the flange coming from +y, and at -x with
+// it coming from -y (the orientations in which the merge gives the faces
+// up).
+void test_merge_gives_up_seam_faces_as_they_were() {
+  for (const auto& [seam, side] : {std::pair<double, double>{0.0, 1.0}, std::pair<double, double>{180.0, -1.0}}) {
+    std::printf("the seam at %g, the flange from %s\n", seam, side > 0 ? "+y" : "-y");
+    const double a = seam * kPi / 180.0;
+    const ShapePtr pillar = imported(
+        BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 24), gp_Dir(0, 0, 1), gp_Dir(std::cos(a), std::sin(a), 0)), 25,
+                                 41)
+            .Shape(),
+        "F1");
+    const ShapePtr flange = imported(ring_along_y(side, 36, 25, 20), "F2");
+    int rewritten = -1;
+    CHECK(merged_join(*pillar, *flange, rewritten));
+    CHECK(rewritten == 0);
+    ShapePtr flanged;
+    check_kept("the flange's join", {pillar, flange}, [&] { flanged = joined(pillar, flange); });
+    CHECK(flanged != nullptr);
+    if (!flanged) {
+      continue;
+    }
+    CHECK(BRepCheck_Analyzer(flanged->occt()).IsValid());
+    CHECK(every_face_meshed(flanged->occt()));
+    const double unmerged = unmerged_volume(*pillar, *flange);
+    CHECK_NEAR_TOL(volume(*flanged), unmerged, 1e-6);
+
+    const ShapePtr pipe = imported(ring_along_y(side, 28, 14, 10), "F3");
+    rewritten = -1;
+    CHECK(merged_join(*flanged, *pipe, rewritten));
+    CHECK(rewritten == 0);
+    ShapePtr piped;
+    check_kept("the pipe's join", {flanged, pipe}, [&] { piped = joined(flanged, pipe); });
+    CHECK(piped != nullptr);
+    if (!piped) {
+      continue;
+    }
+    CHECK(BRepCheck_Analyzer(piped->occt()).IsValid());
+    CHECK(every_face_meshed(piped->occt()));
+    const double unmerged_piped = unmerged_volume(*flanged, *pipe);
+    CHECK_NEAR_TOL(volume(*piped), unmerged_piped, 1e-6);
   }
 }
 
@@ -499,6 +703,11 @@ void input_check_tests() {
   guarded("test_face_offsets_leave_tolerant_inputs", test_face_offsets_leave_tolerant_inputs);
   guarded("test_failed_face_offsets_leave_spline_inputs", test_failed_face_offsets_leave_spline_inputs);
   guarded("test_join_same_after_other_operations", test_join_same_after_other_operations);
+  // Faces whose edges' curves a merge rewrote in place are checked (mitcad#4925).
+  guarded("test_rewritten_curves_checked", test_rewritten_curves_checked);
+  // A group of faces the merge gives up keeps its edges' curves (port
+  // patch 5052, mitcad#5052).
+  guarded("test_merge_gives_up_seam_faces_as_they_were", test_merge_gives_up_seam_faces_as_they_were);
 }
 
 } // namespace test

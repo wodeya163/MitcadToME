@@ -64,7 +64,7 @@ $r = 'r{c1[c4,c2],c2[c1,c3],c3[c2,c4],c4[c3,c1]}'
 # kept ctest waiting until its time-out (mitcad#762).
 function Run-Cli([string]$Script, [string]$Design) {
   $ErrorActionPreference = 'Continue'
-  $output = & $cli run $Script --save $Design 2>&1
+  $output = Ui-Run $cli run $Script --save $Design
   if ($LASTEXITCODE -ne 0) { Ui-Fail "mitcad-cli: $($output -join ' / ')" }
 }
 
@@ -287,7 +287,7 @@ Ui-Step 'extrude (E)'                    { Ui-Key 'e' }
 Ui-ExpectNew "Extrude Profiles: 1 profile [profile $r of F3" "crank's rectangle taken"
 Ui-Mark
 # One wheel step towards the user: the next extent, To Object.
-Ui-Step 'To Object (wheel)'              { Ui-WheelLogged 'Panel Extrude input extent' -1 }
+Ui-Step 'To Object (click)'              { Ui-ClickLogged 'Panel Extrude input extent=to_object' }
 Ui-ExpectNew 'Extrude: Extent = To Object' 'to object chosen' 30
 Ui-ExpectNew 'Pick places:' 'the object input takes faces'
 Ui-Mark
@@ -405,7 +405,7 @@ Set-Content -Encoding ascii $planeJson @'
 ]
 '@
 $crankPlane = Join-Path $work 'crank-plane.mitcad'
-$output = & $cli run $planeJson --save $crankPlane 2>&1
+$output = Ui-Run $cli run $planeJson --save $crankPlane
 if ($LASTEXITCODE -ne 0) { Ui-Fail "mitcad-cli: $($output -join ' / ')" }
 
 Ui-StartApp 'component-extrude-plane' @('--open', $crankPlane)
@@ -418,7 +418,7 @@ Ui-Step 'extrude (E)'                    { Ui-Key 'e' }
 Ui-ExpectNew "Extrude Profiles: 1 profile [profile $r of F2" "crank's rectangle taken"
 Ui-Mark
 # One wheel step towards the user: the next extent, To Object.
-Ui-Step 'To Object (wheel)'              { Ui-WheelLogged 'Panel Extrude input extent' -1 }
+Ui-Step 'To Object (click)'              { Ui-ClickLogged 'Panel Extrude input extent=to_object' }
 Ui-ExpectNew 'Extrude: Extent = To Object' 'to object chosen' 30
 Ui-ExpectLog 'Datum F1 in O1 at' "frame's plane can be picked"
 Ui-Sync

@@ -478,7 +478,7 @@ projection a drawing command or the redrawn sheet asked for (mitcad#1033):
 `Drawing projection of view 1: 1 bodies, 2252.7 ms, projected exactly`
 when the kernel projected it with the exact algorithm, `…, projected
 from a triangulation` when on the quick path (or in the polygonal style),
-`…, 0.0 ms, from the cache` when the projection cache had it (the `projections` of the answers, `commands.md`). A user's
+`…, 0.0 ms, from the cache` when the projection cache had it (the `projections` of the answers, `reference/sketch-projections.md`). A user's
 debug log then says whether a slow step was a projection, of how many
 bodies, or something else.
 
@@ -497,12 +497,14 @@ not finish (a crash in the kernel, which OCCT's handlers turn into the error
 `drawing view: SIGSEGV …` without the view's own line) so shows the phase it
 was in: the one after its last phase line, in the order `prepare`, `count`,
 `overlaps`, `split`, then the algorithm's own (`load`, `update`, `hide` of
-the exact one; `mesh`, `update`, `outlines`, `hide` of the quick path) and
+the exact one; `mesh`, `update`, `outlines`, `hide`, `edges` of the quick path) and
 the lines taken from it (`extract`, `contour`, `convert`).
 
 `MITCAD_DRAWING_TRACE=strokes` (mitcad#2539) prints every line of each
 view three times, `drawing-trace: stroke <stage> view=<id> seen=<0|1>
-kind=<kind> source=<body index> points=x,y;…` in the view's millimetres:
+kind=<kind> source=<body index> points=x,y;…
+curve=<line|arc|polyline|spline>` (the curve's kind last on the line since
+mitcad#4653) in the view's millimetres:
 as the kernel projected it (`kernel`), as the view shows it after its
 threads, detail circle and breaks (`shown`), and as the sheet draws it at
 the view's scale with its details smaller than the pen simplified
@@ -540,6 +542,44 @@ segment's ends' distance from the circle and the arc's sagitta over it
 within the tolerance together, so a hexagon stays six lines and a short
 line is not taken into the arc after it), polylines elsewhere, broken
 at corners sharper than 0.6 rad.
+
+Round edges are not fitted (mitcad#4961): each segment is traced back to
+the algorithm's chord it is a piece of, and so to the edge (its index among
+the loaded shapes' edges, as the outline flags of mitcad#2510 find it; the
+chords by their ends, and a piece between two points where the chord goes
+out of sight and back by a grid of the chords' boxes), and
+each run of a round edge's segments is drawn as that edge's own projected
+curve between the run's ends, as the exact path draws it: a circle seen
+square as an arc of it (and any edge whose projection lies on a circle
+within the fitting's tolerance as arcs through its runs' ends), any other round edge (a
+circle seen at an angle, an ellipse, a B-spline) as the B-spline of its
+projection (the edge's curve
+converted, its poles taken into the view's plane). Fitted, a circle seen at
+an angle had become arcs of several circles that neither met nor shared a
+tangent, and a slot's round end, which no one circle fits, chords with
+corners. A run ends exactly on the triangulation's point where it ends on
+one (the next edge's run starts there), and where it goes out of sight
+inside a chord at the curve's point nearest that point, where the run on
+the other side starts too. The lines fitted after the runs (the outlines
+inside round faces, the runs left fitted) that end at such a point within
+0.0001 mm end at the curve's point instead, so a round face's outline meets
+the edge where the edge goes out of sight. A run whose ends or middle point lie off the
+edge's projection by more than the fitting's tolerance, an edge whose
+projection is a straight line within the fitting's tolerance (a circle seen
+edge on, a free-form one too, whose projection runs to one end and back over
+itself) and the outlines
+inside faces (on no edge) are fitted as above; there each arc now passes
+exactly through its run's ends (the least-squares circle through them), so
+that the pieces of one chain meet. The trace's `edges` phase, after
+`hide`, is the chords' lookup. Whether an edge lies on a circle is judged
+by the fitting's tolerance, one and a half times the triangulation's own
+deviation (the trace's `deflection=`), not by the view's finer deviation; a drawn B-spline's points (an export's line, what picks
+measure) are spaced to the fitting's tolerance, as the fitted lines are,
+each span between two of them halved while the curve's point at its
+middle lies farther from it (where a projection's derivative all but
+vanishes the tangential sampler can step past a turn). `MITCAD_DRAWING_TRACE`
+with `rounds` prints a line per run of a round edge: its mode (arc, curve,
+fitted), its ends and box, each curve drawn for it and the ends it moved.
 
 The drawn lines also follow the view's scale (mitcad#1671): the model
 passes it (`ViewSpec::scale`), and the triangulation's deviation is at
@@ -660,10 +700,151 @@ of the pipe in one piece for faces crossing each other. Two changes:
   crosses itself (`geometry.pipe_folds`' loop back runs no check,
   `detail::faces_crossing_checks`).
 - The model refuses a pipe along a helix whose turns lie closer than its
-  section is wide before the geometry (`core/model-api/src/commands.md`,
+  section is wide before the geometry (`core/model-api/src/reference/sweeps-surfaces.md`,
   *pipe*): its joined turns are a ribbed sleeve, not a pipe along the
   helix, as a Coil refuses them.
 
 The faces-crossing check also stops on a cancel request now, as the
 booleans do, so a preview made obsolete by a newer value gives way there
 too.
+
+## Knurls against a modelled thread (mitcad#4861)
+
+A crossed knurl is many faces: with raised points (RGE) of pitch 1.0 on a
+shaft 20 across and 30 long it is 54 columns of teeth round the axis,
+each about thirty cells along it of four flanks and a flat, 8318 faces in
+all (`geometry/src/knurl.cpp`: one column built and sewn, the others that
+column turned about the axis and sewn to it, the band closed by its end
+walls and the core, the band's ring cut out of the body and the knurled
+band glued in its place). `geometry.knurl` prints its time: 8.4 s and
+10.6 s in the two check slots of the bundle that brought the knurl in,
+the geometry alone, against well under a second for each modelled M10
+thread in `cli.f1_thread`.
+
+`cli.knurl_thread_time` (`tools/cli/knurl-thread-time-test.py`) builds
+that knurl and a modelled M20x2.5 thread 30 mm long in one `mitcad-cli
+run --timings` and asks the knurl to take at most the thread's time (a
+share of times of the same run, so it does not depend on the machine;
+once more when it is over, the shorter times counting). It also checks
+the knurled shaft's volume from the standard's geometry.
+
+`MITCAD_TRACE_KNURL=1` prints a line per knurled face on standard error
+with the milliseconds of each phase since the one before (the phases as
+mitcad#4950 left them, below): `knurl trace: band_found=… pieces=<n>
+skin_built=… faces=<n> rims=… ring=… ring_cut=… ring_cut_checked=…
+assembled=… band=… whole=… total=…` when the knurled body is built at
+once, `… ring_cut_checked=… band=… band_volume=… joined=… whole=…
+total=…` when the band is glued in (`pieces` the faces of one column,
+`faces` the knurled surface's). `skin_built` is the knurled surface's
+faces and edges, `rims` its rims, `ring_cut` the ring taken out of the
+body (with `ring_cut_checked` its volume check), `assembled` the knurled
+body built and named, `band` the band alone (the preview), `band_volume`
+the check that the closed band has material and `joined` the glued join
+of the band into the body, whose own phases `MITCAD_BOOLEAN_TRACE` prints as
+`boolean-trace: glued-join total=… glued=… overlaps=… volumes=…
+same_surfaces=…` (`glued` the join it runs, whose own line
+`boolean-trace: join …` comes before it with its validity check and its
+merge of faces on one surface). Both tests set the variables, and
+`cli.knurl_thread_time` prints each timed step's milliseconds too, so
+their logs show where the time goes.
+
+The first measurement (a check of a bundle, in milliseconds of the
+knurl's 20 × 30 band): faces built 18, one column sewn 50, the columns
+turned 165–215 and sewn 560–640, the rims 75, the band oriented 430–500,
+its volume 925–1020, named 495–645, the glued join 5740–6430: 8.7–9.6 s
+in the geometry, 13.8–15.1 s for the whole feature, against 1.07–1.20 s
+for the modelled M20 thread. The band's volume is since measured once and
+kept on the band (`query.cpp` `mass_properties`), where the glued join's
+check of the volumes added up finds it instead of integrating the band
+again.
+
+The second measurement (the same test with the phases of the join and
+each step's time): the band's volume 200–250 ms; the glued join 6.2–7.1
+s, of it the join it runs 3.9–4.7 s (gluing 1.9–2.2 s, the merge of faces
+on one surface 0.8–0.9 s, the validity check of the band's faces 0.9–1.2
+s), the search for material in common 1.3–1.5 s, the volumes 0.16–0.31 s
+and the merge after it 0.2–0.3 s; and 5.3–5.7 s in the expectation after
+the feature, `count_faces` of the knurl's name, which went through
+`find_faces` and measured every one of the 8316 faces to order them. Since
+then:
+
+- `count_faces` (`core/cpp/bridge/query.cpp`) counts the faces a
+  reference matches without ordering them (`Shape::matching_faces`), for
+  every caller;
+- the knurl's glued join leaves out the search for material in common
+  (`glued_join`'s `apart`): its band lies in the ring the cut emptied,
+  checked by the cut's volume, and the volumes must still add up.
+
+What is left is the construction (about 2 s: the columns turned and sewn,
+the band oriented and named) and the glued join (about 5 s), against 1.1–1.8
+s for the thread; `cli.knurl_thread_time` allows 10 times the thread's
+time. Less than the thread's time, which the ticket asked for, is out of
+reach for a band of 8318 faces: each crossing's four flanks and its flat
+are faces of their own (the flanks of one groove are cut apart by the
+other set's grooves, so no two lie on one surface), and every pass over
+them (sewing, orienting, naming, gluing, merging, checking) costs a few
+hundred milliseconds or more.
+
+### The knurled body built at once (mitcad#4950)
+
+mitcad#4950 took out the passes rather than speeding them up:
+
+- The knurled surface is built without sewing (`knurled_skin`): the
+  first column's faces on surfaces of their own, the other columns those
+  surfaces and the first column's edge curves placed by turns about the
+  axis (`TopLoc_Location`, nothing copied). Each edge is made once, from
+  the global numbers of its two corners, and shared by its two faces: a
+  corner on a column's right-hand side is the next column's corner on its
+  left-hand side. Corners of one face that lie inside a neighbour's side
+  (the flats between sunken points run along two flanks) are first made
+  corners of that side too (`conform`). Every edge but the rims' must be
+  run once each way, the rims' once; the rims come out of the same pass
+  in order. Nothing is oriented afterwards: a face's corners run against
+  the clock in (theta, z), so its normal faces out of the material.
+- Where each end of the band meets one flat face across the axis (the
+  body ends with the band, as on the timed shaft, or a shoulder wider
+  than the knurl), the knurled body is built at once (`knurled_piece`):
+  the cut's piece without its faces on the core's cylinder, its end faces
+  with the knurled surface's rim in place of the core's circle, and the
+  knurled surface. Its rims are the edges both share, so there is no
+  gluing, no merge of faces on one surface and no second validity check
+  of the 8318 faces; the end faces keep their names. A band that ends
+  inside its face was still glued in (mitcad#4994 took that out, below).
+- The band alone (the preview) is closed by its ends and core as before,
+  without names, orienting or its volume when the body was built at once.
+
+`cli.knurl_thread_time` now asks the knurl to take at most the thread's
+time; the times of the passes left (the ring's cut, naming the body's
+faces) are in its log's trace lines.
+
+### A band that ends inside its face (mitcad#4994)
+
+A knurl with Full Length off, or on a face that runs on into a chamfer or
+a cone of the same radius, ends where the face goes on past the band. Its
+teeth's tops lie on the face's own cylinder and end on the circle where
+the end face meets the face going on; the end face between the rim and
+that circle falls apart into one wall per groove. Glued in, that took
+the glue, the merge of faces on one surface and the validity check of
+all the band's faces (about 4 to 5 s for a crossed knurl of pitch 1.0 on
+a 20 mm shaft). `knurled_piece` now builds it at once as well
+(`end_walls` in `geometry/src/knurl.cpp`):
+
+- the circle's edges (shared with the face going on) are split at the
+  ends of the tops' rim edges, which the circle's own vertices (a seam's
+  end) split in turn; each piece is an arc of the circle's own curve, on
+  the face going on by that edge's own curve there;
+- a piece under a top is the top's rim edge, with a curve on the tops'
+  cylinder too (a line at the band's end, the angle about the axis
+  growing as the circle's parameter does or against it), so the top and
+  the face going on share it; the two are not merged;
+- each groove's end wall is a flat face on the end face's plane, its
+  names kept, bounded by the rim's edges down the groove and the pieces
+  between two tops (the closed loops these make);
+- an end where no top reaches the circle (a crossed knurl's end between
+  its rows of points) keeps its end face, the rim its hole.
+
+The work is a pass over the rim's edges at the two ends and the faces
+they touch, not over the band's faces. A rim corner within 1e-4 mm of a
+vertex of the circle (a short edge) still sends the band to the glued
+join. `cli.knurl_thread_time` times the same crossed knurl on 15 mm of a
+third shaft against the thread too, at most the thread's time.

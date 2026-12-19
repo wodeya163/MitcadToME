@@ -55,3 +55,9 @@ mod split_for_bed_tests;
 // A body's print orientation: a face or a direction, kept through option
 // changes, laid so by the exports, plates and Print Analysis (mitcad#2910).
 mod print_orientation_tests;
+// Support Regions: support enforcers and blockers written as the slicers'
+// support painting in 3MF (mitcad#4406).
+mod support_regions_4406_tests;
+// Faces coloured on their own as a slicer's multi-filament painting
+// (mitcad#4348).
+mod painted_faces_tests;

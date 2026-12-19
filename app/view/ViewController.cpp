@@ -5,7 +5,9 @@
 #include "DefaultView.hpp"
 #include "FaceProjection.hpp"
 #include "ViewCubeLabel.hpp"
+#include "EditNamedView.hpp"
 #include "../platform/SpaceMouseDevice.hpp"
+#include "../platform/SpaceMouseDriverReports.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -82,6 +84,7 @@
 #include "../framework/Ribbon.hpp"
 #include "../platform/NativeDialogs.hpp"
 #include "../framework/AppSettings.hpp"
+#include "../framework/DesignSwitch.hpp"
 #include "../files/BoardModelFolders.hpp"
 #include "../files/IamMissingFiles.hpp"
 #include "../files/NewDesignPreset.hpp"
@@ -96,6 +99,7 @@
 #include "../framework/InterfaceSize.hpp"
 #include "../framework/MenuBarReveal.hpp"
 #include "../framework/MenuSort.hpp"
+#include "../framework/PreviewHold.hpp"
 #include "../framework/UiSizes.hpp"
 #include "../framework/ChromeStyle.hpp"
 #include "../framework/CommandRegistry.hpp"
@@ -109,6 +113,7 @@
 #include "../framework/CommandSearch.hpp"
 #include "../framework/CompactView.hpp"
 #include "CubePlace.hpp"
+#include "QuickSnapshot.hpp"
 #include "PanelLayoutsPreference.hpp"
 #include "../framework/SettingsWindow.hpp"
 #include "../framework/StartupPreferences.hpp"
@@ -146,6 +151,8 @@
 #include "../platform/MacDialogs.hpp"
 // The Sketch page: the first dimension scales the sketch (mitcad#860).
 #include "../sketch/SketchPreferences.hpp"
+// Value field width's default and range (mitcad#5161).
+#include "../sketch/SketchFieldStyle.hpp"
 // The Suppliers page: the shops of the product links (mitcad#950).
 #include "../library/SupplierPreferences.hpp"
 // Preferences › AI Assistants › Agents may resolve comments (mitcad#1119).
@@ -163,18 +170,26 @@
 #include "OriginPlaneNames.hpp"
 #include "SelectionLook.hpp"
 #include "ConstrainedCurveLook.hpp"
+#include "ProfileFillLook.hpp"
+#include "ProjectedCurveWidth.hpp"
 #include "ComponentColorsPreference.hpp"
 #include "ShortcutOverview.hpp"
 #include "SmallCirclesPreference.hpp"
 #include "TransparencyPreference.hpp"
 #include "PointerPreference.hpp"
+#include "../framework/PointerNotice.hpp"
 #include "HiddenEdgeStylePreference.hpp"
+#include "ViewportAntialiasingPreference.hpp"
+#include "ZoomToScale.hpp"
 #include "BodyEdgeLook.hpp"
+#include "PlaneAndConstructionColors.hpp"
 #include "ClickSelection.hpp"
 #include "ShadedBrightnessPreference.hpp"
 // General: the operation a new Extrude starts with (mitcad#2164).
 #include "../framework/ExtrudeStartPreference.hpp"
 #include "../framework/DefaultDistance.hpp"
+#include "../framework/MessageBandHints.hpp"
+#include "../framework/SelectionCardFields.hpp"
 
 namespace mitcad {
 namespace {
@@ -196,6 +211,11 @@ const StyleEntry kStyles[] = {
      QT_TRANSLATE_NOOP("View", "Shaded with Visible Edges Only")},
     {VisualStyle::ShadedHiddenEdges, "view.style.hidden_edges",
      QT_TRANSLATE_NOOP("View", "Shaded with Hidden Edges")},
+    // mitcad#5160 (GitHub mitcad/Mitcad#1693): drawn as Shaded, the body
+    // under the pointer see-through with its hidden edges.
+    {VisualStyle::ShadedHiddenEdgesOnHover, "view.style.hidden_edges_hover",
+     QT_TRANSLATE_NOOP("View", "Shaded with Hidden Edges on Hover"),
+     QT_TRANSLATE_NOOP("View", "Shows the bodies shaded; the body under the pointer see-through, with its hidden edges")},
     // mitcad#3256: every visible body drawn as the bodies outside the active
     // component are, without activating an empty component for it.
     {VisualStyle::Translucent, "view.style.translucent", QT_TRANSLATE_NOOP("View", "Translucent"),
@@ -370,7 +390,8 @@ const PreferencePage kAllPreferencePages[] = {
      "autosave recovery activate component ask picked face units inch new design "
      "browser features used sketches consumed language tolerance import temperature fahrenheit celsius "
      "tabs windows open_designs folder version native macos extrude operation new_body join cut automatic "
-     "save new_design computer project remote remember decimal decimals places precision resolution"},
+     "save new_design computer project remote remember decimal decimals places precision resolution "
+     "hold ctrl hide preview lock locks read-only shared_folder quick_snapshot snapshot png jpeg jpg"},
     {"navigation", QT_TRANSLATE_NOOP("View", "Navigation"),
      "mouse mapping preset orbit pan zoom scheme shortcuts bindings custom trackpad 3d_mouse space speed arrow key "
      "step orbit_center cursor constrained reverse smooth transitions scroll turntable turntable_speed spin"},
@@ -381,7 +402,11 @@ const PreferencePage kAllPreferencePages[] = {
      "menu_bar menus hamburger origin_planes origin planes axes size screen model millimetres corner centred "
      "font text_size icon_size interface_size style toolbar_labels selection_color line_width corners dots "
      "drawings small_circles circles boost navigation_bar "
-     "plane_names names labels xy xz yz"},
+     "plane_names names labels xy xz yz "
+     "selection_card lines totals total_length mass material "
+     "light lights lighting light_sources main_light backlight fill_light ambient_light ambient intensity "
+     "illumination shading triangular horizontal_angle vertical_angle preview "
+     "screen_size calibrate calibration ruler real_size zoom_to_scale"},
     {"cache", QT_TRANSLATE_NOOP("View", "Cache"), "results memory disk diagnostics clear folder computed"},
     // Git remotes (the key stays "cloud" for the kept page; MitCad Cloud is
     // its own page, mitcad_cloud).
@@ -415,13 +440,20 @@ const PreferencePage kAllPreferencePages[] = {
     // angles' places (mitcad#3618).
     // Show Autoselect after sketching (mitcad#3797).
     // Link projected geometry by default (mitcad#3836).
+    // Add constraints while drawing (mitcad#4341).
+    // Keep the selection after a constraint (mitcad#4537).
+    // Value field width (mitcad#5161).
     {"sketch", QT_TRANSLATE_NOOP("View", "Sketch"),
      "sketch dimension first scale proportion drawn size click select selection add ctrl multiple "
      "esc escape leave exit finish unchanged profile profiles shade shading project edges face "
      "hide hidden show shown visible visibility used extrude feature eye "
      "fit zoom frame framing percent percentage fade faded faint transparent transparency bodies body "
      "viewport width height extent span decimal decimals places precision trailing zeros trim angle angles "
-     "autoselect automatic groups card popup projected projection link linked follow source"},
+     "autoselect automatic groups card popup projected projection link linked follow source "
+     "constraint constraints auto_constraint auto_constraints autoconstraint inference inferred snap snaps "
+     "drawing free unconstrained "
+     "keep kept deselect deselected clear cleared "
+     "value field fields textbox dimensioning dynamic character characters narrow narrower wide grow"},
     // The suppliers' shops: the region of the product links and the shops
     // the Supplier filters start with (mitcad#950).
     {"suppliers", QT_TRANSLATE_NOOP("View", "Suppliers"),
@@ -685,7 +717,7 @@ ViewSettings ViewSettings::load(const QSettings& store) {
     return store.value(kGroup + QLatin1String(key), fallback).toBool();
   };
   s.style = static_cast<VisualStyle>(
-      std::clamp(number("style", int(s.style)), 0, int(VisualStyle::Translucent)));
+      std::clamp(number("style", int(s.style)), 0, int(VisualStyle::ShadedHiddenEdgesOnHover)));
   s.perspective = flag("perspective", s.perspective);
   // Perspective with Orthographic Faces (mitcad#2473): only with perspective.
   s.orthographicFaces = s.perspective && flag("orthographicFaces", s.orthographicFaces);
@@ -722,6 +754,7 @@ ViewSettings ViewSettings::load(const QSettings& store) {
   s.ghostInactive = flag("ghostInactive", s.ghostInactive);
   s.activePickPriority = flag("activePickPriority", s.activePickPriority);
   s.navigationBar = flag("navigationBar", s.navigationBar); // mitcad#1086
+  s.orientationCube = flag("orientationCube", s.orientationCube); // mitcad#5428
   const QString cube = store.value(kGroup + QStringLiteral("cubeProjection")).toString();
   for (const CubeProjection projection :
        {CubeProjection::FollowView, CubeProjection::Orthographic, CubeProjection::Perspective}) {
@@ -737,6 +770,8 @@ ViewSettings ViewSettings::load(const QSettings& store) {
   if (!isCubeLabelHeight(s.cubeLabelHeight)) {
     s.cubeLabelHeight = 100;
   }
+  // mitcad#4774: any other value than "plain" reads as Glass.
+  s.cubeStyle = cubeStyleFromId(store.value(kGroup + QStringLiteral("cubeStyle")).toString());
   s.anaglyph = flag("anaglyph", s.anaglyph); // mitcad#1449
   s.stereoDepth = std::clamp(number("stereoDepth", s.stereoDepth), kMinStereoDepth, kMaxStereoDepth);
   s.stereoConvergence =
@@ -749,38 +784,165 @@ ViewSettings ViewSettings::load(const QSettings& store) {
   return s;
 }
 
-void ViewSettings::save() const {
+void ViewSettings::save(Keys keys) const {
   QSettings store;
-  store.setValue(kGroup + QStringLiteral("style"), int(style));
-  store.setValue(kGroup + QStringLiteral("perspective"), perspective);
-  store.setValue(kGroup + QStringLiteral("orthographicFaces"), orthographicFaces); // mitcad#2473
-  store.setValue(kGroup + QStringLiteral("componentColors"), componentColors);
-  store.setValue(kGroup + QStringLiteral("background"), int(background));
-  store.setValue(kGroup + QStringLiteral("top"), top.name());
-  store.setValue(kGroup + QStringLiteral("bottom"), bottom.name());
-  store.setValue(kGroup + QStringLiteral("grid"), gridShown);
-  store.setValue(kGroup + QStringLiteral("gridSpacing"), gridSpacing);
-  store.setValue(kGroup + QStringLiteral("snapToGrid"), snapToGrid);
-  store.setValue(kGroup + QStringLiteral("navigationScheme"), QLatin1String(schemeEntry(navigation.scheme).id));
-  store.remove(kGroup + QStringLiteral("navigation"));
-  store.setValue(kGroup + QStringLiteral("zoomToCursor"), navigation.zoomToCursor);
-  store.setValue(kGroup + QStringLiteral("reverseZoom"), navigation.reverseZoom);
-  store.setValue(kGroup + QStringLiteral("constrainedOrbit"), navigation.constrainedOrbit);
-  store.setValue(kGroup + QStringLiteral("animate"), navigation.animate);
-  saveNavigationDetails(store, navigation);
-  store.setValue(kGroup + QStringLiteral("ghostInactive"), ghostInactive);
-  store.setValue(kGroup + QStringLiteral("activePickPriority"), activePickPriority);
-  store.setValue(kGroup + QStringLiteral("cubeProjection"), cubeProjectionId(cubeProjection));
-  store.setValue(kGroup + QStringLiteral("cubeSize"), cubeSize); // mitcad#2071
-  store.setValue(kGroup + QStringLiteral("cubeLabelHeight"), cubeLabelHeight); // mitcad#3131
-  store.setValue(kGroup + QStringLiteral("navigationBar"), navigationBar); // mitcad#1086
-  store.setValue(kGroup + QStringLiteral("anaglyph"), anaglyph);           // mitcad#1449
-  store.setValue(kGroup + QStringLiteral("stereoDepth"), stereoDepth);
-  store.setValue(kGroup + QStringLiteral("stereoConvergence"), stereoConvergence);
-  store.setValue(kGroup + QStringLiteral("focalLength"), focalLength); // mitcad#1717
-  store.setValue(kGroup + QStringLiteral("anaglyphFocalLength"), anaglyphFocalLength);
-  store.setValue(kGroup + QStringLiteral("sketchesThroughBodies"), sketchesThroughBodies); // mitcad#1931
-  store.setValue(kGroup + QStringLiteral("selectionThroughBodies"), selectionThroughBodies); // mitcad#1956
+  save(store, keys);
+}
+
+void ViewSettings::save(QSettings& store, Keys keys) const {
+  // Only the keys asked for (mitcad#4454): another window's older copy of
+  // the rest stays out of the store.
+  const auto has = [keys](Key key) { return (keys & key) != 0u; };
+  if (has(KeyStyle)) {
+    store.setValue(kGroup + QStringLiteral("style"), int(style));
+  }
+  if (has(KeyProjection)) {
+    store.setValue(kGroup + QStringLiteral("perspective"), perspective);
+    store.setValue(kGroup + QStringLiteral("orthographicFaces"), orthographicFaces); // mitcad#2473
+  }
+  if (has(KeyComponentColors)) {
+    store.setValue(kGroup + QStringLiteral("componentColors"), componentColors);
+  }
+  if (has(KeyBackground)) {
+    store.setValue(kGroup + QStringLiteral("background"), int(background));
+    store.setValue(kGroup + QStringLiteral("top"), top.name());
+    store.setValue(kGroup + QStringLiteral("bottom"), bottom.name());
+  }
+  if (has(KeyGrid)) {
+    store.setValue(kGroup + QStringLiteral("grid"), gridShown);
+  }
+  if (has(KeyGridSpacing)) {
+    store.setValue(kGroup + QStringLiteral("gridSpacing"), gridSpacing);
+  }
+  if (has(KeySnapToGrid)) {
+    store.setValue(kGroup + QStringLiteral("snapToGrid"), snapToGrid);
+  }
+  if (has(KeyNavigation)) {
+    store.setValue(kGroup + QStringLiteral("navigationScheme"), QLatin1String(schemeEntry(navigation.scheme).id));
+    store.remove(kGroup + QStringLiteral("navigation"));
+    store.setValue(kGroup + QStringLiteral("zoomToCursor"), navigation.zoomToCursor);
+    store.setValue(kGroup + QStringLiteral("reverseZoom"), navigation.reverseZoom);
+    store.setValue(kGroup + QStringLiteral("constrainedOrbit"), navigation.constrainedOrbit);
+    store.setValue(kGroup + QStringLiteral("animate"), navigation.animate);
+    saveNavigationDetails(store, navigation); // the 3D mouse's settings with them
+  } else if (has(KeySpaceMouse)) {
+    saveSpaceMouseSettings(store, navigation.spaceMouse);
+  }
+  if (has(KeyGhostInactive)) {
+    store.setValue(kGroup + QStringLiteral("ghostInactive"), ghostInactive);
+  }
+  if (has(KeyActivePickPriority)) {
+    store.setValue(kGroup + QStringLiteral("activePickPriority"), activePickPriority);
+  }
+  if (has(KeyCubeProjection)) {
+    store.setValue(kGroup + QStringLiteral("cubeProjection"), cubeProjectionId(cubeProjection));
+  }
+  if (has(KeyCubeSize)) {
+    store.setValue(kGroup + QStringLiteral("cubeSize"), cubeSize); // mitcad#2071
+  }
+  if (has(KeyCubeLabelHeight)) {
+    store.setValue(kGroup + QStringLiteral("cubeLabelHeight"), cubeLabelHeight); // mitcad#3131
+  }
+  if (has(KeyCubeStyle)) {
+    store.setValue(kGroup + QStringLiteral("cubeStyle"), cubeStyleId(cubeStyle)); // mitcad#4774
+  }
+  if (has(KeyNavigationBar)) {
+    store.setValue(kGroup + QStringLiteral("navigationBar"), navigationBar); // mitcad#1086
+  }
+  if (has(KeyOrientationCube)) {
+    store.setValue(kGroup + QStringLiteral("orientationCube"), orientationCube); // mitcad#5428
+  }
+  if (has(KeyAnaglyph)) {
+    store.setValue(kGroup + QStringLiteral("anaglyph"), anaglyph); // mitcad#1449
+  }
+  if (has(KeyStereo)) {
+    store.setValue(kGroup + QStringLiteral("stereoDepth"), stereoDepth);
+    store.setValue(kGroup + QStringLiteral("stereoConvergence"), stereoConvergence);
+  }
+  if (has(KeyFocalLengths)) {
+    store.setValue(kGroup + QStringLiteral("focalLength"), focalLength); // mitcad#1717
+    store.setValue(kGroup + QStringLiteral("anaglyphFocalLength"), anaglyphFocalLength);
+  }
+  if (has(KeySketchesThroughBodies)) {
+    store.setValue(kGroup + QStringLiteral("sketchesThroughBodies"), sketchesThroughBodies); // mitcad#1931
+  }
+  if (has(KeySelectionThroughBodies)) {
+    store.setValue(kGroup + QStringLiteral("selectionThroughBodies"), selectionThroughBodies); // mitcad#1956
+  }
+}
+
+void ViewSettings::take(const ViewSettings& from, Keys keys) {
+  const auto has = [keys](Key key) { return (keys & key) != 0u; };
+  if (has(KeyStyle)) {
+    style = from.style;
+  }
+  if (has(KeyProjection)) {
+    perspective = from.perspective;
+    orthographicFaces = from.orthographicFaces;
+  }
+  if (has(KeyComponentColors)) {
+    componentColors = from.componentColors;
+  }
+  if (has(KeyBackground)) {
+    background = from.background;
+    top = from.top;
+    bottom = from.bottom;
+  }
+  if (has(KeyGrid)) {
+    gridShown = from.gridShown;
+  }
+  if (has(KeyGridSpacing)) {
+    gridSpacing = from.gridSpacing;
+  }
+  if (has(KeySnapToGrid)) {
+    snapToGrid = from.snapToGrid;
+  }
+  if (has(KeyNavigation)) {
+    navigation = from.navigation;
+  } else if (has(KeySpaceMouse)) {
+    navigation.spaceMouse = from.navigation.spaceMouse;
+  }
+  if (has(KeyGhostInactive)) {
+    ghostInactive = from.ghostInactive;
+  }
+  if (has(KeyActivePickPriority)) {
+    activePickPriority = from.activePickPriority;
+  }
+  if (has(KeyCubeProjection)) {
+    cubeProjection = from.cubeProjection;
+  }
+  if (has(KeyCubeSize)) {
+    cubeSize = from.cubeSize;
+  }
+  if (has(KeyCubeLabelHeight)) {
+    cubeLabelHeight = from.cubeLabelHeight;
+  }
+  if (has(KeyCubeStyle)) {
+    cubeStyle = from.cubeStyle;
+  }
+  if (has(KeyNavigationBar)) {
+    navigationBar = from.navigationBar;
+  }
+  if (has(KeyOrientationCube)) {
+    orientationCube = from.orientationCube; // mitcad#5428
+  }
+  if (has(KeyAnaglyph)) {
+    anaglyph = from.anaglyph;
+  }
+  if (has(KeyStereo)) {
+    stereoDepth = from.stereoDepth;
+    stereoConvergence = from.stereoConvergence;
+  }
+  if (has(KeyFocalLengths)) {
+    focalLength = from.focalLength;
+    anaglyphFocalLength = from.anaglyphFocalLength;
+  }
+  if (has(KeySketchesThroughBodies)) {
+    sketchesThroughBodies = from.sketchesThroughBodies;
+  }
+  if (has(KeySelectionThroughBodies)) {
+    selectionThroughBodies = from.selectionThroughBodies;
+  }
 }
 
 void ViewSettings::automaticColors(bool dark, QColor& top, QColor& bottom) {
@@ -829,10 +991,22 @@ void ViewSettings::colors(QColor& upper, QColor& lower, bool& gradient) const {
 // ---------------------------------------------------------------------------
 // Commands and menus
 
+namespace {
+
+// Every live controller, one per design window (mitcad#4454): a preference
+// saved in one reaches the others (ViewController::share).
+std::vector<QPointer<ViewController>>& liveViewControllers() {
+  static std::vector<QPointer<ViewController>> controllers;
+  return controllers;
+}
+
+} // namespace
+
 ViewController::ViewController(OcctViewer& viewer, CommandRegistry& registry, DocumentHost& host,
                                std::function<void()> lookAt, QWidget* window)
     : QObject(window), m_viewer(viewer), m_registry(registry), m_host(host),
       m_lookAt(std::move(lookAt)), m_window(window), m_settings(ViewSettings::load()) {
+  liveViewControllers().emplace_back(this); // mitcad#4454
   // Offered when the render worker is installed next to the application
   // (a package without it has no rendered view).
   if (!render::RenderClient::workerPath().isEmpty()) {
@@ -865,14 +1039,30 @@ ViewController::ViewController(OcctViewer& viewer, CommandRegistry& registry, Do
   // editor's idle pen.
   connect(&PointerNotifier::instance(), &PointerNotifier::sketchPenChanged, this,
           [this](bool on) { m_viewer.setSketchPenPointer(on); });
+  // Preferences' Sketch precision cross (mitcad#4442): the same for the
+  // sketch tools' pointer.
+  connect(&PointerNotifier::instance(), &PointerNotifier::sketchCrossChanged, this,
+          [this](bool on) { m_viewer.setSketchPrecisionCross(on); });
   // Preferences' Hidden edge style (mitcad#3313): every open window's
   // hidden-edge styles draw the edges behind faces as chosen in any of them.
   connect(&HiddenEdgeStyleNotifier::instance(), &HiddenEdgeStyleNotifier::changed, this,
           [this] { m_viewer.setHiddenEdgeStyle(savedHiddenEdgeStyle()); });
+  // Preferences' Anti-aliasing (mitcad#5002): every open window's view
+  // draws with the choice made, or previewed, in any of them.
+  connect(&ViewportAntialiasingNotifier::instance(), &ViewportAntialiasingNotifier::changed, this,
+          [this](ViewportAntialiasing choice) { m_viewer.setViewportAntialiasing(choice); });
   // Preferences' Body edge color and width (mitcad#3839): every open
   // window's bodies drawn with the edges chosen in any of them.
   connect(&BodyEdgeLookNotifier::instance(), &BodyEdgeLookNotifier::changed, this,
           [this] { m_viewer.setBodyEdgeLook(savedBodyEdgeLook()); });
+  // Preferences' Plane color and Construction curve color (mitcad#4680):
+  // every open window's planes and construction curves drawn in the colours
+  // chosen in any of them.
+  connect(&PlaneAndConstructionColorsNotifier::instance(), &PlaneAndConstructionColorsNotifier::changed, this,
+          [this] {
+            m_viewer.setPlaneColor(savedPlaneColor());
+            m_viewer.setConstructionCurveColor(savedConstructionCurveColor());
+          });
   // View › Turntable's check follows the view, which also stops it by
   // itself (mitcad#3249); queued, as the view stops it while it draws.
   connect(&m_viewer, &OcctViewer::turntableChanged, this, [this](bool) { followTurntable(); },
@@ -881,6 +1071,9 @@ ViewController::ViewController(OcctViewer& viewer, CommandRegistry& registry, Do
   // lit with the level saved in any of them while the theme is dark.
   connect(&ShadedBrightnessNotifier::instance(), &ShadedBrightnessNotifier::changed, this,
           [this] { applyShadedBrightness(); });
+  // Preferences' Light sources (mitcad#4698): every open window's view lit
+  // with the lights saved in any of them.
+  connect(&ViewLightingNotifier::instance(), &ViewLightingNotifier::changed, this, [this] { applyLighting(); });
   // The automatic background (Follow System) follows the theme while
   // MitCad runs: the Theme preference, the system's light and dark modes
   // (mitcad#2145). The view hears of it more than once for one change (its
@@ -952,6 +1145,14 @@ void ViewController::registerCommands() {
   }
   add("view.look_at", tr("Look At"), "look-at", [this] { m_lookAt(); }, {QStringLiteral("normal to")},
       tr("Looks straight at the selected plane, planar face or sketch"));
+  // The view at a typed scale on the physical screen (mitcad#5164,
+  // view/ZoomToScale.cpp): in the View menu after Fit, while a command's
+  // panel is open too; no default key.
+  add("view.zoom_to_scale", tr("Zoom to Scale…"), "fit", [this] { showZoomToScale(); },
+      {QStringLiteral("zoom"), QStringLiteral("scale"), QStringLiteral("1:1"), QStringLiteral("real size"),
+       QStringLiteral("actual size"), QStringLiteral("true size"), QStringLiteral("ruler"),
+       QStringLiteral("calibrate"), QStringLiteral("screen")},
+      tr("Zooms the view so that the design shows at a typed scale, 1:1 at real size"));
   // The live view turned on and on about the design's Z axis (mitcad#3249,
   // view/ViewTurntable.cpp): a toggle, pinned to the navigation bar by
   // default (NavigationBarPins); no default key.
@@ -1010,6 +1211,9 @@ void ViewController::registerCommands() {
     if (style == VisualStyle::Translucent) {
       keywords << QStringLiteral("transparent") << QStringLiteral("see-through") << QStringLiteral("ghost");
     }
+    if (style == VisualStyle::ShadedHiddenEdgesOnHover) {
+      keywords << QStringLiteral("hover") << QStringLiteral("x-ray") << QStringLiteral("see-through");
+    }
     add(entry.id, QCoreApplication::translate("View", entry.name), "visual-style",
         [this, style] { setStyle(style); }, keywords,
         entry.tooltip != nullptr ? QCoreApplication::translate("View", entry.tooltip) : QString());
@@ -1037,7 +1241,7 @@ void ViewController::registerCommands() {
       setRendered(false);
     }
     m_viewer.setComponentColors(m_settings.componentColors);
-    m_settings.save();
+    m_settings.save(ViewSettings::KeyComponentColors);
     syncChecks();
     qDebug() << "Component colors" << (m_settings.componentColors ? "on" : "off");
   }, {QStringLiteral("component"), QStringLiteral("color"), QStringLiteral("colour"), QStringLiteral("assembly")},
@@ -1053,7 +1257,7 @@ void ViewController::registerCommands() {
   add("view.sketches_through", tr("Sketches Through Bodies"), "sketches-through", [this] {
     m_settings.sketchesThroughBodies = !m_settings.sketchesThroughBodies;
     m_viewer.setSketchesThroughBodies(m_settings.sketchesThroughBodies);
-    m_settings.save();
+    m_settings.save(ViewSettings::KeySketchesThroughBodies);
     syncChecks();
     qDebug().noquote() << QStringLiteral("View sketches through bodies: %1")
                               .arg(m_settings.sketchesThroughBodies ? QStringLiteral("on") : QStringLiteral("off"));
@@ -1065,7 +1269,7 @@ void ViewController::registerCommands() {
   add("view.selection_through", tr("Selection Through Bodies"), "select", [this] {
     m_settings.selectionThroughBodies = !m_settings.selectionThroughBodies;
     m_viewer.setSelectionThroughBodies(m_settings.selectionThroughBodies);
-    m_settings.save();
+    m_settings.save(ViewSettings::KeySelectionThroughBodies);
     syncChecks();
     qDebug().noquote() << QStringLiteral("View selection through bodies: %1")
                               .arg(m_settings.selectionThroughBodies ? QStringLiteral("on") : QStringLiteral("off"));
@@ -1095,6 +1299,13 @@ void ViewController::registerCommands() {
       {QStringLiteral("snapshot"), QStringLiteral("screenshot"), QStringLiteral("image"), QStringLiteral("picture"),
        QStringLiteral("png"), QStringLiteral("measurement"), QStringLiteral("dimension")},
       tr("Saves a large picture of the view with the shown annotations"));
+  // The view saved at once as the next numbered image in the design's
+  // folder (mitcad#5432, view/ViewSnapshot.cpp), from every workspace.
+  add("view.quick_snapshot", tr("Quick Snapshot"), "render-image", [this] { quickSnapshot(); },
+      {QStringLiteral("snapshot"), QStringLiteral("screenshot"), QStringLiteral("capture"), QStringLiteral("image"),
+       QStringLiteral("picture"), QStringLiteral("png"), QStringLiteral("jpg")},
+      tr("Saves the view as the next numbered image in the design's folder, no questions"),
+      QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_E));
   // A video or PNG frames of the camera turning about the model
   // (mitcad#2523, view/TurntableExport.cpp).
   add("view.export_turntable", tr("Export Turntable…"), "render-image", [this] { exportTurntable(); },
@@ -1176,6 +1387,10 @@ void ViewController::registerCommands() {
   overview.run = [this] { showShortcutOverview(); };
   overview.duringCommands = true;
   m_registry.add(overview);
+
+  // A named view's Pitch, Yaw and Roll (mitcad#5476, view/EditNamedView.cpp),
+  // opened from its Browser row (MainWindow::editNamedView).
+  m_registry.add(editNamedViewCommand(m_viewer));
 }
 
 void ViewController::prepareMenuActions() {
@@ -1274,6 +1489,8 @@ void ViewController::apply() {
   m_viewer.setCubeProjection(m_settings.cubeProjection); // mitcad#774
   m_viewer.setCubeScale(m_settings.cubeSize);             // mitcad#2071
   m_viewer.setCubeLabelHeight(m_settings.cubeLabelHeight); // mitcad#3131
+  m_viewer.setCubeStyle(m_settings.cubeStyle);             // mitcad#4774
+  m_viewer.setCubeShown(m_settings.orientationCube);       // mitcad#5428
   QColor top;
   QColor bottom;
   bool gradient = true;
@@ -1288,12 +1505,132 @@ void ViewController::apply() {
   m_viewer.setTransparentLevel(savedTransparency()); // mitcad#3250
   m_viewer.setHighContrastPointer(savedHighContrastPointer()); // mitcad#3368
   m_viewer.setSketchPenPointer(savedSketchPenPointer());       // mitcad#3911
+  m_viewer.setSketchPrecisionCross(savedSketchPrecisionCross()); // mitcad#4442
   m_viewer.setHiddenEdgeStyle(savedHiddenEdgeStyle());         // mitcad#3313
+  m_viewer.setViewportAntialiasing(savedViewportAntialiasing()); // mitcad#5002
   m_viewer.setBodyEdgeLook(savedBodyEdgeLook());               // mitcad#3839
-  applyShadedBrightness();                            // mitcad#3285
+  m_viewer.setPlaneColor(savedPlaneColor());                   // mitcad#4680
+  m_viewer.setConstructionCurveColor(savedConstructionCurveColor());
+  applyShadedBrightness();                           // mitcad#3285
+  applyLighting();                                   // mitcad#4698
   m_viewer.setSketchesThroughBodies(m_settings.sketchesThroughBodies); // mitcad#1931
   m_viewer.setSelectionThroughBodies(m_settings.selectionThroughBodies); // mitcad#1956
   syncChecks();
+}
+
+void ViewController::share(ViewSettings::Keys keys) {
+  auto& controllers = liveViewControllers();
+  controllers.erase(std::remove_if(controllers.begin(), controllers.end(),
+                                   [](const QPointer<ViewController>& controller) { return controller.isNull(); }),
+                    controllers.end());
+  // A copy: a window's change must not change the list while it is read.
+  const std::vector<QPointer<ViewController>> others = controllers;
+  int followed = 0;
+  for (const QPointer<ViewController>& other : others) {
+    if (!other.isNull() && other.data() != this) {
+      other->follow(m_settings, keys);
+      ++followed;
+    }
+  }
+  if (followed > 0) {
+    qDebug().noquote() << QStringLiteral("View settings shared with %1 other window(s): keys 0x%2")
+                              .arg(followed)
+                              .arg(keys, 0, 16);
+  }
+}
+
+void ViewController::follow(const ViewSettings& from, ViewSettings::Keys keys) {
+  const bool navigationBarWas = m_settings.navigationBar;
+  m_settings.take(from, keys);
+  const auto has = [&keys](ViewSettings::Key key) { return (keys & key) != 0u; };
+  if (has(ViewSettings::KeyProjection) && !m_settings.perspective && m_settings.anaglyph) {
+    // Orthographic ends Anaglyph 3D (mitcad#1449) here too; saved, as
+    // View › Camera does.
+    m_settings.anaglyph = false;
+    m_settings.save(ViewSettings::KeyAnaglyph);
+    keys |= ViewSettings::KeyAnaglyph;
+  }
+  if (has(ViewSettings::KeyAnaglyph) && m_settings.anaglyph && m_render != nullptr && m_render->isEnabled()) {
+    // The rendered view is not offered in Anaglyph 3D (mitcad#1449).
+    m_render->setEnabled(false);
+  }
+  if (has(ViewSettings::KeyNavigation)) {
+    m_viewer.setNavigation(m_settings.navigation);
+  } else if (has(ViewSettings::KeySpaceMouse)) {
+    NavigationSettings live = m_viewer.navigation();
+    live.spaceMouse = m_settings.navigation.spaceMouse;
+    m_viewer.setNavigation(live);
+  }
+  if (has(ViewSettings::KeyStyle)) {
+    m_viewer.setVisualStyle(m_settings.style);
+  }
+  if (has(ViewSettings::KeyComponentColors)) {
+    m_viewer.setComponentColors(m_settings.componentColors);
+  }
+  // In apply()'s order: the projection, the stereo camera's parameters, the
+  // focal lengths, then Anaglyph 3D.
+  if (has(ViewSettings::KeyProjection)) {
+    m_viewer.setCameraProjection(m_settings.projection());
+  }
+  if (has(ViewSettings::KeyStereo)) {
+    applyStereo(m_settings.stereoDepth, m_settings.stereoConvergence);
+  }
+  if (has(ViewSettings::KeyFocalLengths)) {
+    applyFocalLengths(m_settings.focalLength, m_settings.anaglyphFocalLength);
+  }
+  if (has(ViewSettings::KeyAnaglyph)) {
+    m_viewer.setAnaglyph(m_settings.anaglyph);
+  }
+  if (has(ViewSettings::KeyCubeProjection)) {
+    m_viewer.setCubeProjection(m_settings.cubeProjection);
+  }
+  if (has(ViewSettings::KeyCubeSize)) {
+    m_viewer.setCubeScale(m_settings.cubeSize);
+  }
+  if (has(ViewSettings::KeyCubeLabelHeight)) {
+    m_viewer.setCubeLabelHeight(m_settings.cubeLabelHeight);
+  }
+  if (has(ViewSettings::KeyCubeStyle)) {
+    m_viewer.setCubeStyle(m_settings.cubeStyle);
+  }
+  if (has(ViewSettings::KeyOrientationCube)) {
+    m_viewer.setCubeShown(m_settings.orientationCube); // mitcad#5428
+  }
+  if (has(ViewSettings::KeyBackground)) {
+    QColor top;
+    QColor bottom;
+    bool gradient = true;
+    m_settings.colors(top, bottom, gradient);
+    m_viewer.setBackground(top, bottom, gradient);
+    if (m_render != nullptr) {
+      m_render->redisplay(); // a rendered frame over the new background
+    }
+  }
+  if (has(ViewSettings::KeyGrid) || has(ViewSettings::KeyGridSpacing)) {
+    m_viewer.setGrid(m_settings.gridShown, m_settings.gridSpacing);
+  }
+  if ((has(ViewSettings::KeySnapToGrid) || has(ViewSettings::KeyGridSpacing)) && gridSnapChanged) {
+    gridSnapChanged(m_settings.snapToGrid, m_settings.gridSpacing);
+  }
+  if (has(ViewSettings::KeyGhostInactive)) {
+    m_viewer.setGhostInactive(m_settings.ghostInactive);
+  }
+  if (has(ViewSettings::KeyActivePickPriority)) {
+    m_viewer.setActivePickPriority(m_settings.activePickPriority);
+  }
+  if (has(ViewSettings::KeySketchesThroughBodies)) {
+    m_viewer.setSketchesThroughBodies(m_settings.sketchesThroughBodies);
+  }
+  if (has(ViewSettings::KeySelectionThroughBodies)) {
+    m_viewer.setSelectionThroughBodies(m_settings.selectionThroughBodies);
+  }
+  syncChecks();
+  if (has(ViewSettings::KeyProjection) || has(ViewSettings::KeyAnaglyph) || has(ViewSettings::KeyBackground)) {
+    emit displaySettingsChanged();
+  }
+  if (m_settings.navigationBar != navigationBarWas && navigationBarChanged) {
+    navigationBarChanged(m_settings.navigationBar);
+  }
 }
 
 void ViewController::applyShadedBrightness() { applyShadedBrightness(savedDarkShadedBrightness()); }
@@ -1302,6 +1639,10 @@ void ViewController::applyShadedBrightness(int darkLevel) {
   // The theme of MitCad's window, as the Follow System background reads it.
   m_viewer.setShadedBrightness(shadedBrightnessFor(isDarkTheme(), darkLevel));
 }
+
+void ViewController::applyLighting() { applyLighting(savedViewLighting()); }
+
+void ViewController::applyLighting(const ViewLighting& lighting) { m_viewer.setLighting(lighting); }
 
 void ViewController::syncChecks() {
   const auto check = [this](const QString& id, bool on) {
@@ -1366,7 +1707,7 @@ void ViewController::setStyle(VisualStyle style) {
     qDebug().noquote() << QStringLiteral("Rendered view left for visual style %1").arg(visualStyleName(style));
   }
   m_settings.style = style;
-  m_settings.save();
+  m_settings.save(ViewSettings::KeyStyle);
   m_viewer.setVisualStyle(style);
   syncChecks();
   qDebug().noquote() << QStringLiteral("Visual style %1").arg(visualStyleName(style));
@@ -1385,7 +1726,7 @@ void ViewController::setProjection(CameraProjection projection) {
     setAnaglyph(false);
   }
   m_settings.setProjection(projection);
-  m_settings.save();
+  m_settings.save(ViewSettings::KeyProjection);
   m_viewer.setCameraProjection(projection);
   syncChecks();
   emit displaySettingsChanged();
@@ -1394,7 +1735,7 @@ void ViewController::setProjection(CameraProjection projection) {
 
 void ViewController::setBackground(ViewSettings::Background background) {
   m_settings.background = background;
-  m_settings.save();
+  m_settings.save(ViewSettings::KeyBackground);
   emit displaySettingsChanged();
   QColor top;
   QColor bottom;
@@ -1416,7 +1757,7 @@ void ViewController::setAnaglyph(bool on) {
     qDebug().noquote() << QStringLiteral("Rendered view left for Anaglyph 3D");
   }
   m_settings.anaglyph = on;
-  m_settings.save();
+  m_settings.save(ViewSettings::KeyAnaglyph);
   m_viewer.setAnaglyph(on); // logs "Anaglyph 3D on: …" or "… off: …"
   syncChecks();
   emit displaySettingsChanged();
@@ -1441,7 +1782,7 @@ void ViewController::setRendered(bool on) {
   if (on && m_settings.componentColors) {
     m_settings.componentColors = false;
     m_viewer.setComponentColors(false);
-    m_settings.save();
+    m_settings.save(ViewSettings::KeyComponentColors);
   }
   if (m_render != nullptr) {
     m_render->setEnabled(on);
@@ -1518,7 +1859,7 @@ void ViewController::showRenderEnvironment() {
 
 void ViewController::setGridShown(bool shown) {
   m_settings.gridShown = shown;
-  m_settings.save();
+  m_settings.save(ViewSettings::KeyGrid);
   m_viewer.setGrid(shown, m_settings.gridSpacing);
   syncChecks();
   qDebug().noquote() << QStringLiteral("Layout grid %1").arg(onOff(shown));
@@ -1530,7 +1871,7 @@ void ViewController::setSnapToGrid(bool on) {
     return;
   }
   m_settings.snapToGrid = on;
-  m_settings.save();
+  m_settings.save(ViewSettings::KeySnapToGrid);
   if (gridSnapChanged) {
     gridSnapChanged(on, m_settings.gridSpacing);
   }
@@ -1540,7 +1881,10 @@ void ViewController::setSnapToGrid(bool on) {
 
 void ViewController::setSpaceMouseSettings(const SpaceMouseSettings& settings) {
   m_settings.navigation.spaceMouse = settings;
-  m_settings.save();
+  // Only the 3D mouse's keys, and every window's 3D mouse follows
+  // (mitcad#4454).
+  m_settings.save(ViewSettings::KeySpaceMouse);
+  share(ViewSettings::KeySpaceMouse);
   // The view's navigation as it is (an open Preferences page applies its
   // changes to it at once) with the 3D mouse's new settings; its signal
   // brings the 3D mouse and the open page along.
@@ -1674,7 +2018,8 @@ void ViewController::setCubeSize(int percent) {
     return;
   }
   m_settings.cubeSize = percent;
-  m_settings.save();
+  m_settings.save(ViewSettings::KeyCubeSize);
+  share(ViewSettings::KeyCubeSize); // Preferences' size: every window's cube (mitcad#4454)
   m_viewer.setCubeScale(percent); // logs "Orientation cube size 125 %"
 }
 
@@ -1794,7 +2139,7 @@ void ViewController::showGridSettings() {
     // was kept (10 mm shown as 0.3937 in is not 9.99998 mm).
     m_settings.gridSpacing = gridSpacingMillimetres(spacing->value(), unit);
   }
-  m_settings.save();
+  m_settings.save(ViewSettings::KeyGridSpacing);
   m_viewer.setGrid(m_settings.gridShown, m_settings.gridSpacing);
   if (gridSnapChanged) {
     gridSnapChanged(m_settings.snapToGrid, m_settings.gridSpacing);
@@ -2084,6 +2429,21 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   openDesignsIn->setEnabled(false);
 #endif
   generalForm->addRow(tr("Open designs in:"), openDesignsIn);
+  // Next Design and Previous Design's order (mitcad#4515,
+  // framework/DesignSwitch.hpp): recently used, with a list while the key
+  // is held, or tab order, one tab on as before.
+  auto* designSwitchOrderChoice = new QComboBox;
+  designSwitchOrderChoice->setObjectName(QStringLiteral("designSwitchOrder"));
+  designSwitchOrderChoice->addItem(tr("In recently used order"), designSwitchOrderRecent());
+  designSwitchOrderChoice->addItem(tr("In tab order"), designSwitchOrderTabs());
+  designSwitchOrderChoice->setCurrentIndex(std::max(0, designSwitchOrderChoice->findData(designSwitchOrder())));
+  designSwitchOrderChoice->setItemData(
+      0, tr("Ctrl+Tab shows the design shown before; held, it lists the designs in the order they were shown"),
+      Qt::ToolTipRole);
+  designSwitchOrderChoice->setItemData(1, tr("Ctrl+Tab shows the next tab to the right, the last one the first"),
+                                       Qt::ToolTipRole);
+  designSwitchOrderChoice->setToolTip(tr("The order Next Design and Previous Design go through the window's designs"));
+  generalForm->addRow(tr("Ctrl+Tab switches:"), designSwitchOrderChoice);
   // Off (the default), closing the last design leaves the window on the
   // Start page with no design open; on, it quits MitCad as closing the
   // window does (mitcad#2142, WindowManager::closeDesign).
@@ -2092,6 +2452,14 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   quitOnLastClose->setChecked(general->quitOnLastClose);
   quitOnLastClose->setToolTip(tr("Off, closing the last design shows the Start page and MitCad stays open"));
   control(generalForm, quitOnLastClose);
+  // A hidden owner file beside a design that is in no project (mitcad#5170,
+  // files/DesignOwner.hpp); off where an extra file is not wanted (a plain
+  // git checkout). Save compares the design's file either way.
+  auto* lockDesigns = new QCheckBox(tr("Lock designs outside projects while editing"));
+  lockDesigns->setObjectName(QStringLiteral("lockDesigns"));
+  lockDesigns->setChecked(general->lockDesigns);
+  lockDesigns->setToolTip(tr("A hidden file beside the design makes it read-only in another MitCad"));
+  control(generalForm, lockDesigns);
   // Save of a design that has no file yet (mitcad#2183): Ask (the question
   // On this computer or To a project, when a remote project is known), or
   // the answer Remember my choice keeps. Save As, Save to Project and a
@@ -2164,6 +2532,28 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     connect(extrudeStart, &QComboBox::currentIndexChanged, host, saving(applyExtrudeStart));
   } else {
     connect(dialog.get(), &QDialog::accepted, extrudeStart, applyExtrudeStart);
+  }
+  // View › Quick Snapshot's file format (mitcad#5432, view/QuickSnapshot):
+  // PNG (the default) or JPEG. Saved when the dialog is accepted, at once in
+  // the Settings window; the next Quick Snapshot follows it.
+  auto* quickSnapshot = new QComboBox;
+  quickSnapshot->setObjectName(QStringLiteral("preferencesQuickSnapshotFormat"));
+  quickSnapshot->addItem(tr("PNG"), QStringLiteral("png"));
+  quickSnapshot->addItem(tr("JPEG"), QStringLiteral("jpeg"));
+  quickSnapshot->setCurrentIndex(std::max(0, quickSnapshot->findData(quickSnapshotFormat())));
+  quickSnapshot->setToolTip(tr("The file format Quick Snapshot saves the view in"));
+  generalForm->addRow(tr("Quick Snapshot format:"), quickSnapshot);
+  const auto applyQuickSnapshot = [quickSnapshot] {
+    const QString chosen = quickSnapshot->currentData().toString();
+    if (chosen != quickSnapshotFormat()) {
+      setQuickSnapshotFormat(chosen);
+      qDebug().noquote() << QStringLiteral("Preferences: quick snapshot format %1").arg(chosen);
+    }
+  };
+  if (window != nullptr) {
+    connect(quickSnapshot, &QComboBox::currentIndexChanged, host, saving(applyQuickSnapshot));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, quickSnapshot, applyQuickSnapshot);
   }
   // The length the distances of new command panels start with (mitcad#3245,
   // GitHub mitcad/Mitcad#854; framework/DefaultDistance), shown in the unit
@@ -2292,7 +2682,43 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   sortMenusBox->setObjectName(QStringLiteral("sortMenus"));
   sortMenusBox->setChecked(sortMenus());
   sortMenusBox->setToolTip(tr("Lists toolbar, context, navigation bar and View › Visual Style menus A to Z"));
-  control(generalForm, sortMenusBox);
+  // Hold Ctrl to hide the preview (mitcad#4357, GitHub mitcad/Mitcad#1447;
+  // framework/PreviewHold), on by default: off, Ctrl held in a feature
+  // command hides no preview. The key as the platform names it (ctrlKey:
+  // Command on macOS). Beside Sort menus in one row (General is the tallest
+  // page; Preferences fits a 1366 x 768 screen). Saved when the dialog is
+  // accepted, at once in the Settings window; read at each Ctrl press, so an
+  // open command follows at the next one.
+  auto* holdCtrl =
+      new QCheckBox(tr("&Hold Ctrl to hide the preview").replace(QStringLiteral("Ctrl"), ctrlKey()));
+  holdCtrl->setObjectName(QStringLiteral("ctrlHidesPreview"));
+  holdCtrl->setChecked(ctrlHidesPreview());
+  holdCtrl->setToolTip(tr("In a command, Ctrl held alone hides the preview until Ctrl is released")
+                           .replace(QStringLiteral("Ctrl"), ctrlKey()));
+  auto* menusRow = new QHBoxLayout;
+  menusRow->addWidget(sortMenusBox);
+  menusRow->addSpacing(12);
+  menusRow->addWidget(holdCtrl);
+  menusRow->addStretch(1);
+  if (window != nullptr) {
+    // macOS sizes a check box a few pixels short of its text (as control()).
+    for (QCheckBox* box : {sortMenusBox, holdCtrl}) {
+      box->ensurePolished();
+      box->setMinimumWidth(box->sizeHint().width() + 8);
+    }
+  }
+  control(generalForm, menusRow);
+  const auto applyHoldCtrl = [holdCtrl] {
+    const bool on = holdCtrl->isChecked();
+    if (saveCtrlHidesPreview(on)) {
+      qDebug().noquote() << QStringLiteral("Preferences: hold Ctrl to hide the preview %1").arg(onOff(on));
+    }
+  };
+  if (window != nullptr) {
+    connect(holdCtrl, &QCheckBox::toggled, host, saving(applyHoldCtrl));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, holdCtrl, applyHoldCtrl);
+  }
   const auto applySortMenus = [sortMenusBox] {
     const bool on = sortMenusBox->isChecked();
     if (saveSortMenus(on)) {
@@ -2671,6 +3097,36 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   } else {
     connect(dialog.get(), &QDialog::accepted, clickAdds, applyClickAdds);
   }
+  // Keep the selection after a constraint (mitcad#4537, GitHub
+  // mitcad/Mitcad#1543), on by default: the same saved setting as the
+  // Sketch Palette's Keep selection, which follows a change here at once
+  // (keepSelectionChanged), as this box follows the palette's while the
+  // Settings window is open. Every letter of its label is taken on this
+  // page, so it has no mnemonic (docs/ui-conventions.md, Mnemonics).
+  auto* keepSelection = new QCheckBox(tr("Keep the selection after a constraint"));
+  keepSelection->setObjectName(QStringLiteral("keepSelectionAfterConstraint"));
+  keepSelection->setChecked(sketch::keepSelectionAfterConstraint());
+  keepSelection->setToolTip(
+      tr("Keep the selected geometry selected after a constraint, for the next constraint or Construction (X)"));
+  control(sketchForm, keepSelection);
+  const auto applyKeepSelection = [keepSelection] {
+    const bool on = keepSelection->isChecked();
+    if (on == sketch::keepSelectionAfterConstraint()) {
+      return;
+    }
+    sketch::saveKeepSelectionAfterConstraint(on);
+    qDebug().noquote() << QStringLiteral("Preferences: keep the selection after a constraint %1").arg(onOff(on));
+  };
+  if (window != nullptr) {
+    connect(keepSelection, &QCheckBox::toggled, host, saving(applyKeepSelection));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, keepSelection, applyKeepSelection);
+  }
+  connect(&sketch::SketchPreferenceNotifier::instance(), &sketch::SketchPreferenceNotifier::keepSelectionChanged,
+          keepSelection, [keepSelection](bool on) {
+            const QSignalBlocker block(keepSelection);
+            keepSelection->setChecked(on);
+          });
   // Esc leaves an unchanged sketch (mitcad#1623), off by default: Esc with
   // nothing else to cancel leaves a sketch nothing was changed in.
   auto* escLeaves = new QCheckBox(tr("Esc &leaves an unchanged sketch"));
@@ -2713,6 +3169,78 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   } else {
     connect(dialog.get(), &QDialog::accepted, profilesOnOpen, applyShowProfilesOnOpen);
   }
+  // Profile fill (mitcad#4496, GitHub mitcad/Mitcad#1507), beside Show
+  // profiles when a sketch opens: the colour and the opacity every sketch's
+  // regions are filled with, the finished sketches' in the design and the
+  // edited one's. No colour of its own by default (no
+  // sketch/profileFillColor key): the button shows the ProfileFill role's
+  // until one is chosen; Restore Defaults takes it away again. Opacity 0 to
+  // 60 %, 40 % by default (as before); 0 % draws the outlines only. Every
+  // window follows at once (ProfileFillLookNotifier). Saved when the dialog
+  // is accepted, at once in the Settings window. No mnemonic for the colour:
+  // no letter of its label is free on this page.
+  const ProfileFillLook savedFill = savedProfileFillLook();
+  const auto chosenFillColor = std::make_shared<std::optional<QColor>>(savedFill.color);
+  auto* fillColorButton = new QPushButton;
+  fillColorButton->setObjectName(QStringLiteral("profileFillColor"));
+  fillColorButton->setAutoDefault(false); // Return takes the dialog's OK, not the color dialog
+  fillColorButton->setToolTip(tr("The color every sketch's closed regions are filled with in the view"));
+  const auto showFillColor = [fillColorButton, chosenFillColor] {
+    const QColor shown = chosenFillColor->value_or(defaultProfileFillColor());
+    fillColorButton->setIcon(swatchIcon(shown));
+    fillColorButton->setText(shown.name());
+  };
+  showFillColor();
+  auto* fillOpacity = new QSpinBox;
+  fillOpacity->setObjectName(QStringLiteral("profileFillOpacity"));
+  fillOpacity->setRange(kMinProfileFillOpacity, kMaxProfileFillOpacity);
+  fillOpacity->setSingleStep(5);
+  fillOpacity->setSuffix(tr(" %"));
+  fillOpacity->setValue(savedFill.opacity);
+  fillOpacity->setToolTip(tr("How strongly the regions are filled; at 0 % only their outlines show"));
+  auto* fillColorLabel = new QLabel(tr("Profile fill:"));
+  fillColorLabel->setBuddy(fillColorButton);
+  auto* fillOpacityLabel = new QLabel(tr("Opacit&y:"));
+  fillOpacityLabel->setBuddy(fillOpacity);
+  auto* fillRow = new QHBoxLayout;
+  fillRow->addWidget(fillColorButton);
+  fillRow->addSpacing(12);
+  fillRow->addWidget(fillOpacityLabel);
+  fillRow->addWidget(fillOpacity);
+  fillRow->addStretch(1);
+  sketchForm->addRow(fillColorLabel, fillRow);
+  const auto applyProfileFill = [chosenFillColor, fillOpacity] {
+    ProfileFillLook chosen;
+    chosen.color = *chosenFillColor;
+    chosen.opacity = fillOpacity->value();
+    if (saveProfileFillLook(chosen)) {
+      // "Preferences: profile fill color #202020, opacity 10 %".
+      qDebug().noquote() << QStringLiteral("Preferences: profile fill %1").arg(chosen.describe());
+    }
+  };
+  const QString fillColorTitle = tr("Profile Fill Color");
+  connect(fillColorButton, &QPushButton::clicked, host,
+          [host, chosenFillColor, showFillColor, applyProfileFill, saved, fillColorTitle,
+           live = window != nullptr] {
+            const QColor picked =
+                dialogColor(chosenFillColor->value_or(defaultProfileFillColor()), host, fillColorTitle);
+            if (!picked.isValid()) {
+              return;
+            }
+            *chosenFillColor = QColor(picked.rgb()); // opaque
+            showFillColor();
+            qDebug().noquote() << QStringLiteral("Preferences profile fill color chosen: %1")
+                                      .arg((*chosenFillColor)->name());
+            if (live) {
+              applyProfileFill();
+              saved();
+            }
+          });
+  if (window != nullptr) {
+    connect(fillOpacity, &QSpinBox::valueChanged, host, saving(applyProfileFill));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, fillOpacity, applyProfileFill);
+  }
   // Project the face's edges into a sketch on a face (mitcad#2051), on by
   // default: Create Sketch on a planar face starts with the face's outline.
   auto* projectFace = new QCheckBox(tr("Project the face's &edges into a sketch on a face"));
@@ -2733,6 +3261,14 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   } else {
     connect(dialog.get(), &QDialog::accepted, projectFace, applyProjectFace);
   }
+  // Project's panel shows the same setting (mitcad#4700, GitHub
+  // mitcad/Mitcad#1617): a change saved there shows here while this is
+  // open (projectFaceChanged), as the panel follows this box.
+  connect(&sketch::SketchPreferenceNotifier::instance(), &sketch::SketchPreferenceNotifier::projectFaceChanged,
+          projectFace, [projectFace](bool on) {
+            const QSignalBlocker block(projectFace);
+            projectFace->setChecked(on);
+          });
   // Hide planes while sketching (mitcad#3315, GitHub mitcad/Mitcad#1118), on
   // by default: a 2D sketch leaves out the origin's and the construction
   // planes' squares; an open sketch follows at once (hidePlanesChanged).
@@ -2784,6 +3320,29 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     connect(hideUsed, &QComboBox::currentIndexChanged, host, saving(applyHideUsed));
   } else {
     connect(dialog.get(), &QDialog::accepted, hideUsed, applyHideUsed);
+  }
+  // Look at the sketch plane when a sketch opens (mitcad#5163, GitHub
+  // mitcad/Mitcad#1687), on by default: off, Create Sketch and Edit Sketch
+  // of a 2D sketch keep the view the user had (a plane seen nearly edge-on
+  // still turns). Every letter of its label is taken on this page, so it has
+  // no mnemonic (docs/ui-conventions.md, Mnemonics).
+  auto* lookAtOnOpen = new QCheckBox(tr("Look at the sketch plane when a sketch opens"));
+  lookAtOnOpen->setObjectName(QStringLiteral("lookAtSketchOnOpen"));
+  lookAtOnOpen->setChecked(sketch::lookAtOnOpen());
+  lookAtOnOpen->setToolTip(tr("Off, a new or edited sketch opens in the view you had; Look At still turns"));
+  control(sketchForm, lookAtOnOpen);
+  const auto applyLookAtOnOpen = [lookAtOnOpen] {
+    const bool on = lookAtOnOpen->isChecked();
+    if (on == sketch::lookAtOnOpen()) {
+      return;
+    }
+    sketch::saveLookAtOnOpen(on);
+    qDebug().noquote() << QStringLiteral("Preferences: look at the sketch plane when a sketch opens %1").arg(onOff(on));
+  };
+  if (window != nullptr) {
+    connect(lookAtOnOpen, &QCheckBox::toggled, host, saving(applyLookAtOnOpen));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, lookAtOnOpen, applyLookAtOnOpen);
   }
   // Apply Fit on sketch edit (mitcad#3214, GitHub mitcad/Mitcad#793), off by
   // default: Edit Sketch on an existing 2D sketch frames the view as Fit
@@ -2854,6 +3413,33 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     connect(circleDimension, &QComboBox::currentIndexChanged, host, saving(applyCircleDimension));
   } else {
     connect(dialog.get(), &QDialog::accepted, circleDimension, applyCircleDimension);
+  }
+  // Pause alignment hints with (mitcad#4771, GitHub mitcad/Mitcad#1539):
+  // the key that pauses Line extensions and Point alignment while a 2D
+  // sketch tool runs. Alt or Shift, the default, is the behavior before
+  // it; with one key chosen, the other key's Pointer move gestures move
+  // the view while the tool runs (OcctViewer::pointerMoveAllowed).
+  auto* hintPauseKey = new QComboBox;
+  hintPauseKey->setObjectName(QStringLiteral("sketchHintPauseKey"));
+  hintPauseKey->addItem(tr("Alt or Shift"), sketch::hintPauseKeyId(sketch::HintPauseKey::AltOrShift));
+  hintPauseKey->addItem(tr("Alt"), sketch::hintPauseKeyId(sketch::HintPauseKey::Alt));
+  hintPauseKey->addItem(tr("Shift"), sketch::hintPauseKeyId(sketch::HintPauseKey::Shift));
+  hintPauseKey->setCurrentIndex(std::max(0, hintPauseKey->findData(sketch::hintPauseKeyId(sketch::hintPauseKey()))));
+  hintPauseKey->setToolTip(tr("The key that pauses Line extensions and Point alignment while a sketch tool draws"));
+  sketchForm->addRow(tr("Pause align&ment hints with:"), hintPauseKey);
+  const auto applyHintPauseKey = [hintPauseKey] {
+    const sketch::HintPauseKey chosen = sketch::hintPauseKeyOf(hintPauseKey->currentData().toString());
+    if (chosen == sketch::hintPauseKey()) {
+      return;
+    }
+    sketch::saveHintPauseKey(chosen);
+    qDebug().noquote() << QStringLiteral("Preferences: pause alignment hints with %1")
+                              .arg(sketch::hintPauseKeyId(chosen));
+  };
+  if (window != nullptr) {
+    connect(hintPauseKey, &QComboBox::currentIndexChanged, host, saving(applyHintPauseKey));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, hintPauseKey, applyHintPauseKey);
   }
   // Custom style for fully constrained curves (mitcad#3201, GitHub
   // mitcad/Mitcad#746), off by default: on, fully constrained curves are
@@ -2940,6 +3526,85 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   } else {
     connect(dialog.get(), &QDialog::accepted, constrainedCustom, applyConstrainedLook);
   }
+  // Construction curve color (mitcad#4680, GitHub mitcad/Mitcad#1616, the
+  // reporter's "reference geometry"; view/PlaneAndConstructionColors.hpp):
+  // the colour of free construction curves in 2D and 3D sketches, their
+  // previews, guide lines and the cursor's construction badge, the
+  // SketchConstruction orange by default; fully constrained construction
+  // curves keep their look. A row of its own under Constrained curve
+  // color's (a page taller than the dialog scrolls). Saved when the dialog
+  // is accepted, at once in the Settings window; every open window draws
+  // anew (PlaneAndConstructionColorsNotifier). No mnemonic: no letter of its
+  // label is free on this page.
+  const auto chosenConstructionColor = std::make_shared<QColor>(constructionCurveColor());
+  auto* constructionColorButton = new QPushButton;
+  constructionColorButton->setObjectName(QStringLiteral("constructionColor"));
+  constructionColorButton->setAutoDefault(false); // Return takes the dialog's OK, not the color dialog
+  constructionColorButton->setToolTip(tr("The color of construction curves in sketches"));
+  const auto showConstructionColor = [constructionColorButton, chosenConstructionColor] {
+    constructionColorButton->setIcon(swatchIcon(*chosenConstructionColor));
+    constructionColorButton->setText(chosenConstructionColor->name());
+  };
+  showConstructionColor();
+  const auto applyConstructionColor = [chosenConstructionColor] {
+    if (saveConstructionCurveColor(*chosenConstructionColor)) {
+      qDebug().noquote() << QStringLiteral("Preferences: construction curve color %1")
+                                .arg(describeChosenColor(savedConstructionCurveColor()));
+    }
+  };
+  const QString constructionColorTitle = tr("Construction Curve Color");
+  connect(constructionColorButton, &QPushButton::clicked, host,
+          [host, chosenConstructionColor, showConstructionColor, applyConstructionColor, saved,
+           constructionColorTitle, live = window != nullptr] {
+            const QColor picked = dialogColor(*chosenConstructionColor, host, constructionColorTitle);
+            if (!picked.isValid()) {
+              return;
+            }
+            *chosenConstructionColor = QColor(picked.rgb()); // opaque
+            showConstructionColor();
+            qDebug().noquote() << QStringLiteral("Preferences construction curve color chosen: %1")
+                                      .arg(chosenConstructionColor->name());
+            if (live) {
+              applyConstructionColor();
+              saved();
+            }
+          });
+  if (window == nullptr) {
+    connect(dialog.get(), &QDialog::accepted, constructionColorButton, applyConstructionColor);
+  }
+  auto* constructionColorRow = new QHBoxLayout;
+  constructionColorRow->addWidget(constructionColorButton);
+  constructionColorRow->addStretch(1);
+  auto* constructionColorLabel = new QLabel(tr("Construction curve color:"));
+  constructionColorLabel->setBuddy(constructionColorButton);
+  sketchForm->addRow(constructionColorLabel, constructionColorRow);
+  // Projected line width (mitcad#4536, GitHub mitcad/Mitcad#1491), Thin by
+  // default: how wide projected curves are drawn, with Constrained line
+  // width's steps, so that one lying on its body's edge stands out; in every
+  // window (ProjectedCurveWidthNotifier). Saved when the dialog is
+  // accepted, at once in the Settings window.
+  auto* projectedWidth = new QComboBox;
+  projectedWidth->setObjectName(QStringLiteral("projectedLineWidth"));
+  projectedWidth->addItem(tr("Thin"), projectedLineWidthId(ProjectedLineWidth::Thin));
+  projectedWidth->addItem(tr("Normal"), projectedLineWidthId(ProjectedLineWidth::Normal));
+  projectedWidth->addItem(tr("Thick"), projectedLineWidthId(ProjectedLineWidth::Thick));
+  projectedWidth->setCurrentIndex(
+      std::max(0, projectedWidth->findData(projectedLineWidthId(savedProjectedLineWidth()))));
+  projectedWidth->setToolTip(tr("How wide projected curves are drawn; Thin is as wide as other curves"));
+  sketchForm->addRow(tr("Projected line width:"), projectedWidth);
+  const auto applyProjectedWidth = [projectedWidth] {
+    const ProjectedLineWidth chosen =
+        projectedLineWidthFromId(projectedWidth->currentData().toString()).value_or(ProjectedLineWidth::Thin);
+    if (saveProjectedLineWidth(chosen)) {
+      qDebug().noquote() << QStringLiteral("Preferences: projected curves line width %1")
+                                .arg(projectedLineWidthId(chosen));
+    }
+  };
+  if (window != nullptr) {
+    connect(projectedWidth, &QComboBox::currentIndexChanged, host, saving(applyProjectedWidth));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, projectedWidth, applyProjectedWidth);
+  }
   // Fade bodies (mitcad#3236, GitHub mitcad/Mitcad#970), 90 % by default:
   // how see-through Fade Bodies of a sketch's menu makes the bodies; a
   // sketch shown faded follows at once (SketchFadeNotifier).
@@ -2963,6 +3628,39 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     connect(fadeBodies, &QSpinBox::valueChanged, host, saving(applyFadeBodies));
   } else {
     connect(dialog.get(), &QDialog::accepted, fadeBodies, applyFadeBodies);
+  }
+  // Value field width (mitcad#5161, GitHub mitcad/Mitcad#1694): the
+  // characters a drawing tool's numeric value field makes room for when it
+  // starts, from 6 up to what its default width holds with the view's font
+  // (digits as the fields draw them, which is also the default: nothing
+  // changes until a smaller count is chosen). A longer text still widens
+  // the field. The next tool started follows. Every letter of its label is
+  // taken on this page, so it has no mnemonic (docs/ui-conventions.md,
+  // Mnemonics).
+  const int defaultFieldCharacters = sketch::valueFieldDefaultCharacters(m_viewer.fontMetrics());
+  const auto shownFieldCharacters = [defaultFieldCharacters] {
+    const int saved = sketch::valueFieldCharacters();
+    return saved > 0 ? std::min(saved, defaultFieldCharacters) : defaultFieldCharacters;
+  };
+  auto* fieldCharacters = new QSpinBox;
+  fieldCharacters->setObjectName(QStringLiteral("sketchValueFieldCharacters"));
+  fieldCharacters->setRange(sketch::kMinValueFieldCharacters, defaultFieldCharacters);
+  fieldCharacters->setSuffix(tr(" characters"));
+  fieldCharacters->setValue(shownFieldCharacters());
+  fieldCharacters->setToolTip(tr("Characters a drawing tool's value field makes room for before it grows"));
+  sketchForm->addRow(tr("Value field width:"), fieldCharacters);
+  const auto applyFieldCharacters = [fieldCharacters, defaultFieldCharacters, shownFieldCharacters] {
+    const int characters = fieldCharacters->value();
+    if (characters == shownFieldCharacters()) {
+      return;
+    }
+    sketch::saveValueFieldCharacters(characters, defaultFieldCharacters);
+    qDebug().noquote() << QStringLiteral("Preferences: value field width %1 characters").arg(characters);
+  };
+  if (window != nullptr) {
+    connect(fieldCharacters, &QSpinBox::valueChanged, host, saving(applyFieldCharacters));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, fieldCharacters, applyFieldCharacters);
   }
   // Show viewport size (mitcad#3234, GitHub mitcad/Mitcad#888), off by
   // default: the 2D sketch editor shows the width and height the view spans
@@ -3064,6 +3762,30 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   } else {
     connect(dialog.get(), &QDialog::accepted, sketchPoints, applySketchPoints);
   }
+  // Show center points (mitcad#4705, GitHub mitcad/Mitcad#1568), on by
+  // default: off, while Show points is off a curve's centre is drawn
+  // without its marker as the other points on curves, in every window at
+  // once (centerPointsChanged). Every letter of its label is taken on this
+  // page, so it has no mnemonic (docs/ui-conventions.md, Mnemonics).
+  auto* centerPoints = new QCheckBox(tr("Show center points"));
+  centerPoints->setObjectName(QStringLiteral("showCenterPoints"));
+  centerPoints->setChecked(sketch::showCenterPoints());
+  centerPoints->setToolTip(tr("With Show points off, also draw circle, arc and ellipse center points; hidden ones "
+                              "still snap"));
+  control(sketchForm, centerPoints);
+  const auto applyCenterPoints = [centerPoints] {
+    const bool on = centerPoints->isChecked();
+    if (on == sketch::showCenterPoints()) {
+      return;
+    }
+    sketch::saveShowCenterPoints(on);
+    qDebug().noquote() << QStringLiteral("Preferences: show center points %1").arg(onOff(on));
+  };
+  if (window != nullptr) {
+    connect(centerPoints, &QCheckBox::toggled, host, saving(applyCenterPoints));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, centerPoints, applyCenterPoints);
+  }
   // Show Autoselect after sketching (mitcad#3797), on by default: off, the
   // idle card leaves out Autoselect's profile groups of the last unused
   // sketch, in every window at once (autoselectChanged). Profiles picked in
@@ -3108,6 +3830,51 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     connect(linkProjected, &QCheckBox::toggled, host, saving(applyLinkProjected));
   } else {
     connect(dialog.get(), &QDialog::accepted, linkProjected, applyLinkProjected);
+  }
+  // Add constraints while drawing (mitcad#4341), on by default: off, the
+  // drawing tools' snaps and inferences place points without holding them
+  // (SketchOp reads it at each action).
+  auto* drawingConstraints = new QCheckBox(tr("Add constra&ints while drawing"));
+  drawingConstraints->setObjectName(QStringLiteral("addConstraintsWhileDrawing"));
+  drawingConstraints->setChecked(sketch::addConstraintsWhileDrawing());
+  drawingConstraints->setToolTip(tr("Drawing tools add the constraints that their snaps and inferences show"));
+  control(sketchForm, drawingConstraints);
+  const auto applyDrawingConstraints = [drawingConstraints] {
+    const bool on = drawingConstraints->isChecked();
+    if (on == sketch::addConstraintsWhileDrawing()) {
+      return;
+    }
+    sketch::saveAddConstraintsWhileDrawing(on);
+    qDebug().noquote() << QStringLiteral("Preferences: add constraints while drawing %1").arg(onOff(on));
+  };
+  if (window != nullptr) {
+    connect(drawingConstraints, &QCheckBox::toggled, host, saving(applyDrawingConstraints));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, drawingConstraints, applyDrawingConstraints);
+  }
+  // Dark value fields on a dark view (mitcad#5162, GitHub
+  // mitcad/Mitcad#1695), off by default: on, the value fields a sketch
+  // shows over the view take the dark colours while the view's background
+  // is dark (SketchFieldStyle.hpp); open sketches restyle theirs at once
+  // (darkValueFieldsChanged). No mnemonic, as Show center points.
+  auto* darkFields = new QCheckBox(tr("Dark value fields on a dark view"));
+  darkFields->setObjectName(QStringLiteral("darkValueFields"));
+  darkFields->setChecked(sketch::darkValueFields());
+  darkFields->setToolTip(tr("Draw the value fields of sketch tools and dimensions dark while the view's "
+                            "background is dark"));
+  control(sketchForm, darkFields);
+  const auto applyDarkFields = [darkFields] {
+    const bool on = darkFields->isChecked();
+    if (on == sketch::darkValueFields()) {
+      return;
+    }
+    sketch::saveDarkValueFields(on);
+    qDebug().noquote() << QStringLiteral("Preferences: dark value fields on a dark view %1").arg(onOff(on));
+  };
+  if (window != nullptr) {
+    connect(darkFields, &QCheckBox::toggled, host, saving(applyDarkFields));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, darkFields, applyDarkFields);
   }
   groups.insert(QStringLiteral("sketch"), sketchBox);
   // Suppliers (mitcad#950): the region of the product links and the shops
@@ -3319,6 +4086,10 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   // The 3D Mouse tab's driver hint (mitcad#1981): whether the vendor's
   // driver runs now.
   spaceMouseStatus().vendorDriver = spaceMouseVendorDriverRunning();
+  // Its Dominant hint (mitcad#5095): whether the driver's own Dominant
+  // could not be turned off for MitCad, or the device's axes came one at a
+  // time in motions along several although it was asked to.
+  spaceMouseStatus().driverDominant = spaceMouseDriverDominantKept() || spaceMouseStatus().driverOneAxis;
   // The commands a mouse gesture's direction can run (mitcad#3225): those
   // Keyboard Shortcuts lists (the ones with a context of keys), by name; a
   // name two commands share also says its contexts, as that dialog does.
@@ -3362,7 +4133,10 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     }
     if (window != nullptr) {
       m_settings.navigation = chosen;
-      m_settings.save();
+      // Only the navigation's keys, and every open window's view takes it
+      // (mitcad#4454, GitHub mitcad/Mitcad#1547).
+      m_settings.save(ViewSettings::KeyNavigation);
+      share(ViewSettings::KeyNavigation);
       saved();
     }
     qDebug().noquote() << QStringLiteral("Preferences: navigation %1, orbit speed %2, pan speed %3, "
@@ -3389,8 +4163,8 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   // toolbar, R Rows at most, S Style, T Theme, U the menu bar, V navigation
   // bar, W Always show corners, X Text size, Y Anaglyph 3D, Z Corner dot
   // size; only J is free, the labels without one (Size, Label height,
-  // Compact view, Default transparency, Brightness in Dark) have no free
-  // letter.
+  // Compact view, Default transparency, Brightness in Dark, Anti-aliasing)
+  // have no free letter.
   QWidget* displayBox = section(tr("Display"));
   auto* display = new QFormLayout(displayBox);
   auto* camera = new QComboBox;
@@ -3399,21 +4173,106 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   // mitcad#2473, last).
   camera->addItems({tr("Orthographic"), tr("Perspective"), tr("Perspective with Orthographic Faces")});
   camera->setCurrentIndex(int(m_settings.projection()));
+  // The camera's projection alone on its row; the orientation cube's
+  // settings on the row after it (mitcad#4774: with the cube's Style the
+  // one row made Preferences 1400 pixels wide, more than a 1366 x 768
+  // screen shows; the pages scroll rather than grow, so a row more keeps
+  // the window within it).
+  auto* cameraRow = new QHBoxLayout;
+  cameraRow->addWidget(camera);
+  // Anti-aliasing (mitcad#5002, GitHub mitcad/Mitcad#1649,
+  // view/ViewportAntialiasingPreference.hpp) beside the camera, the other
+  // choice of how the view draws, on its row (a row more would make the
+  // page taller): the 3D view's multisampling, Auto (four samples, none on
+  // Windows with Intel's driver, mitcad#2874), Off, 2x, 4x, and 8x when the
+  // driver allows eight samples (GL_MAX_SAMPLES; also while 8x is the saved
+  // choice, which the view then draws with the most the driver allows).
+  // Every open window's view takes a change at once (put back when the
+  // dialog is cancelled); saved when the dialog is accepted, at once in the
+  // Settings window. MITCAD_VIEWPORT_AA decides over it when set: the row
+  // shows its value, disabled. No mnemonic: no letter of its label is free
+  // on this page (only J is).
+  auto* antialiasing = new QComboBox;
+  antialiasing->setObjectName(QStringLiteral("preferencesViewportAntialiasing"));
+  const ViewportAntialiasing savedAntialiasing = savedViewportAntialiasing();
+  //: The 3D view's anti-aliasing: the usual choice for this computer's graphics.
+  antialiasing->addItem(tr("Auto"), viewportAntialiasingId(ViewportAntialiasing::Auto));
+  //: The 3D view's anti-aliasing: none.
+  antialiasing->addItem(tr("Off"), viewportAntialiasingId(ViewportAntialiasing::Off));
+  //: The 3D view's anti-aliasing: two samples per pixel.
+  antialiasing->addItem(tr("2x"), viewportAntialiasingId(ViewportAntialiasing::Samples2));
+  //: The 3D view's anti-aliasing: four samples per pixel.
+  antialiasing->addItem(tr("4x"), viewportAntialiasingId(ViewportAntialiasing::Samples4));
+  if (m_viewer.maxSamples() >= 8 || savedAntialiasing == ViewportAntialiasing::Samples8) {
+    //: The 3D view's anti-aliasing: eight samples per pixel.
+    antialiasing->addItem(tr("8x"), viewportAntialiasingId(ViewportAntialiasing::Samples8));
+  }
+  antialiasing->setItemData(0, tr("Four samples, or none with Intel graphics on Windows"), Qt::ToolTipRole);
+  antialiasing->setItemData(1, tr("Jagged edges, the fastest drawing"), Qt::ToolTipRole);
+  const QString antialiasingVariable = qEnvironmentVariable("MITCAD_VIEWPORT_AA");
+  const bool antialiasingByVariable = viewportAaVariableDecides(antialiasingVariable);
+  const ViewportAntialiasing shownAntialiasing =
+      antialiasingByVariable ? viewportAntialiasingOfVariable(antialiasingVariable) : savedAntialiasing;
+  antialiasing->setCurrentIndex(std::max(0, antialiasing->findData(viewportAntialiasingId(shownAntialiasing))));
+  if (antialiasingByVariable) {
+    antialiasing->setEnabled(false);
+    antialiasing->setToolTip(tr("Set by the environment variable %1").arg(QStringLiteral("MITCAD_VIEWPORT_AA")));
+  } else {
+    antialiasing->setToolTip(tr("Smooths the 3D view's edges; more samples look smoother but draw slower"));
+  }
+  auto* antialiasingLabel = new QLabel(tr("Anti-aliasing:"));
+  antialiasingLabel->setBuddy(antialiasing);
+  cameraRow->addSpacing(12);
+  cameraRow->addWidget(antialiasingLabel);
+  cameraRow->addWidget(antialiasing);
+  cameraRow->addStretch(1);
+  const auto chosenAntialiasing = [antialiasing] {
+    return viewportAntialiasingFromId(antialiasing->currentData().toString()).value_or(ViewportAntialiasing::Auto);
+  };
+  const auto applyAntialiasing = [chosenAntialiasing] {
+    const ViewportAntialiasing chosen = chosenAntialiasing();
+    if (saveViewportAntialiasing(chosen)) {
+      qDebug().noquote() << QStringLiteral("Preferences: anti-aliasing %1").arg(viewportAntialiasingId(chosen));
+    }
+  };
+  if (window != nullptr) {
+    connect(antialiasing, &QComboBox::currentIndexChanged, host, saving(applyAntialiasing));
+  } else {
+    connect(antialiasing, &QComboBox::currentIndexChanged, host,
+            [chosenAntialiasing] { previewViewportAntialiasing(chosenAntialiasing()); });
+    connect(dialog.get(), &QDialog::accepted, antialiasing, applyAntialiasing);
+  }
   // The orientation cube's projection (mitcad#774), in CubeProjection's
-  // order, beside the camera's in one row (Preferences fits a 1366 x 768
-  // screen with Text size, Icon size and Font, mitcad#1556); Alt+O still
-  // reaches it through its label.
+  // order, first on the cube's row, which its label names; Alt+O reaches
+  // it through that label.
   auto* cubeProjection = new QComboBox;
   cubeProjection->setObjectName(QStringLiteral("preferencesCubeProjection"));
   cubeProjection->addItems({tr("Follow the View"), tr("Orthographic"), tr("Perspective")});
   cubeProjection->setCurrentIndex(int(m_settings.cubeProjection));
   auto* cubeProjectionLabel = new QLabel(tr("&Orientation cube:"));
   cubeProjectionLabel->setBuddy(cubeProjection);
-  auto* cameraRow = new QHBoxLayout;
-  cameraRow->addWidget(camera);
-  cameraRow->addSpacing(12);
-  cameraRow->addWidget(cubeProjectionLabel);
-  cameraRow->addWidget(cubeProjection);
+  auto* cubeRow = new QHBoxLayout;
+  cubeRow->addWidget(cubeProjection);
+  // The cube's style (mitcad#4774, GitHub mitcad/Mitcad#1638) beside its
+  // projection: Glass (the default) or Plain, in CubeStyle's order, by its
+  // id. As Size: the view takes a change at once (put back when the dialog
+  // is cancelled); saved when the dialog is accepted, at once in the
+  // Settings window.
+  auto* cubeStyle = new QComboBox;
+  cubeStyle->setObjectName(QStringLiteral("preferencesCubeStyle"));
+  //: The orientation cube's style: its see-through faces with a sheen.
+  cubeStyle->addItem(tr("Glass"), cubeStyleId(CubeStyle::Glass));
+  //: The orientation cube's style: one solid color with lines along the faces' edges.
+  cubeStyle->addItem(tr("Plain"), cubeStyleId(CubeStyle::Plain));
+  cubeStyle->setCurrentIndex(m_settings.cubeStyle == CubeStyle::Plain ? 1 : 0);
+  cubeStyle->setToolTip(tr("Glass: see-through faces; Plain: one solid color with lines along the faces' edges"));
+  // No mnemonic of its own: every letter of "Style" is taken on the page
+  // (only J is free).
+  auto* cubeStyleLabel = new QLabel(tr("Style:"));
+  cubeStyleLabel->setBuddy(cubeStyle);
+  cubeRow->addSpacing(6);
+  cubeRow->addWidget(cubeStyleLabel);
+  cubeRow->addWidget(cubeStyle);
   // The cube's size (mitcad#2071, GitHub mitcad/Mitcad#447) after its
   // projection, the same short list as the cube's menu: the view takes a
   // change at once (put back when the dialog is cancelled); saved when the
@@ -3431,9 +4290,9 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   // (Alt+Z is Corner dot size's).
   auto* cubeSizeLabel = new QLabel(tr("Size:"));
   cubeSizeLabel->setBuddy(cubeSize);
-  cameraRow->addSpacing(6);
-  cameraRow->addWidget(cubeSizeLabel);
-  cameraRow->addWidget(cubeSize);
+  cubeRow->addSpacing(6);
+  cubeRow->addWidget(cubeSizeLabel);
+  cubeRow->addWidget(cubeSize);
   // The cube's place back to the upper right corner (mitcad#3347), as the
   // cube's menu's Reset Cube Position: at once, every window follows;
   // enabled while the cube is elsewhere. No mnemonic: no letter of its
@@ -3449,8 +4308,8 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
       qDebug().noquote() << "Preferences: orientation cube position reset";
     }
   });
-  cameraRow->addSpacing(6);
-  cameraRow->addWidget(resetCubePlace);
+  cubeRow->addSpacing(6);
+  cubeRow->addWidget(resetCubePlace);
   // The height of the cube's face names (mitcad#3131, GitHub
   // mitcad/Mitcad#1075) after its size: taller letters, not a larger cube;
   // 100 % (the default) draws them as before. As Size: the view takes a
@@ -3472,10 +4331,10 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   // page (only J is free).
   auto* cubeLabelHeightLabel = new QLabel(tr("Label height:"));
   cubeLabelHeightLabel->setBuddy(cubeLabelHeight);
-  cameraRow->addSpacing(6);
-  cameraRow->addWidget(cubeLabelHeightLabel);
-  cameraRow->addWidget(cubeLabelHeight);
-  // Compact view (mitcad#3093, GitHub mitcad/Mitcad#916), beside the
+  cubeRow->addSpacing(6);
+  cubeRow->addWidget(cubeLabelHeightLabel);
+  cubeRow->addWidget(cubeLabelHeight);
+  // Compact view (mitcad#3093, GitHub mitcad/Mitcad#916), under the
   // cube's settings, off by default: the Floating layout's command search
   // moves left and the cube up into the toolbar panel's corner when the
   // tab row has room (docs/ui-conventions.md chapter 7 and "The orientation
@@ -3498,14 +4357,7 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
       compactViewApplies
           ? tr("Moves Command Search left and the cube up by the tabs, with room and the cube at the upper right")
           : tr("Only the Floating layout moves Command Search and the orientation cube; this layout keeps them"));
-  if (window != nullptr) {
-    // macOS sizes a check box a few pixels short of its text (as control()).
-    compactView->ensurePolished();
-    compactView->setMinimumWidth(compactView->sizeHint().width() + 8);
-  }
-  cameraRow->addSpacing(12);
-  cameraRow->addWidget(compactView);
-  cameraRow->addStretch(1);
+  cubeRow->addStretch(1);
   const auto applyCompactView = [compactView] {
     if (saveCompactView(compactView->isChecked())) {
       qDebug().noquote() << QStringLiteral("Preferences: compact view %1").arg(onOff(compactView->isChecked()));
@@ -3519,6 +4371,50 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   auto* cameraLabel = new QLabel(tr("C&amera:"));
   cameraLabel->setBuddy(camera);
   display->addRow(cameraLabel, cameraRow);
+  display->addRow(cubeProjectionLabel, cubeRow); // mitcad#4774
+  // Show the orientation cube (mitcad#5428): on by default; off, every
+  // window's view hides the cube with its Home button, arrows, Pan and Zoom
+  // and handle, and the corner is free for the cards. On Compact view's row
+  // under the cube's settings (the page has no height for a row of its own,
+  // mitcad#3298), first. No mnemonic: no letter of its label is free on the
+  // page. No entry in the cube's own menu: hidden, the cube could not bring
+  // itself back. Saved and shared as Show the navigation bar.
+  auto* orientationCube = new QCheckBox(tr("Show the orientation cube"));
+  orientationCube->setObjectName(QStringLiteral("preferencesOrientationCube"));
+  orientationCube->setChecked(m_settings.orientationCube);
+  orientationCube->setToolTip(tr("The cube with its Home button, arrows, Pan and Zoom in a corner of the view"));
+  const auto applyOrientationCube = [this, orientationCube] {
+    if (orientationCube->isChecked() == m_settings.orientationCube) {
+      return;
+    }
+    m_settings.orientationCube = orientationCube->isChecked();
+    m_settings.save(ViewSettings::KeyOrientationCube);
+    share(ViewSettings::KeyOrientationCube);
+    m_viewer.setCubeShown(m_settings.orientationCube);
+    qDebug().noquote() << QStringLiteral("Preferences: orientation cube %1")
+                              .arg(m_settings.orientationCube ? QStringLiteral("shown") : QStringLiteral("hidden"));
+  };
+  if (window != nullptr) {
+    connect(orientationCube, &QCheckBox::toggled, host, saving(applyOrientationCube));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, orientationCube, applyOrientationCube);
+  }
+  // Compact view on a row of its own under the cube's settings (mitcad#4770:
+  // beside them it made the Display pane wider than a 1366 x 768 screen on
+  // macOS), after Show the orientation cube.
+  auto* cubeShownRow = new QHBoxLayout;
+  cubeShownRow->addWidget(orientationCube);
+  cubeShownRow->addSpacing(12);
+  cubeShownRow->addWidget(compactView);
+  cubeShownRow->addStretch(1);
+  if (window != nullptr) {
+    // macOS sizes a check box a few pixels short of its text (as control()).
+    for (QCheckBox* box : {orientationCube, compactView}) {
+      box->ensurePolished();
+      box->setMinimumWidth(box->sizeHint().width() + 8);
+    }
+  }
+  control(display, cubeShownRow);
   connect(cubeSize, &QComboBox::currentIndexChanged, host,
           [this, cubeSize] { m_viewer.setCubeScale(cubeSize->currentData().toInt()); });
   // Whether it saved anything: only a change shows the saved note.
@@ -3528,7 +4424,8 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
       return false;
     }
     m_settings.cubeSize = percent;
-    m_settings.save();
+    m_settings.save(ViewSettings::KeyCubeSize);
+    share(ViewSettings::KeyCubeSize);
     qDebug().noquote() << QStringLiteral("Preferences: orientation cube size %1 %").arg(percent);
     return true;
   };
@@ -3550,7 +4447,8 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
       return false;
     }
     m_settings.cubeLabelHeight = percent;
-    m_settings.save();
+    m_settings.save(ViewSettings::KeyCubeLabelHeight);
+    share(ViewSettings::KeyCubeLabelHeight);
     qDebug().noquote() << QStringLiteral("Preferences: orientation cube label height %1 %").arg(percent);
     return true;
   };
@@ -3562,6 +4460,31 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     });
   } else {
     connect(dialog.get(), &QDialog::accepted, cubeLabelHeight, saveCubeLabelHeight);
+  }
+  // The cube's style (mitcad#4774), as Label height.
+  connect(cubeStyle, &QComboBox::currentIndexChanged, host, [this, cubeStyle] {
+    m_viewer.setCubeStyle(cubeStyleFromId(cubeStyle->currentData().toString()));
+  });
+  // Whether it saved anything: only a change shows the saved note.
+  const auto saveCubeStyle = [this, cubeStyle]() -> bool {
+    const CubeStyle style = cubeStyleFromId(cubeStyle->currentData().toString());
+    if (style == m_settings.cubeStyle) {
+      return false;
+    }
+    m_settings.cubeStyle = style;
+    m_settings.save(ViewSettings::KeyCubeStyle);
+    share(ViewSettings::KeyCubeStyle);
+    qDebug().noquote() << QStringLiteral("Preferences: orientation cube style %1").arg(cubeStyleId(style));
+    return true;
+  };
+  if (window != nullptr) {
+    connect(cubeStyle, &QComboBox::currentIndexChanged, host, [saveCubeStyle, saved] {
+      if (saveCubeStyle()) {
+        saved();
+      }
+    });
+  } else {
+    connect(dialog.get(), &QDialog::accepted, cubeStyle, saveCubeStyle);
   }
   // The focal lengths (mitcad#1717, GitHub mitcad/Mitcad#282) of the
   // perspective camera and of Anaglyph 3D, each a slider with its value
@@ -3618,7 +4541,8 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     }
     m_settings.focalLength = focalLength->value();
     m_settings.anaglyphFocalLength = anaglyphFocalLength->value();
-    m_settings.save();
+    m_settings.save(ViewSettings::KeyFocalLengths);
+    share(ViewSettings::KeyFocalLengths);
     qDebug().noquote() << QStringLiteral("Preferences: focal length %1 mm, anaglyph focal length %2 mm")
                               .arg(m_settings.focalLength)
                               .arg(m_settings.anaglyphFocalLength);
@@ -3677,7 +4601,8 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     }
     m_settings.stereoDepth = stereoDepth->value();
     m_settings.stereoConvergence = stereoConvergence->value();
-    m_settings.save();
+    m_settings.save(ViewSettings::KeyStereo);
+    share(ViewSettings::KeyStereo);
     qDebug().noquote() << QStringLiteral("Preferences: stereo depth %1 %, convergence %2 %")
                               .arg(m_settings.stereoDepth)
                               .arg(m_settings.stereoConvergence);
@@ -3730,26 +4655,71 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   lineWidth->addItem(tr("Thick"), selectedLineWidthId(SelectedLineWidth::Thick));
   lineWidth->setCurrentIndex(lineWidth->findData(selectedLineWidthId(savedLook.width)));
   lineWidth->setToolTip(tr("How wide selected and highlighted edges and curves are drawn"));
-  const auto applySelectionLook = [chosenSelectionColor, lineWidth] {
+  // Selected face color (mitcad#4295, GitHub mitcad/Mitcad#1452): the fill
+  // of selected faces and bodies, so that a bright Selection color for
+  // edges does not wash out a selected face or body. None of its own by
+  // default (no view/selectedFaceColor key): the button shows Selection
+  // color's, and follows it, until one is chosen; Restore Defaults takes
+  // it away again. Saved with the selection's look (SelectionLook::faceColor).
+  const auto chosenFaceColor = std::make_shared<std::optional<QColor>>(savedLook.faceColor);
+  auto* faceColorButton = new QPushButton;
+  faceColorButton->setObjectName(QStringLiteral("selectedFaceColor"));
+  faceColorButton->setAutoDefault(false); // Return takes the dialog's OK, not the color dialog
+  faceColorButton->setToolTip(tr("The fill of selected faces and bodies; the selection color until you choose one"));
+  const auto showFaceColor = [faceColorButton, chosenFaceColor, chosenSelectionColor] {
+    const QColor shown = chosenFaceColor->value_or(*chosenSelectionColor);
+    faceColorButton->setIcon(swatchIcon(shown));
+    faceColorButton->setText(shown.name());
+  };
+  showFaceColor();
+  const auto applySelectionLook = [chosenSelectionColor, chosenFaceColor, lineWidth] {
+    const SelectionLook before = savedSelectionLook();
     SelectionLook chosen;
     chosen.color = *chosenSelectionColor;
     chosen.width = selectedLineWidthFromId(lineWidth->currentData().toString()).value_or(SelectedLineWidth::Normal);
+    chosen.faceColor = *chosenFaceColor;
     if (saveSelectionLook(chosen)) {
-      qDebug().noquote() << QStringLiteral("Preferences: selection %1").arg(chosen.describe());
+      if (chosen.color.rgb() != before.color.rgb() || chosen.width != before.width) {
+        qDebug().noquote() << QStringLiteral("Preferences: selection %1").arg(chosen.describe());
+      }
+      if (chosen.describeFaces() != before.describeFaces()) {
+        // "Preferences: selected face color #806000" (mitcad#4295).
+        qDebug().noquote() << QStringLiteral("Preferences: selected face color %1")
+                                  .arg(chosen.faceColor ? chosen.faceColor->name() : QStringLiteral("= selection"));
+      }
     }
   };
   const QString selectionColorTitle = tr("Selection Color");
   connect(selectionColorButton, &QPushButton::clicked, host,
-          [host, chosenSelectionColor, showSelectionColor, applySelectionLook, saved, selectionColorTitle,
-           live = window != nullptr] {
+          [host, chosenSelectionColor, showSelectionColor, showFaceColor, applySelectionLook, saved,
+           selectionColorTitle, live = window != nullptr] {
             const QColor picked = dialogColor(*chosenSelectionColor, host, selectionColorTitle);
             if (!picked.isValid()) {
               return;
             }
             *chosenSelectionColor = QColor(picked.rgb()); // opaque
             showSelectionColor();
+            showFaceColor(); // follows it while it has no colour of its own (mitcad#4295)
             qDebug().noquote() << QStringLiteral("Preferences selection color chosen: %1")
                                       .arg(chosenSelectionColor->name());
+            if (live) {
+              applySelectionLook();
+              saved();
+            }
+          });
+  const QString faceColorTitle = tr("Selected Face Color");
+  connect(faceColorButton, &QPushButton::clicked, host,
+          [host, chosenFaceColor, chosenSelectionColor, showFaceColor, applySelectionLook, saved, faceColorTitle,
+           live = window != nullptr] {
+            const QColor picked =
+                dialogColor(chosenFaceColor->value_or(*chosenSelectionColor), host, faceColorTitle);
+            if (!picked.isValid()) {
+              return;
+            }
+            *chosenFaceColor = QColor(picked.rgb()); // opaque
+            showFaceColor();
+            qDebug().noquote() << QStringLiteral("Preferences selected face color chosen: %1")
+                                      .arg((*chosenFaceColor)->name());
             if (live) {
               applySelectionLook();
               saved();
@@ -3994,6 +4964,15 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   bodyEdgeRow->addSpacing(12);
   bodyEdgeRow->addWidget(bodyEdgeWidthLabel);
   bodyEdgeRow->addWidget(bodyEdgeWidth);
+  // Selected face color (mitcad#4295) after them, on the shortest row of
+  // the view's colours: the background's row and the custom colours' are
+  // full, and a row of its own would make the page taller. No mnemonic: no
+  // letter of its label is free on this page.
+  auto* faceColorLabel = new QLabel(tr("Selected face color:"));
+  faceColorLabel->setBuddy(faceColorButton);
+  bodyEdgeRow->addSpacing(12);
+  bodyEdgeRow->addWidget(faceColorLabel);
+  bodyEdgeRow->addWidget(faceColorButton);
   bodyEdgeRow->addStretch(1);
   display->addRow(bodyEdgeColorLabel, bodyEdgeRow);
   // The render device (mitcad#50): a setting of this machine, not of the
@@ -4312,6 +5291,46 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   rowSpacingChoice->setToolTip(tr("Compact: more Browser rows in sight; Comfortable: roomier rows"));
   auto* rowSpacingLabel = new QLabel(tr("Browser row spacing:"));
   rowSpacingLabel->setBuddy(rowSpacingChoice);
+  // The History list rows' spacing (mitcad#4121, GitHub
+  // mitcad/Mitcad#1384), beside the Browser's on the same row (the page
+  // fits a 768 px high screen): the same three choices for the History
+  // list's rows alone, applied to every window's History list when the
+  // dialog is accepted, at once in the Settings window. No mnemonic, as the
+  // Browser's.
+  auto* historySpacingChoice = new QComboBox;
+  historySpacingChoice->setObjectName(QStringLiteral("historyRowSpacing"));
+  historySpacingChoice->addItem(tr("Compact"), browserRowSpacingId(BrowserRowSpacing::Compact));
+  historySpacingChoice->addItem(tr("Standard"), browserRowSpacingId(BrowserRowSpacing::Standard));
+  historySpacingChoice->addItem(tr("Comfortable"), browserRowSpacingId(BrowserRowSpacing::Comfortable));
+  historySpacingChoice->setCurrentIndex(
+      std::max(0, historySpacingChoice->findData(browserRowSpacingId(historyRowSpacing()))));
+  historySpacingChoice->setToolTip(tr("Compact: more History list rows in sight; Comfortable: roomier rows"));
+  auto* historySpacingLabel = new QLabel(tr("History list row spacing:"));
+  historySpacingLabel->setBuddy(historySpacingChoice);
+  // Show hints in the message band (mitcad#4535, GitHub mitcad/Mitcad#1486),
+  // in a row of its own under the Layout's row (mitcad#4770: at its end it made
+  // the Display pane wider than a 1366 x 768 screen on macOS): on by default; off,
+  // the Floating layout's message band leaves hints out
+  // (MessageLog::setHintsShown) and View › Message History still lists
+  // them; the Docked status bar's line is not affected. Saved when the
+  // dialog is accepted, at once in the Settings window; every window
+  // follows at once (MessageBandHintsNotifier). No mnemonic: every letter
+  // of its label is taken on this page.
+  auto* bandHints = new QCheckBox(tr("Show hints in the message band"));
+  bandHints->setObjectName(QStringLiteral("messageBandHints"));
+  bandHints->setChecked(savedMessageBandHints());
+  bandHints->setToolTip(tr("Off: the Floating layout's band leaves hints out; View › Message History lists them"));
+  const auto applyBandHints = [bandHints] {
+    if (saveMessageBandHints(bandHints->isChecked())) {
+      qDebug().noquote() << QStringLiteral("Preferences: message band hints %1")
+                                .arg(bandHints->isChecked() ? QStringLiteral("shown") : QStringLiteral("hidden"));
+    }
+  };
+  if (window != nullptr) {
+    connect(bandHints, &QCheckBox::toggled, host, saving(applyBandHints));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, bandHints, applyBandHints);
+  }
   if (layoutChoosable()) {
     layoutChoice = new QComboBox;
     layoutChoice->setObjectName(QStringLiteral("layout"));
@@ -4327,6 +5346,9 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     layoutRow->addSpacing(12);
     layoutRow->addWidget(rowSpacingLabel);
     layoutRow->addWidget(rowSpacingChoice);
+    layoutRow->addSpacing(12);
+    layoutRow->addWidget(historySpacingLabel);
+    layoutRow->addWidget(historySpacingChoice);
     layoutRow->addStretch(1);
     auto* layoutLabel = new QLabel(tr("&Layout:"));
     layoutLabel->setBuddy(layoutChoice);
@@ -4337,8 +5359,59 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     timelineRow->addSpacing(12);
     timelineRow->addWidget(rowSpacingLabel);
     timelineRow->addWidget(rowSpacingChoice);
+    timelineRow->addSpacing(12);
+    timelineRow->addWidget(historySpacingLabel);
+    timelineRow->addWidget(historySpacingChoice);
     timelineRow->addStretch(1);
     display->addRow(timelineLabel, timelineRow);
+  }
+  // Where a sketch's work steps show (mitcad#5214, GitHub
+  // mitcad/Mitcad#1705), on the row of the message band's hints (the page
+  // fits a 768 px high screen): in the timeline's place while a sketch is
+  // edited (the default, as it always was), or above the timeline, which
+  // stays in sight with the edited sketch marked, and above a sketch's cell
+  // or row outside sketch mode. Applied to every window when the dialog is
+  // accepted, at once in the Settings window. No mnemonic: every letter of
+  // its label is taken on this page.
+  auto* stepsChoice = new QComboBox;
+  stepsChoice->setObjectName(QStringLiteral("sketchStepsPlace"));
+  stepsChoice->addItem(tr("In place of the timeline"), sketchStepsPlaceId(SketchStepsPlace::InPlace));
+  stepsChoice->addItem(tr("Above the timeline"), sketchStepsPlaceId(SketchStepsPlace::Above));
+  stepsChoice->setCurrentIndex(std::max(0, stepsChoice->findData(sketchStepsPlaceId(sketchStepsPlace()))));
+  stepsChoice->setToolTip(tr("Above the timeline: the timeline stays in sight while a sketch is edited"));
+  auto* stepsLabel = new QLabel(tr("Sketch steps:"));
+  stepsLabel->setBuddy(stepsChoice);
+  {
+    if (window != nullptr) {
+      // macOS sizes a check box a few pixels short of its text.
+      bandHints->ensurePolished();
+      bandHints->setMinimumWidth(bandHints->sizeHint().width() + 8);
+    }
+    auto* hintsRow = new QHBoxLayout;
+    hintsRow->addWidget(bandHints);
+    hintsRow->addSpacing(12);
+    hintsRow->addWidget(stepsLabel);
+    hintsRow->addWidget(stepsChoice);
+    hintsRow->addStretch(1);
+    if (window != nullptr) {
+      display->addRow(QString(), hintsRow);
+    } else {
+      display->addRow(hintsRow);
+    }
+  }
+  const auto applyStepsPlace = [stepsChoice] {
+    const SketchStepsPlace chosen = sketchStepsPlaceFromId(stepsChoice->currentData().toString());
+    if (chosen != sketchStepsPlace()) {
+      qDebug().noquote() << QStringLiteral("Preferences: sketch steps %1")
+                                .arg(chosen == SketchStepsPlace::Above ? QStringLiteral("above")
+                                                                       : QStringLiteral("in place"));
+    }
+    setSketchStepsPlace(chosen);
+  };
+  if (window != nullptr) {
+    connect(stepsChoice, &QComboBox::currentIndexChanged, host, saving(applyStepsPlace));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, stepsChoice, applyStepsPlace);
   }
   const auto applyRowSpacing = [rowSpacingChoice] {
     const BrowserRowSpacing chosen = browserRowSpacingFromId(rowSpacingChoice->currentData().toString());
@@ -4351,6 +5424,18 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     connect(rowSpacingChoice, &QComboBox::currentIndexChanged, host, saving(applyRowSpacing));
   } else {
     connect(dialog.get(), &QDialog::accepted, rowSpacingChoice, applyRowSpacing);
+  }
+  const auto applyHistorySpacing = [historySpacingChoice] {
+    const BrowserRowSpacing chosen = browserRowSpacingFromId(historySpacingChoice->currentData().toString());
+    if (chosen != historyRowSpacing()) {
+      qDebug().noquote() << QStringLiteral("Preferences: history list row spacing %1").arg(browserRowSpacingId(chosen));
+    }
+    setHistoryRowSpacing(chosen);
+  };
+  if (window != nullptr) {
+    connect(historySpacingChoice, &QComboBox::currentIndexChanged, host, saving(applyHistorySpacing));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, historySpacingChoice, applyHistorySpacing);
   }
   const auto applyTimelinePresentation = [timelineChoice] {
     const TimelinePresentation chosen = timelinePresentationFromId(timelineChoice->currentData().toString());
@@ -4702,7 +5787,8 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
       return;
     }
     m_settings.ghostInactive = ghostInactive->isChecked();
-    m_settings.save();
+    m_settings.save(ViewSettings::KeyGhostInactive);
+    share(ViewSettings::KeyGhostInactive);
     m_viewer.setGhostInactive(m_settings.ghostInactive);
     qDebug().noquote()
         << QStringLiteral("Preferences: ghost inactive components %1").arg(onOff(m_settings.ghostInactive));
@@ -4912,7 +5998,8 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
       return;
     }
     m_settings.activePickPriority = activePickPriority->isChecked();
-    m_settings.save();
+    m_settings.save(ViewSettings::KeyActivePickPriority);
+    share(ViewSettings::KeyActivePickPriority);
     m_viewer.setActivePickPriority(m_settings.activePickPriority);
     qDebug().noquote()
         << QStringLiteral("Preferences: active component first in picks %1").arg(onOff(m_settings.activePickPriority));
@@ -4931,7 +6018,8 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
       return;
     }
     m_settings.navigationBar = navigationBar->isChecked();
-    m_settings.save();
+    m_settings.save(ViewSettings::KeyNavigationBar);
+    share(ViewSettings::KeyNavigationBar);
     qDebug().noquote() << QStringLiteral("Preferences: navigation bar %1")
                               .arg(m_settings.navigationBar ? QStringLiteral("shown") : QStringLiteral("hidden"));
     if (navigationBarChanged) {
@@ -4961,9 +6049,10 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     connect(dialog.get(), &QDialog::accepted, highContrastPointer, applyHighContrastPointer);
   }
   // The sketch editor's idle pen (mitcad#3911, mitcad#3609,
-  // view/PointerPreference.hpp): on by default; off, a sketch being edited
-  // keeps the view's idle arrow in the contrast High-contrast pointer
-  // chooses. Beside High-contrast pointer, both about the view's pointer.
+  // view/PointerPreference.hpp): off by default since mitcad#4442; off, a
+  // sketch being edited keeps the view's idle arrow in the contrast
+  // High-contrast pointer chooses. Beside High-contrast pointer, both about
+  // the view's pointer.
   // Saved when the dialog is accepted, at once in the Settings window;
   // every open window's view follows (PointerNotifier). No mnemonic, as
   // High-contrast pointer.
@@ -4982,6 +6071,30 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   } else {
     connect(dialog.get(), &QDialog::accepted, sketchPenPointer, applySketchPenPointer);
   }
+  // The sketch tools' precision cross (mitcad#4442, mitcad#3,
+  // view/PointerPreference.hpp): off by default; off, a running sketch tool
+  // (2D or 3D) and image calibration keep the view's idle arrow, the
+  // tool's badges drawn beside it. Beside Sketch pen pointer, in the row
+  // that has the width for it (the page has no height for a row more).
+  // Saved when the dialog is accepted, at once in the Settings window;
+  // every open window's view follows (PointerNotifier). No mnemonic, as
+  // Sketch pen pointer.
+  auto* sketchPrecisionCross = new QCheckBox(tr("Sketch precision cross"));
+  sketchPrecisionCross->setObjectName(QStringLiteral("sketchPrecisionCross"));
+  sketchPrecisionCross->setChecked(savedSketchPrecisionCross());
+  sketchPrecisionCross->setToolTip(
+      tr("Shows a precision cross as the pointer of a running sketch tool; off, the arrow"));
+  const auto applySketchPrecisionCross = [sketchPrecisionCross] {
+    const bool on = sketchPrecisionCross->isChecked();
+    if (saveSketchPrecisionCross(on)) {
+      qDebug().noquote() << QStringLiteral("Preferences: sketch precision cross %1").arg(onOff(on));
+    }
+  };
+  if (window != nullptr) {
+    connect(sketchPrecisionCross, &QCheckBox::toggled, host, saving(applySketchPrecisionCross));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, sketchPrecisionCross, applySketchPrecisionCross);
+  }
   // Every corner of a drawing's views as a dot on the screen (mitcad#1338):
   // off by default; its dots' size beside it, enabled only while it is on.
   // Saved when the dialog is accepted, at once in the Settings window; an
@@ -4999,8 +6112,9 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   cornerDotSize->setCurrentIndex(cornerDotSize->findData(drawings::cornerDotSizeId(savedDots.size)));
   cornerDotSize->setEnabled(savedDots.always);
   cornerDotSize->setToolTip(tr("How large the corner dots of a drawing are"));
-  // The size beside its check box, in one row after Show the navigation bar
-  // (Preferences fits a 1366 x 768 screen, mitcad#3298); Alt+Z still
+  // The size beside its check box, in a row of its own under Show the
+  // navigation bar's (mitcad#3298; mitcad#4770: all in one row made the
+  // Display pane wider than a 1366 x 768 screen on macOS); Alt+Z still
   // reaches it through its label.
   auto* cornerDotSizeLabel = new QLabel(tr("Corner dot si&ze:"));
   cornerDotSizeLabel->setBuddy(cornerDotSize);
@@ -5011,19 +6125,23 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   cornerDotsRow->addSpacing(12);
   cornerDotsRow->addWidget(sketchPenPointer);
   cornerDotsRow->addSpacing(12);
-  cornerDotsRow->addWidget(cornerDots);
-  cornerDotsRow->addSpacing(12);
-  cornerDotsRow->addWidget(cornerDotSizeLabel);
-  cornerDotsRow->addWidget(cornerDotSize);
+  cornerDotsRow->addWidget(sketchPrecisionCross);
   cornerDotsRow->addStretch(1);
+  auto* cornerDotSizeRow = new QHBoxLayout;
+  cornerDotSizeRow->addWidget(cornerDots);
+  cornerDotSizeRow->addSpacing(12);
+  cornerDotSizeRow->addWidget(cornerDotSizeLabel);
+  cornerDotSizeRow->addWidget(cornerDotSize);
+  cornerDotSizeRow->addStretch(1);
   if (window != nullptr) {
     // macOS sizes a check box a few pixels short of its text (as control()).
-    for (QCheckBox* box : {navigationBar, highContrastPointer, sketchPenPointer, cornerDots}) {
+    for (QCheckBox* box : {navigationBar, highContrastPointer, sketchPenPointer, sketchPrecisionCross, cornerDots}) {
       box->ensurePolished();
       box->setMinimumWidth(box->sizeHint().width() + 8);
     }
   }
   control(display, cornerDotsRow);
+  control(display, cornerDotSizeRow);
   connect(cornerDots, &QCheckBox::toggled, cornerDotSize, &QWidget::setEnabled);
   const auto applyCornerDots = [cornerDots, cornerDotSize] {
     drawings::CornerDots chosen;
@@ -5040,6 +6158,131 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     connect(cornerDotSize, &QComboBox::currentIndexChanged, host, saving(applyCornerDots));
   } else {
     connect(dialog.get(), &QDialog::accepted, cornerDots, applyCornerDots);
+  }
+  // Warnings at cursor (mitcad#4510, GitHub mitcad/Mitcad#1576,
+  // framework/PointerNotice.hpp): off by default; on, a warning or an
+  // action refused while a command or a sketch is open also shows beside
+  // the pointer for Show for's time, at Position of warning's place (Auto
+  // also clear of the row or item the action was for), and the context
+  // menus offer Show Warning History. Show for and Position of warning are
+  // enabled only while it is on. One row of its own. Saved when the dialog
+  // is accepted, at once in the Settings window; read when a warning comes.
+  // No mnemonics: the page has no letters free for them.
+  const PointerWarnings savedWarnings = savedPointerWarnings();
+  auto* warningsAtCursor = new QCheckBox(tr("Warnings at cursor"));
+  warningsAtCursor->setObjectName(QStringLiteral("warningsAtCursor"));
+  warningsAtCursor->setChecked(savedWarnings.on);
+  warningsAtCursor->setToolTip(tr("Shows warnings and refused actions beside the pointer for a moment"));
+  auto* warningsTime = new QSpinBox;
+  warningsTime->setObjectName(QStringLiteral("warningsAtCursorTime"));
+  warningsTime->setRange(PointerWarnings::kMinMs, PointerWarnings::kMaxMs);
+  warningsTime->setSingleStep(100);
+  warningsTime->setSuffix(tr(" ms"));
+  warningsTime->setValue(savedWarnings.ms);
+  warningsTime->setEnabled(savedWarnings.on);
+  warningsTime->setToolTip(tr("How long a warning shows beside the pointer"));
+  auto* warningsTimeLabel = new QLabel(tr("Show for:"));
+  warningsTimeLabel->setBuddy(warningsTime);
+  auto* warningsPlace = new QComboBox;
+  warningsPlace->setObjectName(QStringLiteral("warningsAtCursorPosition"));
+  warningsPlace->addItem(tr("Close"), pointerNoticePlaceId(PointerNoticePlace::Close));
+  warningsPlace->addItem(tr("Auto"), pointerNoticePlaceId(PointerNoticePlace::Auto));
+  warningsPlace->setItemData(0, tr("As close to the pointer as it fits"), Qt::ToolTipRole);
+  warningsPlace->setItemData(1, tr("Close to the pointer, clear of the row or item the action was for"),
+                             Qt::ToolTipRole);
+  warningsPlace->setCurrentIndex(warningsPlace->findData(pointerNoticePlaceId(savedWarnings.place)));
+  warningsPlace->setEnabled(savedWarnings.on);
+  warningsPlace->setToolTip(tr("Where a warning shows beside the pointer"));
+  auto* warningsPlaceLabel = new QLabel(tr("Position of warning:"));
+  warningsPlaceLabel->setBuddy(warningsPlace);
+  auto* warningsRow = new QHBoxLayout;
+  warningsRow->addWidget(warningsAtCursor);
+  warningsRow->addSpacing(12);
+  warningsRow->addWidget(warningsTimeLabel);
+  warningsRow->addWidget(warningsTime);
+  warningsRow->addSpacing(12);
+  warningsRow->addWidget(warningsPlaceLabel);
+  warningsRow->addWidget(warningsPlace);
+  // Selection card (mitcad#4624, MitCad Cloud feedback report 1821): the
+  // lines the selection card shows of the items selected outside a command,
+  // at the end of this row (the page fits a 768 px high screen; a row of its
+  // own would make it taller): a button whose menu checks Component, Body,
+  // Area, Volume, Mass, Material and Totals; Mass and Material off by
+  // default, the others on (the card as before, with its totals). Saved when
+  // the dialog is accepted, at once in the Settings window; every window's
+  // card follows at once in every layout (SelectionCardFieldsNotifier). No
+  // mnemonic: the page has no letters free for one.
+  const SelectionCardFields savedCardFields = savedSelectionCardFields();
+  auto* cardFields = new QToolButton;
+  cardFields->setObjectName(QStringLiteral("selectionCardFields"));
+  cardFields->setText(tr("Lines"));
+  cardFields->setPopupMode(QToolButton::InstantPopup);
+  cardFields->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  cardFields->setToolTip(tr("Which lines the selection card shows of the selected items, and their totals"));
+  auto* cardFieldsMenu = new QMenu(cardFields);
+  cardFieldsMenu->setObjectName(QStringLiteral("selectionCardFieldsMenu"));
+  using CardField = bool SelectionCardFields::*;
+  const auto cardActions = std::make_shared<std::vector<std::pair<QAction*, CardField>>>();
+  const std::pair<QString, CardField> cardFieldChoices[] = {
+      {tr("Component"), &SelectionCardFields::component}, {tr("Body"), &SelectionCardFields::body},
+      {tr("Area"), &SelectionCardFields::area},           {tr("Volume"), &SelectionCardFields::volume},
+      {tr("Mass"), &SelectionCardFields::mass},           {tr("Material"), &SelectionCardFields::material},
+      {tr("Totals"), &SelectionCardFields::totals},
+  };
+  for (const auto& [choiceText, choiceField] : cardFieldChoices) {
+    QAction* choiceAction = cardFieldsMenu->addAction(choiceText);
+    choiceAction->setCheckable(true);
+    choiceAction->setChecked(savedCardFields.*choiceField);
+    cardActions->emplace_back(choiceAction, choiceField);
+  }
+  cardFields->setMenu(cardFieldsMenu);
+  auto* cardFieldsLabel = new QLabel(tr("Selection card:"));
+  cardFieldsLabel->setBuddy(cardFields);
+  warningsRow->addSpacing(12);
+  warningsRow->addWidget(cardFieldsLabel);
+  warningsRow->addWidget(cardFields);
+  const auto applyCardFields = [cardActions] {
+    SelectionCardFields chosen;
+    for (const auto& [cardAction, cardField] : *cardActions) {
+      chosen.*cardField = cardAction->isChecked();
+    }
+    if (saveSelectionCardFields(chosen)) {
+      qDebug().noquote() << QStringLiteral("Preferences: selection card %1").arg(chosen.describe());
+    }
+  };
+  if (window != nullptr) {
+    for (const auto& choice : *cardActions) {
+      connect(choice.first, &QAction::toggled, host, saving(applyCardFields));
+    }
+  } else {
+    connect(dialog.get(), &QDialog::accepted, cardFields, applyCardFields);
+  }
+  warningsRow->addStretch(1);
+  if (window != nullptr) {
+    // macOS sizes a check box a few pixels short of its text (as control()).
+    warningsAtCursor->ensurePolished();
+    warningsAtCursor->setMinimumWidth(warningsAtCursor->sizeHint().width() + 8);
+  }
+  control(display, warningsRow);
+  // The dependent controls follow the check box at once, before it is saved.
+  connect(warningsAtCursor, &QCheckBox::toggled, warningsTime, &QWidget::setEnabled);
+  connect(warningsAtCursor, &QCheckBox::toggled, warningsPlace, &QWidget::setEnabled);
+  const auto applyWarnings = [warningsAtCursor, warningsTime, warningsPlace] {
+    PointerWarnings chosen;
+    chosen.on = warningsAtCursor->isChecked();
+    chosen.ms = warningsTime->value();
+    chosen.place =
+        pointerNoticePlaceFromId(warningsPlace->currentData().toString()).value_or(PointerNoticePlace::Auto);
+    if (savePointerWarnings(chosen)) {
+      qDebug().noquote() << QStringLiteral("Preferences: warnings at cursor %1").arg(chosen.describe());
+    }
+  };
+  if (window != nullptr) {
+    connect(warningsAtCursor, &QCheckBox::toggled, host, saving(applyWarnings));
+    connect(warningsTime, &QSpinBox::editingFinished, host, saving(applyWarnings));
+    connect(warningsPlace, &QComboBox::currentIndexChanged, host, saving(applyWarnings));
+  } else {
+    connect(dialog.get(), &QDialog::accepted, warningsAtCursor, applyWarnings);
   }
   // Small circles (mitcad#879): the view's small circles and arcs meshed by
   // their size, or every circle with the view's angle as before. Saved when
@@ -5179,6 +6422,91 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   } else {
     connect(dialog.get(), &QDialog::accepted, originSize, applyOrigin);
   }
+  // Plane color (mitcad#4680, GitHub mitcad/Mitcad#1616,
+  // view/PlaneAndConstructionColors.hpp): one colour for the origin's and
+  // the construction planes in every design, their outline drawn from it;
+  // the DatumPlane fill with the DatumAxis outline by default. A row of its
+  // own under Origin planes' (full: a page taller than the dialog scrolls).
+  // Saved when the dialog is accepted, at once in the Settings window;
+  // every open window draws its planes anew
+  // (PlaneAndConstructionColorsNotifier). No mnemonic: no letter of its
+  // label is free on this page.
+  const auto chosenPlaneColor = std::make_shared<QColor>(shownPlaneColor());
+  auto* planeColorButton = new QPushButton;
+  planeColorButton->setObjectName(QStringLiteral("planeColor"));
+  planeColorButton->setAutoDefault(false); // Return takes the dialog's OK, not the color dialog
+  planeColorButton->setToolTip(tr("The color of the origin planes and construction planes in the view"));
+  const auto showPlaneColor = [planeColorButton, chosenPlaneColor] {
+    planeColorButton->setIcon(swatchIcon(*chosenPlaneColor));
+    planeColorButton->setText(chosenPlaneColor->name());
+  };
+  showPlaneColor();
+  const auto applyPlaneColor = [chosenPlaneColor] {
+    if (savePlaneColor(*chosenPlaneColor)) {
+      qDebug().noquote() << QStringLiteral("Preferences: plane color %1").arg(describeChosenColor(savedPlaneColor()));
+    }
+  };
+  const QString planeColorTitle = tr("Plane Color");
+  connect(planeColorButton, &QPushButton::clicked, host,
+          [host, chosenPlaneColor, showPlaneColor, applyPlaneColor, saved, planeColorTitle,
+           live = window != nullptr] {
+            const QColor picked = dialogColor(*chosenPlaneColor, host, planeColorTitle);
+            if (!picked.isValid()) {
+              return;
+            }
+            *chosenPlaneColor = QColor(picked.rgb()); // opaque
+            showPlaneColor();
+            qDebug().noquote() << QStringLiteral("Preferences plane color chosen: %1").arg(chosenPlaneColor->name());
+            if (live) {
+              applyPlaneColor();
+              saved();
+            }
+          });
+  if (window == nullptr) {
+    connect(dialog.get(), &QDialog::accepted, planeColorButton, applyPlaneColor);
+  }
+  // Screen size (mitcad#5164, view/ZoomToScale.hpp): the screen this
+  // window is on measured with a ruler (editScreenCalibration), for View ›
+  // Zoom to Scale…; on Plane color's row. Saved when Preferences is
+  // accepted, at once in the Settings window. No mnemonic: no letter of its
+  // label is free on this page.
+  const auto chosenCalibrations = std::make_shared<ScreenCalibrations>(savedScreenCalibrations());
+  auto* screenCalibration = new QPushButton(tr("Calibrate…"));
+  screenCalibration->setObjectName(QStringLiteral("screenCalibration"));
+  screenCalibration->setAutoDefault(false);
+  screenCalibration->setToolTip(tr("Measure a line on this screen with a ruler, so that Zoom to Scale shows true "
+                                   "sizes"));
+  const auto applyCalibrations = [chosenCalibrations] {
+    if (saveScreenCalibrations(*chosenCalibrations)) {
+      qDebug().noquote() << QStringLiteral("Preferences: screen calibrations %1").arg(chosenCalibrations->describe());
+    }
+  };
+  connect(screenCalibration, &QPushButton::clicked, host,
+          [host, chosenCalibrations, applyCalibrations, saved, live = window != nullptr] {
+            ScreenCalibrations typed = *chosenCalibrations;
+            if (!editScreenCalibration(host, viewScreen(host), typed)) {
+              return;
+            }
+            *chosenCalibrations = typed;
+            if (live) {
+              applyCalibrations();
+              saved();
+            }
+          });
+  if (window == nullptr) {
+    connect(dialog.get(), &QDialog::accepted, screenCalibration, applyCalibrations);
+  }
+  auto* screenCalibrationLabel = new QLabel(tr("Screen size:"));
+  screenCalibrationLabel->setBuddy(screenCalibration);
+  auto* planeColorRow = new QHBoxLayout;
+  planeColorRow->addWidget(planeColorButton);
+  planeColorRow->addSpacing(12);
+  planeColorRow->addWidget(screenCalibrationLabel);
+  planeColorRow->addWidget(screenCalibration);
+  planeColorRow->addStretch(1);
+  auto* planeColorLabel = new QLabel(tr("Plane color:"));
+  planeColorLabel->setBuddy(planeColorButton);
+  display->addRow(planeColorLabel, planeColorRow);
   if (window != nullptr) {
     connect(ghostInactive, &QCheckBox::toggled, host, saving(applyGhostInactive));
     connect(activePickPriority, &QCheckBox::toggled, host, saving(applyActivePickPriority));
@@ -5192,12 +6520,22 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     connect(dialog.get(), &QDialog::accepted, navigationBar, applyNavigationBar);
     connect(dialog.get(), &QDialog::accepted, quickAccess, applyQuickAccess);
   }
+  // Light sources (mitcad#4698, GitHub mitcad/Mitcad#1630,
+  // view/ViewLighting.hpp): the modeling view's Main light, Backlight, Fill
+  // light and Ambient light with a Preview, a section of its own at the end
+  // of the page (the page scrolls, docs/ui-conventions.md "Preferences page
+  // height"); the Preview follows Brightness in Dark as it is changed.
+  std::function<void(int)> lightingBrightness;
+  QWidget* lightSources = lightSourcesSection(host, dialog.get(), saved, lightingBrightness);
+  control(display, lightSources);
+  connect(darkBrightness, &QSpinBox::valueChanged, lightSources,
+          [lightingBrightness](int percent) { lightingBrightness(percent); });
   groups.insert(QStringLiteral("display"), displayBox);
 
   *commit = [this, general, top, bottom, navigation, camera, cubeProjection, background,
              autosave, minutes, toleranceMillimetres, newDesignUnits, sketchPlaces, temperatureUnit, openInCurrent,
-             openDesignsIn,
-             quitOnLastClose, newDesignSave, newDesignPreset, startAction,
+             openDesignsIn, designSwitchOrderChoice,
+             quitOnLastClose, lockDesigns, newDesignSave, newDesignPreset, startAction,
              cacheBox, updatesBox, slicerBox, remoteBox, renderWorker,
              renderDevice, debugLog, debugLogApplied, texturesBox, agentsBox, chatBox, fontsBox, layoutChoice,
              layoutApplied, themeChoice, languageChoice] {
@@ -5259,6 +6597,11 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
         }
       }
     }
+    // The keys saved and shared with the other windows (mitcad#4454): the
+    // navigation as the page shows it, and of the camera, the cube's
+    // projection and the background only what changed, so that a window's
+    // own View › Camera or Background is not undone by an older copy.
+    ViewSettings::Keys viewKeys = ViewSettings::KeyNavigation;
     m_settings.navigation = navigation->chosen();
     const auto projection = static_cast<CameraProjection>(
         std::clamp(camera->currentIndex(), 0, int(CameraProjection::PerspectiveOrthographicFaces)));
@@ -5266,18 +6609,28 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
       // Orthographic ends Anaglyph 3D, as View › Camera does (mitcad#1449);
       // apply() below switches it off.
       m_settings.anaglyph = false;
+      viewKeys |= ViewSettings::KeyAnaglyph;
     }
-    m_settings.setProjection(projection); // mitcad#2473
+    if (projection != m_settings.projection()) {
+      m_settings.setProjection(projection); // mitcad#2473
+      viewKeys |= ViewSettings::KeyProjection;
+    }
     // The orientation cube's projection (mitcad#774): applied below.
     const auto cube = static_cast<CubeProjection>(cubeProjection->currentIndex());
     if (cube != m_settings.cubeProjection) {
       m_settings.cubeProjection = cube;
+      viewKeys |= ViewSettings::KeyCubeProjection;
       qDebug().noquote() << QStringLiteral("Preferences: orientation cube %1").arg(cubeProjectionId(cube));
     }
-    m_settings.background = static_cast<ViewSettings::Background>(background->currentIndex());
-    m_settings.top = *top;
-    m_settings.bottom = *bottom;
-    m_settings.save();
+    const auto chosenBackground = static_cast<ViewSettings::Background>(background->currentIndex());
+    if (chosenBackground != m_settings.background || *top != m_settings.top || *bottom != m_settings.bottom) {
+      m_settings.background = chosenBackground;
+      m_settings.top = *top;
+      m_settings.bottom = *bottom;
+      viewKeys |= ViewSettings::KeyBackground;
+    }
+    m_settings.save(viewKeys);
+    share(viewKeys);
     GeneralSettings chosen = *general;
     chosen.autosave = autosave->isChecked();
     chosen.autosaveMinutes = minutes->value();
@@ -5303,10 +6656,20 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     chosen.temperatureUnit = temperatureUnit->currentData().toString();
     chosen.openInCurrentWindow = openInCurrent->isChecked();
     chosen.openDesignsIn = openDesignsIn->currentData().toString();
+    // Ctrl+Tab's order (mitcad#4515): at once for the next switch.
+    if (const QString order = designSwitchOrderChoice->currentData().toString(); order != designSwitchOrder()) {
+      saveDesignSwitchOrder(order);
+      qDebug().noquote() << QStringLiteral("Preferences: Ctrl+Tab switches %1").arg(designSwitchOrder());
+    }
     chosen.quitOnLastClose = quitOnLastClose->isChecked();
     if (chosen.quitOnLastClose != general->quitOnLastClose) {
       qDebug().noquote() << QStringLiteral("Preferences: quit when the last design is closed %1")
                                 .arg(chosen.quitOnLastClose ? QStringLiteral("on") : QStringLiteral("off"));
+    }
+    chosen.lockDesigns = lockDesigns->isChecked();
+    if (chosen.lockDesigns != general->lockDesigns) {
+      qDebug().noquote() << QStringLiteral("Preferences: lock designs outside projects %1")
+                                .arg(chosen.lockDesigns ? QStringLiteral("on") : QStringLiteral("off"));
     }
     chosen.newDesignSave = newDesignSave->currentData().toString();
     if (chosen.newDesignSave != general->newDesignSave) {
@@ -5590,11 +6953,16 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
           icon = mac::symbolIcon(QLatin1String(pane.symbol), mac::symbolIcon(QLatin1String(pane.other)));
         }
       }
-      window->addPane(QCoreApplication::translate("View", entry.name), icon, content);
+      // In a scroll area of its own, as the dialog's pages (mitcad#4770: the
+      // Sketch pane made the window 826 high on macOS): the window opens
+      // no higher than kPreferencesFitHeight, a taller pane scrolls up and
+      // down (SettingsWindow::setMostHeight).
+      window->addPane(QCoreApplication::translate("View", entry.name), icon, new PreferencesPageScroll(content));
       if (search != nullptr) {
         search->addPage(content, QCoreApplication::translate("View", entry.name), pageKeywords(entry));
       }
     }
+    window->setMostHeight(kPreferencesFitHeight);
     // No OK: a change is made when it is made. The text boxes when they are
     // left, and what is typed in one when the window closes.
     connect(camera, &QComboBox::currentIndexChanged, host, changed);
@@ -5621,7 +6989,9 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     connect(temperatureUnit, &QComboBox::currentIndexChanged, host, changed);
     connect(openInCurrent, &QCheckBox::toggled, host, changed);
     connect(openDesignsIn, &QComboBox::currentIndexChanged, host, changed);
+    connect(designSwitchOrderChoice, &QComboBox::currentIndexChanged, host, changed);
     connect(quitOnLastClose, &QCheckBox::toggled, host, changed);
+    connect(lockDesigns, &QCheckBox::toggled, host, changed);
     connect(newDesignSave, &QComboBox::currentIndexChanged, host, changed);
     connect(newDesignPreset, &QComboBox::currentIndexChanged, host, changed);
     connect(startAction, &QComboBox::currentIndexChanged, host, changed);
@@ -5846,11 +7216,10 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
   // window. What the window needs besides the page (the margins, the
   // buttons) is what it asks for beyond the stack's height.
   {
-    constexpr int kFitHeight = 690;
     const int around = std::max(0, dialog->sizeHint().height() - stack->sizeHint().height());
     for (int row = 0; row < stack->count(); ++row) {
       if (auto* scroll = dynamic_cast<PreferencesPageScroll*>(stack->widget(row))) {
-        scroll->setMostHeight(kFitHeight - around);
+        scroll->setMostHeight(kPreferencesFitHeight - around);
       }
     }
     stack->updateGeometry();
@@ -5989,7 +7358,11 @@ void ViewController::showPreferences(const QString& page, const QString& query, 
     applyFocalLengths(m_settings.focalLength, m_settings.anaglyphFocalLength); // mitcad#1717
     m_viewer.setCubeScale(m_settings.cubeSize); // mitcad#2071
     m_viewer.setCubeLabelHeight(m_settings.cubeLabelHeight); // mitcad#3131
+    m_viewer.setCubeStyle(m_settings.cubeStyle); // mitcad#4774
+    // The saved Anti-aliasing in every window's view (mitcad#5002).
+    previewViewportAntialiasing(savedViewportAntialiasing());
     applyShadedBrightness(); // the saved Brightness in Dark (mitcad#3285)
+    applyLighting();         // the saved Light sources (mitcad#4698)
     return;
   }
   (*commit)();
@@ -6127,6 +7500,12 @@ void ViewController::showShortcutOverview() {
     mouse.rows.append({tr("Two-finger scroll on a recognized touchpad"), navigationActionText(NavigationAction::Pan),
                        QStringLiteral("mouse.%1").arg(mouse.rows.size()), QString()});
   }
+  // Middle click accepts (mitcad#4136), while it is on.
+  if (m_settings.navigation.middleClickAccepts) {
+    mouse.rows.append({tr("Middle click in a command or a sketch tool"),
+                       tr("OK, as Enter; a double-click after it does nothing more"),
+                       QStringLiteral("mouse.%1").arg(mouse.rows.size()), QString()});
+  }
   // The F preset's middle double-click fits (mitcad#3138): its own row says
   // so, the row of every other scheme is left out.
   const bool doubleClickFits = navigationMiddleDoubleClickFits(m_settings.navigation);
@@ -6136,6 +7515,9 @@ void ViewController::showShortcutOverview() {
                                         {tr("Left drag to the right"), tr("Select what lies inside")},
                                         {tr("Left drag to the left"), tr("Select what the window crosses")},
                                         {tr("Right click"), tr("The commands that fit the selection")},
+                                        // mitcad#5212: a mouse wheel's, outside commands and sketches.
+                                        {tr("%1 + Shift + mouse wheel").arg(ctrlKey()),
+                                         tr("Select Parent (up) or Select Child (down) of the selection")},
                                         // mitcad#2663: as Home does.
                                         {tr("Middle double-click"), tr("Home view (in every scheme)")},
                                         {tr("Trackpad: pinch"), tr("Zoom (in every scheme)")},

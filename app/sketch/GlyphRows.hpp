@@ -7,9 +7,14 @@
 // texts, of the symbol rows placed before it and of every curve, its own
 // included, so that a symbol never covers a curve and takes the clicks
 // meant for it (a parallel's second symbol beside the other line of two
-// close parallel lines covered the first line's middle). In dense sketches
-// there may be no room near the anchor. The row then still clears dimension
-// texts and every earlier row.
+// close parallel lines covered the first line's middle). The points the
+// view lets the user pick are curves of a single point here (mitcad#4564: an
+// Equal symbol inside a small circle lay on its centre and took the
+// centre's clicks and drags). In dense sketches there may be no room near
+// the anchor. The row then still clears dimension texts and every earlier
+// row, and preferably the points. Such a crowded row of several symbols
+// collapses into its first symbol in a frame where that fits nearby
+// (mitcad#4575, compactMarkOffset).
 // View pixels throughout. Plain Qt Core: the app's unit tests take this
 // file alone.
 
@@ -58,12 +63,44 @@ std::optional<double> clearDistance(const QRectF& row, const QPointF& direction,
 // The offset that moves a row of symbols (`row`, its bounds) along
 // `normal` (a unit vector; up when null): none while it is clear; else to
 // the nearer side clear of `texts`, `rows` (the rows placed before it) and
-// `curves` (every curve, its own included), within kGlyphMoveLimit. When
-// neither side is, always clear of the texts and rows and preferably clear
-// of `own` (its point or curve). A move along the row can keep it close to
-// its anchor when both normal directions are crowded.
+// `curves` (every curve, its own included, and every pickable point as a
+// single-point curve), within kGlyphMoveLimit. When neither side is, always
+// clear of the texts and rows, preferably clear of the points (within a
+// move limit past the texts and rows; a row that moves farther gets its
+// leader) and then of `own` (its point or curve). A move along the row can
+// keep it close to its anchor when both normal directions are crowded.
 QPointF glyphRowOffset(const QRectF& row, const QPointF& normal, const std::vector<QRectF>& texts,
                        const std::vector<QRectF>& rows, const std::vector<GlyphCurve>& curves,
                        const std::vector<QPointF>& own);
+
+// glyphRowOffset's offset, and whether the row found a place clear of
+// everything within kGlyphMoveLimit (`nearby`); false when it was displaced
+// past the curves or points it could not clear (mitcad#4575).
+struct GlyphRowPlace {
+  QPointF offset;
+  bool nearby = false;
+};
+GlyphRowPlace glyphRowPlace(const QRectF& row, const QPointF& normal, const std::vector<QRectF>& texts,
+                            const std::vector<QRectF>& rows, const std::vector<GlyphCurve>& curves,
+                            const std::vector<QPointF>& own);
+
+// A crowded row's compact mark (mitcad#4575): its first symbol in a square
+// frame this far (view pixels) round the symbol's box.
+constexpr double kGlyphMarkFrame = 2.5;
+
+// Where a row of symbols collapses into its compact mark (mitcad#4575): the
+// offset that moves `mark` (the mark's bounds with its frame, where a lone
+// symbol of the row would start) to its place, when the row (`symbols`,
+// each symbol's box before the move; placed at `full` by glyphRowPlace
+// with the same `texts`, `rows` and `curves`) found no place nearby and
+// the mark does, clear of the texts, the rows placed before, each symbol
+// where the row was displaced (they are drawn there when the row is
+// revealed; a slanted row's bounds would cover more) and the curves and
+// points. None to keep the row as it is: a single symbol, a row that fits
+// nearby, or a mark that does not.
+std::optional<QPointF> compactMarkOffset(const GlyphRowPlace& full, const std::vector<QRectF>& symbols,
+                                         const QRectF& mark, const QPointF& normal,
+                                         const std::vector<QRectF>& texts, const std::vector<QRectF>& rows,
+                                         const std::vector<GlyphCurve>& curves, const std::vector<QPointF>& own);
 
 } // namespace mitcad::sketch

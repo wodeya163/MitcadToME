@@ -2,6 +2,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -12,7 +13,9 @@
 
 #include "Command.hpp"
 
+class QEvent;
 class QLabel;
+class QPaintEvent;
 class QToolButton;
 class QVBoxLayout;
 
@@ -31,24 +34,32 @@ inline constexpr char kResultPlaceProperty[] = "mitcadResultPlace";
 // and groups; Measure, mitcad#1010; app/COMMANDS.md "Measure's panel"):
 // the pair's values first, the main one in a larger type, then a group for
 // each pick under a header that folds it ("Selection 1: cylindrical
-// face"). Each row is one line, its name in its group's column and its
-// value beside it, never wrapped or cut; the column narrows past a long
-// name where that name would put another row's value under its name, the
-// long name's value then right after it (mitcad#3723); where the panel is
-// too narrow for
-// both (coordinates far from the origin, or a large font) the value goes on
-// a line of its own under its name, and the row asks for both lines'
-// height in its size hints as well as in heightForWidth (mitcad#2956). A
-// right click on a row offers Copy, which puts its value (number and unit)
-// on the clipboard.
+// face"). Every row of the card shares one name column (the groups' indent
+// counted) and one decimal axis (mitcad#4540, framework/AlignedValues): a
+// value's integer part ends at the axis, its sign left of its digits, its
+// unit in a column of its own after the longest fraction, ° and % against
+// the number, in tabular digits; the main value on the same axis in its
+// own type; text that is no number with a unit (a point, a word) at the
+// values' left edge. The axis is measured over every group, folded ones
+// too. Each row is one line, never wrapped or cut; where the card is too
+// narrow for its names and the values' block (coordinates far from the
+// origin, or a large font) every row's value goes on a line of its own
+// under its name, never some rows only, and each row asks for both lines'
+// height in its size hints as well as in heightForWidth (mitcad#2956). The
+// value stays a label of the whole text (its accessible text). A right
+// click on a row offers Copy, which puts its value (number and unit) on
+// the clipboard; of Measure's "25.4 mm (1.000 in)" the design's unit only
+// (mitcad#4288, withoutOtherUnit).
 //
 // Logged for the UI tests: the rows as they are set ("Panel <command>
 // result values: Distance = 40 mm, Angle = 0°", "Panel <command> result
 // Selection 1: cylindrical face: Diameter = 10 mm, …"); with the panel's
 // places "Panel <command> result <name> at x,y" (a group's rows "Panel
 // <command> result <n> <name> at x,y", "… out of sight" while folded; its
-// header "Panel <command> result group <n> at x,y"), and whether every row
-// fits its line: "Panel <command> result: <n> rows, one line each", or
+// header "Panel <command> result group <n> at x,y"), the decimal axis of
+// the rows on it "Panel <command> result decimal axis x <x …>, units x <x
+// …>|none: <name>, …" (one x each where they share it), and whether every
+// row fits its line: "Panel <command> result: <n> rows, one line each", or
 // "…, under their names: <name>, …" and "…, cut: <name> (<needed> of
 // <width>)" (a row lower than its lines: "<name> height (<needed> of
 // <height>)"). A click on a header logs "Panel <command> result group <n>
@@ -58,6 +69,13 @@ inline constexpr char kResultPlaceProperty[] = "mitcadResultPlace";
 // (true) and leaves it (false); a group with places (Inspection::Group::
 // places, mitcad#3702: a chain's curves) calls it with "group <n>" while
 // the pointer is over its header.
+// An answer with column titles (Inspection::columns, mitcad#5423:
+// Interference's Pair and Volume) shows them in a header line above its
+// rows, logged "Panel <command> result header <title> at x,y"; a sortable
+// one's second title is a button whose arrow points down while the rows
+// are largest first and up while they are reversed, its click logged
+// "Panel <command> result sorted: largest first|smallest first". Its
+// actions (Inspection::actions: Isolate) are buttons under the rows.
 class ResultRows : public QFrame {
   Q_DECLARE_TR_FUNCTIONS(mitcad::ResultRows)
 
@@ -69,7 +87,10 @@ public:
   bool isEmpty() const { return m_rows.empty(); }
   QStringList places() const;
   // The Floating layout's look (a rounded, lightly tinted box) or the
-  // Docked one's (a framed panel).
+  // Docked one's (a framed panel). The box is painted, not a style sheet
+  // (mitcad#4674): a sheet fixes the palettes of every widget under it, so
+  // that the rows would keep their colors across a theme change and a
+  // highlighted row's text would not reach its labels.
   void setFloatingStyle(bool floating);
   // The lines set() logs for an answer's rows ("Panel <command> result
   // values: …", "Panel <command> result <group title>: …"); the AppKit
@@ -82,11 +103,50 @@ public:
   // row that has one is clicked with the left button; logged "Panel
   // <command> result <name> clicked: <link>".
   void setRowClicked(std::function<void(const QString&)> clicked) { m_rowClicked = std::move(clicked); }
+  // Called with a row's key when Make Parameter… is chosen in its context
+  // menu (mitcad#4708): offered beside Copy on the rows that have a
+  // parameter (Inspection::Value::parameter, Measure's values) while this
+  // is set.
+  void setRowParameter(std::function<void(const QString&)> make) { m_rowParameter = std::move(make); }
+  // Called with a row's key when a row that has an emphasis or marks
+  // (Inspection::Value, mitcad#5423: Interference's pair) is clicked with
+  // the left button; logged "Panel <command> result <key> clicked". Such a
+  // row also calls setRowHovered's function as the pointer comes and goes.
+  void setRowChosen(std::function<void(const QString&)> chosen) { m_rowChosen = std::move(chosen); }
+  // Called with an action's index when its button under the rows is
+  // clicked (Inspection::actions, mitcad#5423: Interference's Isolate);
+  // logged "Panel <command> result action <label> clicked".
+  void setActionClicked(std::function<void(int)> clicked) { m_actionClicked = std::move(clicked); }
+  // Whether the rows of a sortable answer (Inspection::sortable) are shown
+  // in reverse, smallest first: a click on the header's second title
+  // toggles it, kept for the next answers.
+  bool reversed() const { return m_reversed; }
   // The row the pointer is over in the 3D view (mitcad#3551: a line or a
-  // callout row of Measure's readout), drawn in the hovered row's fill;
-  // empty: none. Logs "Panel <command> result <key> highlighted" or "…
-  // result highlight none" when it changes.
+  // callout row of Measure's readout), drawn in the hovered row's fill,
+  // HoverFill, with its labels in its partner Text (mitcad#4674), both of
+  // the surface the card is drawn on (its first ancestor with an opaque
+  // window, not a translucent tint) and painted again
+  // in the new theme's pair when the palette changes; empty: none, the
+  // row's colors inherited again. Logs "Panel <command> result <key>
+  // highlighted" or "… result highlight none" when it changes, and each
+  // time the row is painted "… result <key> highlight: HoverFill #…, Text
+  // #… of the dark|light surface; drawn fill #…, name #…, value #…"
+  // (mitcad#4780: the colors its fill and labels took).
   void setHighlighted(const QString& key);
+  // Where a row's value is drawn on the card's decimal axis (mitcad#4540),
+  // in this widget's coordinates; nothing for a row under its name or out
+  // of sight.
+  struct ValuePlace {
+    int left = 0;     // the values' block's left edge: a text that is no number starts here
+    int integer = -1; // the integer part's first character (its sign); -1: no number
+    int axis = -1;    // the decimal separator (an integer's end); -1: no number
+    int unit = -1;    // the unit's column; -1: none
+  };
+  std::optional<ValuePlace> valuePlace(const QString& key) const;
+
+protected:
+  void changeEvent(QEvent* event) override;
+  void paintEvent(QPaintEvent* event) override;
 
 private:
   struct Row {
@@ -96,12 +156,15 @@ private:
     QLabel* text = nullptr;
     ValueLine* line = nullptr;
     int group = -1; // the group it is in, -1: the pair's values
+    bool parameter = false; // it offers Make Parameter… (mitcad#4708)
   };
 
   // The rows of `values` in `column`, their names in one column.
   void addRows(QVBoxLayout* column, const std::vector<Inspection::Value>& values, int group);
-  void menu(const QString& key, const QString& value, const QPoint& global);
+  void menu(const QString& key, const QString& value, bool parameter, const QPoint& global);
   void fold(int group, bool folded);
+  // The highlighted row's fill and text, the others' inherited colors.
+  void paintHighlight();
 
   QString m_command;
   std::vector<Row> m_rows;
@@ -111,7 +174,18 @@ private:
   QWidget* m_content = nullptr; // made again for each answer
   std::function<void(const QString&, bool)> m_rowHovered;
   std::function<void(const QString&)> m_rowClicked;
+  std::function<void(const QString&)> m_rowParameter;
+  std::function<void(const QString&)> m_rowChosen;
+  std::function<void(int)> m_actionClicked;
+  // The header line's titles (Inspection::columns, mitcad#5423), the
+  // second one a button where the rows sort; null when none.
+  QLabel* m_nameTitle = nullptr;
+  QToolButton* m_sortTitle = nullptr;
+  bool m_reversed = false; // a sortable answer's rows smallest first, kept across answers
+  Inspection m_answer; // the answer shown, laid out again in the other order
   QString m_highlighted; // setHighlighted's row
+  bool m_highlightPending = false; // painted again after a palette change
+  bool m_floating = false;         // setFloatingStyle's look: the painted box
 };
 
 } // namespace mitcad

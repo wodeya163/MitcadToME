@@ -21,8 +21,10 @@
 //! The machine library (a machine with its tools per file, in the user's
 //! folder and in the project's) is in [`library`].
 
+pub mod hole_tools;
 pub mod library;
 pub mod outline;
+pub(crate) mod part_table;
 // The stock simulation's options (mitcad#1013, phase 3).
 pub mod simulate;
 // Turn Finishing into undercuts: the Plunge choice (mitcad#2503).
@@ -36,10 +38,17 @@ pub mod tool_files;
 // Parts nested on stock sheets, a setup per sheet (mitcad#3362).
 pub mod nest;
 pub use nest::{CamNest, NestSheetRef};
+// Toolpath patterns: several parts from one program (PT1).
+pub mod pattern;
+pub use pattern::{CamPattern, CamPatternKind};
 pub mod tool_library;
 // The speeds and feeds calculator's query fields.
+pub mod cutting_data_file;
 pub mod cutting_query;
 mod tool_profile;
+// A setup's post settings with whether its units were chosen (mitcad#5152).
+mod setup_post;
+pub use setup_post::SetupPost;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -47,7 +56,7 @@ use serde_json::{Value, json};
 pub use mitcad_cam as engine;
 pub use mitcad_cam::cutting_data::WorkMaterial;
 use mitcad_cam::ops::{Direction, Side};
-use mitcad_cam::{Coolant, Cutting, Machine, PostSettings, SpindleDirection};
+use mitcad_cam::{Coolant, Cutting, Machine, SpindleDirection};
 
 use crate::features::OccurrencePath;
 use crate::features::geom_ref::GeomRef;
@@ -1271,6 +1280,16 @@ impl CamMachine {
             l.validate()
                 .map_err(|e| format!("The machine {}: {e}", m.name))?;
         }
+        if let Some(table) = &m.table {
+            if lathe {
+                return Err(format!("The lathe {} has no table.", m.name));
+            }
+            table
+                .validate()
+                .map_err(|e| e.to_string())
+                .and_then(|()| part_table::check(table))
+                .map_err(|e| format!("The machine {}: {e}", m.name))?;
+        }
         for tool in &self.tools.tools {
             tool_fits(tool, m)?;
         }
@@ -1315,6 +1334,23 @@ pub enum Stock {
         #[serde(default, skip_serializing_if = "OccurrencePath::is_empty")]
         occurrence: OccurrencePath,
     },
+    /// A box of a bought size (idea I6a): `x`, `y`, `z` along the work
+    /// axes, the bodies' box centred in it across and its top `top`
+    /// under the stock's top (0: flush). A mill's only; refused when the
+    /// bodies do not fit in it.
+    Fixed {
+        x: CamValue,
+        y: CamValue,
+        z: CamValue,
+        #[serde(default = "zero")]
+        top: CamValue,
+        /// X Offset and Y Offset (user 2026-12-14): the stock's centre
+        /// moved this far from the bodies' centre along X and Y.
+        #[serde(default = "zero")]
+        x_offset: CamValue,
+        #[serde(default = "zero")]
+        y_offset: CamValue,
+    },
 }
 
 impl Stock {
@@ -1325,7 +1361,7 @@ impl Stock {
                 body: *body,
                 occurrence: occurrence.clone(),
             }),
-            Stock::AroundBodies { .. } => None,
+            Stock::AroundBodies { .. } | Stock::Fixed { .. } => None,
         }
     }
 }
@@ -1396,35 +1432,103 @@ impl Default for Stock {
     }
 }
 
-/// A point of the stock's box in the work axes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StockPoint {
+/// A point of the stock's box in the work axes: a corner, the middle of
+/// an edge or of a face (the Setup panel's points on the stock). Each
+/// axis -1 (its lowest: left, front, bottom), 0 (the middle) or 1;
+/// written `<top|middle|bottom>[_<front|back>][_<left|right>]`, `center`
+/// for the middle of a face's both axes (`top_center`), as before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StockPoint {
+    pub x: i8,
+    pub y: i8,
+    pub z: i8,
+}
+
+impl Default for StockPoint {
     /// The top's corner at the lowest X and Y (the usual router zero).
-    #[default]
-    TopFrontLeft,
-    TopFrontRight,
-    TopBackLeft,
-    TopBackRight,
-    /// The middle of the top.
-    TopCenter,
-    BottomFrontLeft,
-    BottomCenter,
+    fn default() -> Self {
+        StockPoint::TOP_FRONT_LEFT
+    }
 }
 
 impl StockPoint {
+    pub const TOP_FRONT_LEFT: StockPoint = StockPoint { x: -1, y: -1, z: 1 };
+    pub const TOP_CENTER: StockPoint = StockPoint { x: 0, y: 0, z: 1 };
+
     /// The point of a box `[min, max]`.
     pub fn of(self, min: [f64; 3], max: [f64; 3]) -> [f64; 3] {
-        let mid = |k: usize| (min[k] + max[k]) / 2.0;
-        match self {
-            StockPoint::TopFrontLeft => [min[0], min[1], max[2]],
-            StockPoint::TopFrontRight => [max[0], min[1], max[2]],
-            StockPoint::TopBackLeft => [min[0], max[1], max[2]],
-            StockPoint::TopBackRight => [max[0], max[1], max[2]],
-            StockPoint::TopCenter => [mid(0), mid(1), max[2]],
-            StockPoint::BottomFrontLeft => [min[0], min[1], min[2]],
-            StockPoint::BottomCenter => [mid(0), mid(1), min[2]],
+        let at = |k: usize, s: i8| match s {
+            -1 => min[k],
+            1 => max[k],
+            _ => (min[k] + max[k]) / 2.0,
+        };
+        [at(0, self.x), at(1, self.y), at(2, self.z)]
+    }
+
+    /// Every point on the box's faces: 9 on the top, 8 round the middle,
+    /// 9 on the bottom.
+    pub fn all() -> Vec<StockPoint> {
+        let mut out = Vec::new();
+        for z in [1, 0, -1] {
+            for y in [-1, 0, 1] {
+                for x in [-1, 0, 1] {
+                    if (x, y, z) != (0, 0, 0) {
+                        out.push(StockPoint { x, y, z });
+                    }
+                }
+            }
         }
+        out
+    }
+
+    pub fn name(self) -> String {
+        let z = match self.z {
+            1 => "top",
+            -1 => "bottom",
+            _ => "middle",
+        };
+        let y = match self.y {
+            -1 => Some("front"),
+            1 => Some("back"),
+            _ => None,
+        };
+        let x = match self.x {
+            -1 => Some("left"),
+            1 => Some("right"),
+            _ => None,
+        };
+        match (y, x) {
+            (None, None) => format!("{z}_center"),
+            (y, x) => [Some(z), y, x]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("_"),
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<StockPoint> {
+        StockPoint::all()
+            .into_iter()
+            .chain([StockPoint { x: 0, y: 0, z: 0 }])
+            .find(|p| p.name() == name)
+    }
+}
+
+impl Serialize for StockPoint {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.name())
+    }
+}
+
+impl<'de> Deserialize<'de> for StockPoint {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(d)?;
+        StockPoint::parse(&name).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "unknown stock point `{name}`: a corner, edge middle or face middle of the stock's box such as `top_front_left`, `top_front`, `middle_front_left` or `top_center`"
+            ))
+        })
     }
 }
 
@@ -1434,6 +1538,13 @@ impl StockPoint {
 pub enum WcsOrigin {
     /// A point of the stock's box.
     Stock {
+        #[serde(default)]
+        corner: StockPoint,
+    },
+    /// The same point of the machined bodies' own box (the model box, no
+    /// margins): the zero stays on the part when the stock has more round
+    /// it.
+    Model {
         #[serde(default)]
         corner: StockPoint,
     },
@@ -1633,6 +1744,11 @@ pub struct CamSetup {
     /// body at the marker, as placed, when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bodies: Vec<CamBody>,
+    /// The bodies that hold the stock (FX2: a vise, clamps, a plate), each
+    /// as its occurrence places it: never machined, and the tools are
+    /// checked against them. Written only when there are some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fixtures: Vec<CamBody>,
     #[serde(default)]
     pub stock: Stock,
     /// What the stock is made of (the speeds and feeds calculator's work
@@ -1656,9 +1772,10 @@ pub struct CamSetup {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dialect: Option<String>,
     /// Units (millimetres or inches), arcs, line numbers, comments, tool
-    /// length offsets of the written program.
+    /// length offsets of the written program; the units are stored only
+    /// when they were chosen (mitcad#5152, [`SetupPost`]).
     #[serde(default)]
-    pub post: PostSettings,
+    pub post: SetupPost,
     /// The program probes the work zero first (MillenniumOS' G6600).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub probe_work_zero: bool,
@@ -1675,6 +1792,15 @@ pub struct CamSetup {
     /// What a setup on a lathe adds (mitcad#1869).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lathe: Option<LatheSetup>,
+    /// A mill setup's blocks of manual G-code (PT4), as a lathe setup's
+    /// (`LatheSetup::manual_code`, which a lathe setup keeps them in), in
+    /// their order. Written only when there are some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub manual_code: Vec<ManualCode>,
+    /// Its toolpath patterns (PT1, [`pattern`]): runs of its operations cut
+    /// again at more places. Written only when there are some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub patterns: Vec<CamPattern>,
     /// The sheet of a nest it machines (mitcad#3362): its bodies are the
     /// copies on the sheet and its stock the sheet's box (see
     /// [`nest`]); `bodies` and `stock` are not used then.
@@ -1830,6 +1956,15 @@ impl ManualCode {
 }
 
 impl CamSetup {
+    /// Its manual G-code blocks (mitcad#2506, PT4): a lathe setup's, then
+    /// a mill setup's own.
+    pub fn manual_blocks(&self) -> impl Iterator<Item = &ManualCode> {
+        self.lathe
+            .iter()
+            .flat_map(|l| &l.manual_code)
+            .chain(&self.manual_code)
+    }
+
     /// Keeps the manual blocks in their place when an operation leaves the
     /// setup (mitcad#2506): those after it follow the operation before it,
     /// or come first.
@@ -1841,13 +1976,14 @@ impl CamSetup {
             .checked_sub(1)
             .and_then(|i| self.operations.get(i))
             .map(|o| o.id);
-        if let Some(lathe) = &mut self.lathe {
-            for block in &mut lathe.manual_code {
-                if block.after == Some(gone) {
-                    block.after = before;
-                }
+        let lathe = self.lathe.iter_mut().flat_map(|l| &mut l.manual_code);
+        for block in lathe.chain(&mut self.manual_code) {
+            if block.after == Some(gone) {
+                block.after = before;
             }
         }
+        // Nor in a pattern (PT1).
+        self.operation_leaves_patterns(gone);
     }
 }
 
@@ -1973,6 +2109,11 @@ pub struct HeightsInput {
     pub clearance: Option<CamValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retract: Option<CamValue>,
+    /// Feed Height (LK4a): the rapid down before a plunge or an entry
+    /// ends here and the feed starts here; empty: at the retract height
+    /// (files without it unchanged). Not used by Drill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed: Option<CamValue>,
 }
 
 /// Speeds and feeds of an operation; the tool's where left out.
@@ -2061,12 +2202,37 @@ pub struct FinishingStepdowns {
     pub stepdown: CamValue,
 }
 
+/// Which way a facing's rows run (idea I2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FacingRows {
+    /// Along the work X, as facing always did.
+    #[default]
+    AlongX,
+    AlongY,
+    /// Along the longer side of the area faced: fewer turns.
+    LongSide,
+}
+
+impl FacingRows {
+    pub fn is_along_x(&self) -> bool {
+        *self == FacingRows::AlongX
+    }
+}
+
 /// What an operation does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum OperationKind {
     /// Rows across the stock's top (or the inputs' extent).
-    Facing,
+    Facing {
+        /// Which way the rows run (idea I2); along X when left out.
+        #[serde(default, skip_serializing_if = "FacingRows::is_along_x")]
+        rows: FacingRows,
+        /// Every row cut the same way, back above the retract height.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        one_way: bool,
+    },
     /// Along outlines: outside, inside or on the line.
     Contour {
         #[serde(default = "outside")]
@@ -2106,6 +2272,42 @@ pub enum OperationKind {
         chip_break: bool,
         #[serde(default = "allowed")]
         canned_cycle: bool,
+        /// Cycle Type (H2a); left out: `peck` and `chip_break` decide, as
+        /// before.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cycle: Option<DrillCycleType>,
+        /// Dwelling Period at the bottom (seconds; Spot Drilling and
+        /// Counterboring).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dwell: Option<CamValue>,
+        /// Pecking Depth Reduction and Minimum Pecking Depth (pecking
+        /// cycles).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        peck_reduction: Option<CamValue>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_peck: Option<CamValue>,
+        /// Drill Tip Through Bottom: the bottom lowered by the drill's
+        /// point length plus `break_through` (Break-Through Depth).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        tip_through: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        break_through: Option<CamValue>,
+        /// Hole Selection (H1b): more holes found in the setup's bodies
+        /// by a rule, drilled after the picked ones; left out: the picks
+        /// alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        holes: Option<HoleSelection>,
+        /// Hole Order (idea I14): nearest first when left out.
+        #[serde(
+            default,
+            skip_serializing_if = "mitcad_cam::ops::drill::HoleOrder::is_nearest"
+        )]
+        order: mitcad_cam::ops::drill::HoleOrder,
+        /// Accept Oversize (hole recognition HR1): a drill larger than the
+        /// holes is meant (clearance holes); Post Process no longer warns
+        /// of it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        oversize_ok: bool,
     },
     /// Constant-engagement clearing of a region: the tool's arc in the
     /// material at most `max_engagement` (degrees, more than 0 and less
@@ -2340,15 +2542,141 @@ fn outside() -> Side {
     Side::Outside
 }
 
+/// A drilling operation's Hole Selection (H1b): the holes of the setup's
+/// bodies it adds to the picked ones, found again whenever the model
+/// changes. Only holes open from the setup's side are added; partial ones
+/// with `partial`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoleSelection {
+    pub mode: HoleSelectMode,
+    /// Diameter Range: the smallest and largest diameter (a hole's
+    /// smallest step).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<CamValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<CamValue>,
+    /// Only Same Hole Depth and Only Same Z Top Height: only holes as deep
+    /// as, or with their top level with, a picked hole.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub same_depth: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub same_top: bool,
+    /// Include Partial Holes (a wall that is not a whole turn).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
+}
+
+/// How a [`HoleSelection`] finds holes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoleSelectMode {
+    /// Every hole with the diameter of a picked hole.
+    SameDiameter,
+    /// Every hole from `min` to `max`.
+    DiameterRange,
+    /// Every hole with the thread of a picked tapped hole (idea C6): all
+    /// the M6 holes, whatever their drawn diameter.
+    SameThread,
+}
+
+impl HoleSelection {
+    /// Whether its mode has the diameters it needs, and no others.
+    pub fn check(&self) -> Result<(), String> {
+        match self.mode {
+            HoleSelectMode::SameDiameter if self.min.is_some() || self.max.is_some() => Err(
+                "Same Diameter takes the picked holes' diameter: leave the diameters out."
+                    .to_owned(),
+            ),
+            HoleSelectMode::SameThread if self.min.is_some() || self.max.is_some() => Err(
+                "Same Thread takes the picked holes' thread: leave the diameters out.".to_owned(),
+            ),
+            HoleSelectMode::DiameterRange if self.min.is_none() && self.max.is_none() => {
+                Err("Diameter Range needs a smallest or a largest diameter.".to_owned())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A drilling operation's Cycle Type (H2a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DrillCycleType {
+    /// By the tool and the hole: a spot drill spots; else by depth over
+    /// diameter, to 1 in one go, to 4 chip breaking, deeper full retract.
+    Auto,
+    /// Drilling: in one go (G81).
+    Drill,
+    /// Spot Drilling: in one go, with the dwell when one is given (G81 /
+    /// G82).
+    Spot,
+    /// Counterboring: in one go with a dwell at the bottom (G82).
+    Dwell,
+    /// Deep Drilling, full retract after each peck (G83).
+    Peck,
+    /// Chip Breaking, partial retract (G73).
+    ChipBreak,
+}
+
+impl DrillCycleType {
+    /// Auto's choice for a tool (a spot drill when `spot`) and a hole
+    /// `depth` deep of `diameter`.
+    pub fn auto(spot: bool, depth: f64, diameter: f64) -> DrillCycleType {
+        if spot {
+            return DrillCycleType::Spot;
+        }
+        let ratio = if diameter > 0.0 {
+            depth / diameter
+        } else {
+            0.0
+        };
+        if ratio <= 1.0 + 1e-9 {
+            DrillCycleType::Drill
+        } else if ratio <= 4.0 + 1e-9 {
+            DrillCycleType::ChipBreak
+        } else {
+            DrillCycleType::Peck
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            DrillCycleType::Auto => "auto",
+            DrillCycleType::Drill => "drill",
+            DrillCycleType::Spot => "spot",
+            DrillCycleType::Dwell => "dwell",
+            DrillCycleType::Peck => "peck",
+            DrillCycleType::ChipBreak => "chip_break",
+        }
+    }
+}
+
 fn allowed() -> bool {
     true
+}
+
+impl OperationKind {
+    /// Whether the kind computes slowly enough that Finish leaves it to
+    /// compute later by default (idea C3): Adaptive, Rest and the 3D
+    /// operations.
+    pub fn heavy(&self) -> bool {
+        matches!(
+            self,
+            OperationKind::Adaptive { .. }
+                | OperationKind::Rest { .. }
+                | OperationKind::Roughing3d { .. }
+                | OperationKind::RasterFinish { .. }
+                | OperationKind::WaterlineFinish { .. }
+        )
+    }
 }
 
 impl OperationKind {
     /// The kind's id as the operation's JSON names it.
     pub fn id(&self) -> &'static str {
         match self {
-            OperationKind::Facing => "facing",
+            OperationKind::Facing { .. } => "facing",
             OperationKind::Contour { .. } => "contour",
             OperationKind::Pocket => "pocket",
             OperationKind::Chamfer2d { .. } => "chamfer_2d",
@@ -2430,7 +2758,7 @@ impl OperationKind {
     pub fn cuts_live(&self) -> bool {
         matches!(
             self,
-            OperationKind::Facing
+            OperationKind::Facing { .. }
                 | OperationKind::Contour { .. }
                 | OperationKind::Pocket
                 | OperationKind::Adaptive { .. }
@@ -2450,7 +2778,7 @@ impl OperationKind {
     /// The default name, before its number: `Pocket 2`.
     pub fn words(&self) -> &'static str {
         match self {
-            OperationKind::Facing => "Facing",
+            OperationKind::Facing { .. } => "Facing",
             OperationKind::Contour { .. } => "Contour",
             OperationKind::Pocket => "Pocket",
             OperationKind::Chamfer2d { .. } => "2D Chamfer",
@@ -2485,7 +2813,9 @@ pub enum CamInput {
     /// The stock's outline at its top.
     Stock,
     /// A planar face level with the work plane: its loops (a pocket's
-    /// floor and walls, a contour's outline) at its height.
+    /// floor and walls, a contour's outline) at its height. In a 3-axis
+    /// operation's boundary any face: one that is not planar and level
+    /// gives the area it covers seen down the tool axis (mitcad#5415).
     Face {
         body: BodyUid,
         face: FaceName,
@@ -2636,6 +2966,17 @@ pub struct CamOperation {
     /// (the tangential extension), straight along it; none: 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tangential_extension: Option<CamValue>,
+    /// The user's notes on the operation (B4): shown in its dialog and
+    /// written into the program as comment lines after its name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+    /// Generate in Background (idea C3, user 2026-12-13): Finish leaves
+    /// the operation to compute later instead of computing it at once;
+    /// none: its kind's default (on for Adaptive, Rest and the 3D
+    /// operations, off for the others, [`OperationKind::heavy`]). No part
+    /// of the toolpath: left out of the fingerprint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<bool>,
     /// A Contour's Multiple Finishing Passes; none: one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finishing_passes: Option<FinishingPasses>,
@@ -2852,6 +3193,27 @@ impl CamOperation {
             OperationKind::RasterFinish { angle, slope } => {
                 out.extend([angle, slope].into_iter().flatten().map(|v| (v, Angle)));
             }
+            // The cycle's values (H2a) and the Hole Selection's diameters
+            // (H1b).
+            OperationKind::Drill {
+                dwell,
+                peck_reduction,
+                min_peck,
+                break_through,
+                holes,
+                ..
+            } => {
+                out.extend(dwell.iter().map(|v| (v, Number)));
+                out.extend(
+                    [peck_reduction, min_peck, break_through]
+                        .into_iter()
+                        .flatten()
+                        .map(|v| (v, Length)),
+                );
+                if let Some(h) = holes {
+                    out.extend([&h.min, &h.max].into_iter().flatten().map(|v| (v, Length)));
+                }
+            }
             OperationKind::WaterlineFinish { slope: Some(slope) } => out.push((slope, Angle)),
             // Adaptive clearing's maximum engagement (mitcad#2824) or
             // Optimal Load.
@@ -3021,6 +3383,30 @@ impl CamOperation {
             OperationKind::RasterFinish { angle, slope } => {
                 out.extend([angle, slope].into_iter().flatten().map(|v| (v, Angle)));
             }
+            OperationKind::Drill {
+                dwell,
+                peck_reduction,
+                min_peck,
+                break_through,
+                holes,
+                ..
+            } => {
+                out.extend(dwell.iter_mut().map(|v| (v, Number)));
+                out.extend(
+                    [peck_reduction, min_peck, break_through]
+                        .into_iter()
+                        .flatten()
+                        .map(|v| (v, Length)),
+                );
+                if let Some(h) = holes {
+                    out.extend(
+                        [&mut h.min, &mut h.max]
+                            .into_iter()
+                            .flatten()
+                            .map(|v| (v, Length)),
+                    );
+                }
+            }
             OperationKind::WaterlineFinish { slope: Some(slope) } => out.push((slope, Angle)),
             // Adaptive clearing's maximum engagement (mitcad#2824) or
             // Optimal Load.
@@ -3146,6 +3532,24 @@ impl CamSetup {
                 (bottom, ValueKind::Length),
             ]);
         }
+        if let Stock::Fixed {
+            x,
+            y,
+            z,
+            top,
+            x_offset,
+            y_offset,
+        } = &self.stock
+        {
+            out.extend([
+                (x, ValueKind::Length),
+                (y, ValueKind::Length),
+                (z, ValueKind::Length),
+                (top, ValueKind::Length),
+                (x_offset, ValueKind::Length),
+                (y_offset, ValueKind::Length),
+            ]);
+        }
         if let Some(lathe) = &self.lathe {
             out.extend(lathe.values());
         }
@@ -3156,12 +3560,28 @@ impl CamSetup {
     /// them, to be changed.
     pub fn values_mut(&mut self) -> Vec<(&mut CamValue, ValueKind)> {
         let mut out = vec![(&mut self.safe_height, ValueKind::Length)];
-        if let Stock::AroundBodies { side, top, bottom } = &mut self.stock {
-            out.extend([
+        match &mut self.stock {
+            Stock::AroundBodies { side, top, bottom } => out.extend([
                 (side, ValueKind::Length),
                 (top, ValueKind::Length),
                 (bottom, ValueKind::Length),
-            ]);
+            ]),
+            Stock::Fixed {
+                x,
+                y,
+                z,
+                top,
+                x_offset,
+                y_offset,
+            } => out.extend([
+                (x, ValueKind::Length),
+                (y, ValueKind::Length),
+                (z, ValueKind::Length),
+                (top, ValueKind::Length),
+                (x_offset, ValueKind::Length),
+                (y_offset, ValueKind::Length),
+            ]),
+            Stock::Body { .. } => {}
         }
         if let Some(lathe) = &mut self.lathe {
             out.extend(lathe.values_mut());
@@ -3450,7 +3870,7 @@ pub fn check_setup(setup: &CamSetup) -> Result<(), String> {
     }
     // Manual G-code (mitcad#2506); what the controller takes is checked
     // when the program is written.
-    let manual = setup.lathe.as_ref().map_or(&[][..], |l| &l.manual_code[..]);
+    let manual: Vec<&ManualCode> = setup.manual_blocks().collect();
     if manual.len() > MAX_MANUAL_BLOCKS {
         return Err(format!(
             "A setup has at most {MAX_MANUAL_BLOCKS} blocks of manual G-code."
@@ -3580,6 +4000,12 @@ pub fn curve_input_uid(name: &str) -> Result<crate::ids::EntityUid, String> {
 /// What is wrong with an operation by itself.
 pub fn check_operation(op: &CamOperation) -> Result<(), String> {
     check_name(&op.name, "operation")?;
+    if let OperationKind::Drill {
+        holes: Some(holes), ..
+    } = &op.kind
+    {
+        holes.check()?;
+    }
     if !(1..=999).contains(&op.tool) {
         return Err("An operation's tool number must be from 1 to 999.".to_owned());
     }
@@ -3660,7 +4086,7 @@ pub fn check_operation(op: &CamOperation) -> Result<(), String> {
         }
         if place == LivePlace::Diameter {
             let drill = matches!(op.kind, OperationKind::Drill { .. });
-            if matches!(op.kind, OperationKind::Facing) {
+            if matches!(op.kind, OperationKind::Facing { .. }) {
                 return Err(
                     "A live tool faces the part's face: on the diameter, contour or pocket the faces round the spindle axis."
                         .to_owned(),
@@ -3752,6 +4178,9 @@ pub struct CamSetupInput {
     pub name: Option<String>,
     #[serde(default)]
     pub bodies: Option<Vec<CamBody>>,
+    /// The bodies that hold the stock (FX2), all of them; [] clears them.
+    #[serde(default)]
+    pub fixtures: Option<Vec<CamBody>>,
     #[serde(default)]
     pub stock: Option<Stock>,
     #[serde(default)]
@@ -3764,8 +4193,10 @@ pub struct CamSetupInput {
     pub machine: Option<Option<String>>,
     #[serde(default, deserialize_with = "double")]
     pub dialect: Option<Option<String>>,
+    /// All the post settings; its units count as chosen only when given
+    /// (mitcad#5152).
     #[serde(default)]
-    pub post: Option<PostSettings>,
+    pub post: Option<SetupPost>,
     #[serde(default)]
     pub probe_work_zero: Option<bool>,
     #[serde(default, deserialize_with = "double")]
@@ -3779,6 +4210,14 @@ pub struct CamSetupInput {
     /// The stock's material; null clears it.
     #[serde(default, deserialize_with = "double")]
     pub stock_material: Option<Option<WorkMaterial>>,
+    /// A mill setup's manual G-code blocks (PT4), all of them; [] clears
+    /// them.
+    #[serde(default)]
+    pub manual_code: Option<Vec<ManualCode>>,
+    /// A mill setup's toolpath patterns (PT1), all of them; [] clears
+    /// them.
+    #[serde(default)]
+    pub patterns: Option<Vec<CamPattern>>,
 }
 
 impl CamSetupInput {
@@ -3799,6 +4238,9 @@ impl CamSetupInput {
         }
         if let Some(bodies) = self.bodies {
             setup.bodies = bodies;
+        }
+        if let Some(fixtures) = self.fixtures {
+            setup.fixtures = fixtures;
         }
         if let Some(stock) = self.stock {
             setup.stock = stock;
@@ -3836,6 +4278,12 @@ impl CamSetupInput {
         if let Some(material) = self.stock_material {
             setup.stock_material = material;
         }
+        if let Some(manual) = self.manual_code {
+            setup.manual_code = manual;
+        }
+        if let Some(patterns) = self.patterns {
+            setup.patterns = patterns;
+        }
     }
 }
 
@@ -3847,6 +4295,12 @@ impl CamSetupInput {
 pub struct CamOperationInput {
     #[serde(default)]
     pub name: Option<String>,
+    /// The operation's notes (B4); "" clears them.
+    #[serde(default)]
+    pub notes: Option<String>,
+    /// Generate in Background (idea C3); null: the kind's default.
+    #[serde(default, deserialize_with = "double")]
+    pub background: Option<Option<bool>>,
     #[serde(default)]
     pub kind: Option<OperationKind>,
     #[serde(default)]
@@ -3949,6 +4403,12 @@ impl CamOperationInput {
     pub fn apply(self, op: &mut CamOperation) {
         if let Some(name) = self.name {
             op.name = name.trim().to_owned();
+        }
+        if let Some(notes) = self.notes {
+            op.notes = notes.trim_end().to_owned();
+        }
+        if let Some(background) = self.background {
+            op.background = background;
         }
         if let Some(mut kind) = self.kind {
             kind.settle_tip_correction(Some(&op.kind));
@@ -4281,6 +4741,8 @@ pub enum ToolShapeInput {
         #[serde(default)]
         bearing: Option<CamValue>,
         #[serde(default)]
+        tip_diameter: Option<CamValue>,
+        #[serde(default)]
         points: Vec<[f64; 2]>,
     },
 }
@@ -4420,6 +4882,7 @@ impl CamToolInput {
                 angle: a,
                 quirk,
                 bearing,
+                tip_diameter,
                 points,
             } => {
                 // A dovetail's usual side angle, a chamfer's 45 degrees.
@@ -4442,6 +4905,7 @@ impl CamToolInput {
                         },
                         quirk: opt_length(quirk)?.unwrap_or(0.0),
                         bearing: opt_length(bearing)?.unwrap_or(0.0),
+                        tip_diameter: opt_length(tip_diameter)?,
                         points: points.clone(),
                         ..engine::RouterBit::default()
                     },
@@ -4796,4 +5260,35 @@ pub(crate) fn count_operation_computed() {
 #[doc(hidden)]
 pub fn operations_computed_on_this_thread() -> u64 {
     OPERATIONS_COMPUTED.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+mod stock_point_tests {
+    use super::StockPoint;
+
+    #[test]
+    fn every_point_of_the_box_has_a_name_that_reads_back() {
+        let all = StockPoint::all();
+        assert_eq!(all.len(), 26);
+        for p in &all {
+            assert_eq!(StockPoint::parse(&p.name()), Some(*p), "{}", p.name());
+        }
+        // The names files have always had.
+        for name in [
+            "top_front_left",
+            "top_front_right",
+            "top_back_left",
+            "top_back_right",
+            "top_center",
+            "bottom_front_left",
+            "bottom_center",
+        ] {
+            assert!(StockPoint::parse(name).is_some(), "{name}");
+        }
+        assert_eq!(StockPoint::default().name(), "top_front_left");
+        let p: StockPoint = serde_json::from_str("\"middle_front_left\"").unwrap();
+        assert_eq!(p.of([0.0; 3], [10.0, 20.0, 30.0]), [0.0, 0.0, 15.0]);
+        assert_eq!(serde_json::to_string(&p).unwrap(), "\"middle_front_left\"");
+        assert!(serde_json::from_str::<StockPoint>("\"top_middle\"").is_err());
+    }
 }

@@ -95,6 +95,7 @@
 #include "../platform/MacChrome.hpp"
 #include "../platform/MacTestApplication.hpp"
 #include "../platform/NativeTestInput.hpp"
+#include "../platform/KeyboardLayoutInput.hpp"
 #include "../OcctViewer.hpp"
 #include "../DocumentFrame.hpp"
 #include "../MainWindow.hpp"
@@ -111,6 +112,7 @@
 #include "Ribbon.hpp"
 #include "ResultRows.hpp"
 #include "TestSync.hpp"
+#include "BusyTurns.hpp"
 #include "HangWatchdog.hpp"
 #include "SessionLog.hpp"
 #include "Dialogs.hpp"
@@ -119,8 +121,27 @@
 #include "ComputeProgress.hpp"
 #include "Theme.hpp"
 #include "TreeItemDelegate.hpp"
+#include "KeyPosition.hpp"
 #include "mitcad/geometry/geometry.hpp"
 #include "mitcad/io/mesh.hpp"
+
+#if defined(Q_OS_WIN)
+// The process's committed memory for the footprint checks (mitcad#4110):
+// GetProcessMemoryInfo from kernel32 (K32GetProcessMemoryInfo), without
+// linking psapi. After every other header, so that none of them meets
+// windows.h's macros.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef PSAPI_VERSION
+#define PSAPI_VERSION 2
+#endif
+#include <windows.h>
+#include <psapi.h>
+#endif
 
 namespace mitcad {
 
@@ -156,6 +177,8 @@ const TestDriver::StepSpec kSpecs[] = {
     {"key-down", 1, 1, TestDriver::kInputOfTarget},
     {"key-up", 1, 1, TestDriver::kInputOfTarget},
     {"key-chord", 2, 5, TestDriver::kInputOfTarget},
+    {"key-russian", 1, -1, TestDriver::kInputOfTarget},
+    {"key-layout", 2, -1, TestDriver::kInputOfTarget},
     {"qt-type-now", 2, -1, TestDriver::kPlain},
     {"qt-choice", 2, 2, TestDriver::kInputOfTarget},
     {"type", 1, -1, TestDriver::kInputOfTarget},
@@ -170,11 +193,18 @@ const TestDriver::StepSpec kSpecs[] = {
     {"dialog-dblclick-logged", 1, 1, TestDriver::kInputOfTarget},
     // A drag in a dialog (mitcad#2011): the logged place and two offsets.
     {"dialog-drag-logged", 5, 5, TestDriver::kInputOfTarget},
+    // A drag in a dialog from one logged place to another, dy pixels
+    // below it (mitcad#4501: Parameters table rows onto other rows).
+    {"dialog-drag-between", 2, 3, TestDriver::kInputOfTarget},
     {"click-pick", 1, 2, TestDriver::kInputOfMain},
+    // A double-click on a pick place (mitcad#4143).
+    {"dblclick-pick", 1, 2, TestDriver::kInputOfMain},
     {"drag-logged", 2, 4, TestDriver::kInputOfMain},
     {"drag-from", 3, 3, TestDriver::kInputOfMain},
     {"type-in", 2, 2, TestDriver::kInputOfMain},
     {"command", 1, 1, TestDriver::kInputOfMain},
+    // At once, also while the model computes (mitcad#4673).
+    {"command-now", 1, 1, TestDriver::kPlain},
     {"open-file", 1, 1, TestDriver::kInputOfMain},
     {"open-file-now", 1, 1, TestDriver::kPlain},
     {"file-dialog", 2, 4, TestDriver::kInputOfMain},
@@ -354,9 +384,19 @@ namespace {
 // The process's memory as the system counts it against the installed RAM
 // (mitcad#2452, mitcad#2485): on macOS the physical footprint, which holds
 // the graphics memory on Apple silicon and is what the memory guard reads;
-// on Linux the resident set. In MB; negative where it is not known.
+// on Linux the resident set; on Windows the private memory committed
+// (mitcad#4110), which a trimmed working set does not hide. In MB; negative
+// where it is not known.
 double processFootprintMb() {
-#if defined(Q_OS_MACOS)
+#if defined(Q_OS_WIN)
+  PROCESS_MEMORY_COUNTERS_EX counters{};
+  counters.cb = static_cast<DWORD>(sizeof counters);
+  if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters),
+                           static_cast<DWORD>(sizeof counters)) == 0) {
+    return -1;
+  }
+  return static_cast<double>(counters.PrivateUsage) / (1024.0 * 1024.0);
+#elif defined(Q_OS_MACOS)
   task_vm_info_data_t info{};
   mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
   if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS) {
@@ -393,6 +433,10 @@ int keyFromName(const QString& name) {
       // Ctrl (the Command key on macOS) on its own: held, it hides a
       // command's preview (mitcad#1421, key-down).
       {QStringLiteral("ctrl"), Qt::Key_Control},
+      // Alt on its own: pressed and released alone it opens the menus by
+      // the keys; held through a sketch drag it opens none (mitcad#4101,
+      // key-down).
+      {QStringLiteral("alt"), Qt::Key_Alt},
   };
   const QString lower = name.toLower();
   const auto named = names.constFind(lower);
@@ -626,9 +670,8 @@ static bool revealedPalettePlace(QWidget* main, QWidget* top, const QString& log
 // value never reached it (0.80.0's macOS gate, sketch3d line 629). The
 // widget is scrolled into the card's view first, vertically and as little
 // as it takes; its middle then, in `top`'s coordinates. False when the line
-// names no such visible widget (Keep Axis and the other boxes logged by
-// their text), and the logged place stands. A place that moved is noted in
-// the log.
+// names no such visible widget (for example Keep Axis), and the logged
+// place stands. A place that moved is noted in the log.
 static bool revealedSketch3dPlace(QWidget* main, QWidget* top, const QString& logged, QPoint& at) {
   static const QRegularExpression line(QStringLiteral("^3D sketch (field|control) (.+) at (-?\\d+),(-?\\d+)$"));
   const QRegularExpressionMatch match = line.match(logged);
@@ -637,7 +680,11 @@ static bool revealedSketch3dPlace(QWidget* main, QWidget* top, const QString& lo
   }
   const QString prefix = match.captured(1) == QStringLiteral("field") ? QStringLiteral("sketch3dField ")
                                                                       : QStringLiteral("sketch3dControl ");
-  QWidget* target = namedWidget(main, prefix + match.captured(2), true);
+  const QString name = match.captured(2);
+  const QString objectName = prefix == QStringLiteral("sketch3dControl ") && name == QStringLiteral("Construction")
+                                 ? QStringLiteral("sketch3dConstruction")
+                                 : prefix + name;
+  QWidget* target = namedWidget(main, objectName, true);
   if (target == nullptr || !target->isVisible()) {
     return false;
   }
@@ -927,8 +974,10 @@ TestDriver::TestDriver() {
   if (ok && settleMs >= 0) {
     m_settleMs = settleMs;
   }
+  m_stepTimes = qEnvironmentVariable("MITCAD_TEST_STEP_TIMES") == QLatin1String("1");
   m_clock.start();
   load(script);
+  TestInputTime::install();
   g_previousHandler = qInstallMessageHandler(handleMessage);
   g_driver.store(this);
   m_timer = new QTimer(this);
@@ -1393,6 +1442,9 @@ void TestDriver::finish() {
     }
     return;
   }
+  if (m_stepTimes) {
+    qDebug().noquote() << QStringLiteral("TestDriver: time %1 s").arg(static_cast<double>(m_clock.elapsed()) / 1000.0, 0, 'f', 3);
+  }
   qDebug().noquote() << QStringLiteral("TestDriver: done (%1 steps)").arg(m_steps.size());
   leave(0);
 }
@@ -1455,6 +1507,12 @@ void TestDriver::tick() {
   // timer again while its own slot runs (macOS: the dialog's loop then ran
   // without the driver); a restarted timer is a new one that does.
   m_timer->start();
+  // No step inside a turn of the event loop that an open's UI-thread part
+  // lets happen (mitcad#5372, BusyTurns.hpp): the user's input waits for
+  // the design shown, and so does the driver's.
+  if (BusyTurns::turning()) {
+    return;
+  }
   if (!m_error.isEmpty()) {
     fail(m_errorLine, m_error);
     return;
@@ -1463,6 +1521,13 @@ void TestDriver::tick() {
     if (m_clock.elapsed() > kNoMainLimitMs) {
       fail(0, QStringLiteral("no main window"));
     }
+    return;
+  }
+  // After a focus change the input waits for the X server's time, which
+  // the user's input brings with it (mitcad#4381, TestInputTime): a window
+  // that the step's key or click has the application activate is then
+  // activated by the server.
+  if (!TestInputTime::current()) {
     return;
   }
   const qint64 now = m_clock.elapsed();
@@ -1527,6 +1592,67 @@ void TestDriver::tick() {
 // ---------------------------------------------------------------------------
 // Events
 
+// The keyboard focus that a press gives, as the platform's click gives it
+// (mitcad#4695). Qt does it only for spontaneous mouse events
+// (QApplication::notify, giveFocusAccordingToFocusPolicy): from the pressed
+// widget up to its window, the first enabled one under the point that takes
+// the focus on a click (and its focus proxy, if it has one) gets it; a widget
+// on the way that has the focus already keeps it. The driver's events are
+// sent, not spontaneous, so the driver does it here. For now only for the
+// timeline's strip and History list, whose keys (F2, Delete, Ctrl+F) follow a
+// click on them, and for any click while the keyboard is in one of them or in
+// the Sketch item list that takes their place in a sketch (and their focus
+// with it): a click in the 3D view then takes it back, as a person's does, so
+// that the view's keys (Extend to Meet's Tab) reach the view again. Elsewhere
+// the focus stays where it was, as the other scripts expect.
+static bool inDriverClickFocusArea(const QWidget* widget) {
+  for (; widget != nullptr && !widget->isWindow(); widget = widget->parentWidget()) {
+    const QString name = widget->objectName();
+    if (name == QLatin1String("timelineStrip") || name == QLatin1String("timelineHistoryList") ||
+        name == QLatin1String("sketchItemList")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool takesDriverClickFocus(const QWidget* widget) {
+  return widget->objectName() == QLatin1String("timelineStrip") ||
+         widget->objectName() == QLatin1String("timelineHistoryList") ||
+         inDriverClickFocusArea(QApplication::focusWidget());
+}
+
+static void giveClickFocus(QWidget* pressed, const QPoint& global) {
+  const auto onClick = [](const QWidget* widget) {
+    return (widget->focusPolicy() & Qt::ClickFocus) == Qt::ClickFocus;
+  };
+  for (QWidget* widget = pressed; widget != nullptr; widget = widget->parentWidget()) {
+    QWidget* proxy = widget;
+    while (proxy->focusProxy() != nullptr) {
+      proxy = proxy->focusProxy();
+    }
+    if (widget->isEnabled() && widget->rect().contains(widget->mapFromGlobal(global)) && onClick(widget) &&
+        onClick(proxy)) {
+      if (!takesDriverClickFocus(widget)) {
+        return;
+      }
+      // The click activates its window first, as the system does.
+      QWidget* window = widget->window();
+      if (QApplication::activeWindow() != window) {
+        QT_WARNING_PUSH
+        QT_WARNING_DISABLE_DEPRECATED
+        QApplication::setActiveWindow(window);
+        QT_WARNING_POP
+      }
+      widget->setFocus(Qt::MouseFocusReason);
+      return;
+    }
+    if (widget->isWindow() || proxy->hasFocus()) {
+      return;
+    }
+  }
+}
+
 void TestDriver::sendKey(const KeyPress& press) {
   if (mac::test::sendKey(press.key, press.modifiers, press.text)) return;
   QWidget* window = nullptr;
@@ -1539,7 +1665,8 @@ void TestDriver::sendKey(const KeyPress& press) {
   // A key is a shortcut unless the focused widget takes it (a line edit
   // asks to keep the letters): what the platform does before it delivers
   // a key press.
-  QKeyEvent offer(QEvent::ShortcutOverride, press.key, modifiers, press.text);
+  QKeyEvent offer(QEvent::ShortcutOverride, press.key, modifiers, press.nativeScanCode, press.nativeVirtualKey, 0,
+                  press.text);
   offer.ignore();
   QCoreApplication::sendEvent(receiver, &offer);
   if (!popup && !offer.isAccepted() && triggerShortcut(window, press)) {
@@ -1551,14 +1678,14 @@ void TestDriver::sendKey(const KeyPress& press) {
   // it): the release then goes where the focus is now, as the platform
   // sends it, and nowhere when nothing takes keys.
   const QPointer<QWidget> pressed(receiver);
-  QKeyEvent down(QEvent::KeyPress, press.key, modifiers, press.text);
+  QKeyEvent down(QEvent::KeyPress, press.key, modifiers, press.nativeScanCode, press.nativeVirtualKey, 0, press.text);
   QCoreApplication::sendEvent(receiver, &down);
   QWidget* releaseWindow = nullptr;
   QWidget* released = pressed ? pressed.data() : keyReceiver(releaseWindow);
   if (released == nullptr) {
     return;
   }
-  QKeyEvent up(QEvent::KeyRelease, press.key, modifiers, press.text);
+  QKeyEvent up(QEvent::KeyRelease, press.key, modifiers, press.nativeScanCode, press.nativeVirtualKey, 0, press.text);
   QCoreApplication::sendEvent(released, &up);
 }
 
@@ -1853,6 +1980,8 @@ void TestDriver::sendMouse(QEvent::Type kind, const QPoint& windowPos, Qt::Mouse
       QApplication::setActiveWindow(window); // as the system does for a click
       QT_WARNING_POP
     }
+    // The focus before the press reaches the widget, as Qt gives it.
+    giveClickFocus(target, top->mapToGlobal(windowPos));
   }
   const QPoint global = top->mapToGlobal(windowPos);
   const QPoint local = target->mapFromGlobal(global);
@@ -2177,6 +2306,9 @@ bool TestDriver::saveHeadlessScreen(const QString& path) const {
 void TestDriver::run(const Step& step) {
   m_line = step.line;
   const int line = step.line;
+  if (m_stepTimes) {
+    qDebug().noquote() << QStringLiteral("TestDriver: time %1 s").arg(static_cast<double>(m_clock.elapsed()) / 1000.0, 0, 'f', 3);
+  }
   qDebug().noquote() << QStringLiteral("TestDriver: line %1: %2").arg(line).arg(step.text);
 
   QStringList a;
@@ -2248,6 +2380,36 @@ void TestDriver::run(const Step& step) {
     QWidget* field = window ? window->findChild<QWidget*>(a.at(0)) : nullptr;
     QComboBox* found = qobject_cast<QComboBox*>(field);
     if (!found && field) { found = field->findChild<QComboBox*>(); }
+    if (!found && field) {
+      // A choice shown as a row of icon buttons (InputDef::choiceIcons,
+      // mitcad#4784: Extrude's Extent, Direction and Start): its button
+      // whose option has the label, clicked as a person clicks it, so that
+      // the scripts written for its drop-down keep their meaning.
+      QToolButton* option = nullptr;
+      bool iconRow = false;
+      for (QToolButton* button : field->findChildren<QToolButton*>()) {
+        if (!button->property("choiceLabel").isValid()) { continue; }
+        iconRow = true;
+        if (button->property("choiceLabel").toString() == a.at(1)) { option = button; }
+      }
+      if (iconRow) {
+        if (mac::test::active() || option == nullptr || !option->isVisible() || !option->isEnabled()) {
+          fail(line, QStringLiteral("qt-choice needs a shown, enabled icon button '%1' in '%2'")
+                         .arg(a.at(1), a.at(0))); return;
+        }
+        // Below its panel's fold it is scrolled into view first, as a combo.
+        if (!QRegion(option->rect()).subtracted(option->visibleRegion()).isEmpty()) {
+          for (QWidget* parent = option->parentWidget(); parent; parent = parent->parentWidget()) {
+            if (auto* scroll = qobject_cast<QScrollArea*>(parent)) {
+              scroll->ensureWidgetVisible(option, 0, 0);
+            }
+          }
+        }
+        qInfo().noquote() << QStringLiteral("Qt choice: clicked icon button '%1' in '%2'").arg(a.at(1), a.at(0));
+        option->click();
+        return;
+      }
+    }
     const QPointer<QComboBox> combo(found);
     const int row = combo ? combo->findText(a.at(1), Qt::MatchExactly | Qt::MatchCaseSensitive) : -1;
     const QPersistentModelIndex index = row >= 0 ? combo->model()->index(row, combo->modelColumn(), combo->rootModelIndex())
@@ -2493,6 +2655,142 @@ void TestDriver::run(const Step& step) {
     return;
   }
 
+  // --- Keys typed with a Russian keyboard layout (mitcad#5001): each Latin
+  // letter key as that layout types it, the Cyrillic letter at its place
+  // with the native codes this platform gives that place, so that the
+  // shortcuts match it by its place (KeyPosition.hpp).
+  if (name == QLatin1String("key-russian")) {
+    if (mac::test::active()) {
+      fail(line, QStringLiteral("key-russian requires the Qt UI"));
+      return;
+    }
+    m_lastPressed.clear();
+    std::vector<KeyPress> presses;
+    for (const QString& spec : a) {
+      KeyPress press;
+      QString error;
+      if (!parseKeySpec(spec, press.key, press.modifiers, press.text, error)) {
+        fail(line, error);
+        return;
+      }
+      const int letter = russianLetterAt(press.key);
+      if (letter == 0) {
+        fail(line, QStringLiteral("'%1' is no Latin letter key").arg(spec));
+        return;
+      }
+      const NativeKeyCode native = nativeCodeOf(platformNativeKeyCodes(), press.key);
+      press.key = letter;
+      press.nativeScanCode = native.scanCode;
+      press.nativeVirtualKey = native.virtualKey;
+      if (!press.text.isEmpty()) {
+        const QChar upper(static_cast<char16_t>(letter));
+        press.text = press.modifiers.testFlag(Qt::ShiftModifier) ? QString(upper) : QString(upper.toLower());
+      }
+      presses.push_back(press);
+    }
+    for (const KeyPress& press : presses) {
+      queue([this, press] { sendKey(press); });
+    }
+    return;
+  }
+
+  // --- Keys typed with a keyboard layout of the system (mitcad#5001,
+  // platform/KeyboardLayoutInput.hpp): key-layout <us|ru|ua> <keys…>, each
+  // a Latin letter or digit key without modifiers, typed at its place as
+  // the system's own layout data types it there. Windows and macOS deliver
+  // the keys through their own input path (Qt's key mapper makes the
+  // events); X11 and Wayland, whose events come from the server or the
+  // compositor, get them from the driver with the codes the system's XKB
+  // data gives. Each key is logged ("Key layout ru: the place of G …").
+  if (name == QLatin1String("key-layout")) {
+    if (mac::test::active()) {
+      fail(line, QStringLiteral("key-layout requires the Qt UI"));
+      return;
+    }
+    const QString layout = a.at(0);
+    if (!layout_input::knownLayout(layout)) {
+      fail(line, QStringLiteral("'%1' is no keyboard layout the driver knows (us, ru, ua)").arg(layout));
+      return;
+    }
+    m_lastPressed.clear();
+    std::vector<int> keys;
+    for (qsizetype index = 1; index < a.size(); ++index) {
+      KeyPress press;
+      QString error;
+      if (!parseKeySpec(a.at(index), press.key, press.modifiers, press.text, error)) {
+        fail(line, error);
+        return;
+      }
+      const bool latin =
+          (press.key >= Qt::Key_A && press.key <= Qt::Key_Z) || (press.key >= Qt::Key_0 && press.key <= Qt::Key_9);
+      if (!latin || press.modifiers != Qt::NoModifier) {
+        fail(line, QStringLiteral("'%1' is no Latin letter or digit key without modifiers").arg(a.at(index)));
+        return;
+      }
+      // Read now: a layout the system does not have fails the step at once.
+      layout_input::LayoutKey typed;
+      if (!layout_input::layoutKeyAt(layout, press.key, typed, error)) {
+        fail(line, error);
+        return;
+      }
+      keys.push_back(press.key);
+    }
+    const auto logTyped = [layout](int key, const layout_input::LayoutKey& typed) {
+      qInfo().noquote() << QStringLiteral("Key layout %1: the place of %2 (native scan code %3, native virtual key "
+                                          "%4) types U+%5 (%6)")
+                               .arg(layout, QString(QChar(static_cast<char16_t>(key))),
+                                    QString::number(typed.nativeScanCode),
+                                    QString::number(typed.nativeVirtualKey),
+                                    QString::number(typed.key, 16).toUpper().rightJustified(4, QLatin1Char('0')),
+                                    typed.text);
+    };
+    // The top-level window of the widget that takes the keys (a popup's
+    // own, the command search's), whose native window gets them.
+    const auto keyWindow = [this]() -> QWindow* {
+      QWidget* window = nullptr;
+      QWidget* receiver = keyReceiver(window);
+      if (receiver == nullptr) {
+        return nullptr;
+      }
+      return receiver->window()->windowHandle();
+    };
+    if (layout_input::postsNativeKeys()) {
+      for (const int key : keys) {
+        queue([this, layout, key, line, logTyped, keyWindow] {
+          layout_input::LayoutKey typed;
+          QString error;
+          if (!layout_input::postKey(keyWindow(), layout, key, typed, error)) {
+            fail(line, error);
+            return;
+          }
+          logTyped(key, typed);
+        });
+      }
+      // On the next tick, after the event loop has taken the posted keys
+      // (Windows translates them with the layout as it takes them).
+      queue([keyWindow] { layout_input::endKeys(keyWindow()); });
+    } else {
+      for (const int key : keys) {
+        queue([this, layout, key, line, logTyped] {
+          layout_input::LayoutKey typed;
+          QString error;
+          if (!layout_input::layoutKeyAt(layout, key, typed, error)) {
+            fail(line, error);
+            return;
+          }
+          logTyped(key, typed);
+          KeyPress press;
+          press.key = typed.key;
+          press.text = typed.text;
+          press.nativeScanCode = typed.nativeScanCode;
+          press.nativeVirtualKey = typed.nativeVirtualKey;
+          sendKey(press);
+        });
+      }
+    }
+    return;
+  }
+
   // --- A key held on its own, and a chord with it (mitcad#1421: Ctrl held
   // alone hides a command's preview; Ctrl+Z and Ctrl+S show it again)
   if (name == QLatin1String("key-down") || name == QLatin1String("key-up") || name == QLatin1String("key-chord")) {
@@ -2518,6 +2816,14 @@ void TestDriver::run(const Step& step) {
     down.modifiers |= own;
     KeyPress up = held;
     up.modifiers &= ~own;
+    if (held.key == Qt::Key_Alt && name != QLatin1String("key-chord")) {
+      // Alt as the platforms deliver it (mitcad#4101): QKeyEvent::modifiers()
+      // flips a modifier key's own modifier, so the press is made without
+      // Alt to read as Alt held, and the release with it to read as none;
+      // the menu filter takes only such a press for Alt alone.
+      down.modifiers &= ~own;
+      up.modifiers |= own;
+    }
     if (name == QLatin1String("key-down")) {
       queue([this, down] { sendKeyHalf(down, true); });
       return;
@@ -2648,8 +2954,8 @@ void TestDriver::run(const Step& step) {
     queue([this, at, notches, modifiers] { sendWheel(at, qRound(notches), modifiers); });
   } else if (name == QLatin1String("click-logged") || name == QLatin1String("dblclick-logged") ||
              name == QLatin1String("dialog-click-logged") || name == QLatin1String("dialog-dblclick-logged") ||
-             name == QLatin1String("click-pick")) {
-    const bool pick = name == QLatin1String("click-pick");
+             name == QLatin1String("click-pick") || name == QLatin1String("dblclick-pick")) {
+    const bool pick = name == QLatin1String("click-pick") || name == QLatin1String("dblclick-pick");
     QRegularExpression re;
     if (!regex(pick ? QStringLiteral("^Pick (?:.*)(?:%1)").arg(a.at(0)) : a.at(0), re)) {
       return;
@@ -2662,7 +2968,10 @@ void TestDriver::run(const Step& step) {
       return;
     }
     const bool dialog = name.startsWith(QLatin1String("dialog-"));
-    const int clicks = name == QLatin1String("dblclick-logged") || name == QLatin1String("dialog-dblclick-logged") ? 2 : 1;
+    const int clicks = name == QLatin1String("dblclick-logged") || name == QLatin1String("dialog-dblclick-logged") ||
+                               name == QLatin1String("dblclick-pick")
+                           ? 2
+                           : 1;
     if (mac::test::active() && !pick && clicks == 1 && button == Qt::LeftButton &&
         modifiers == Qt::NoModifier && a.at(0).contains(QStringLiteral(" input "))) {
       const auto identifier = std::make_shared<QString>();
@@ -2739,6 +3048,34 @@ void TestDriver::run(const Step& step) {
                 queueDialogDrag(*at + QPoint(qRound(d0), qRound(d1)), *at + QPoint(qRound(d2), qRound(d3)));
               },
               targetWindow());
+  } else if (name == QLatin1String("dialog-drag-between")) {
+    // dialog-drag-between <from regex> <to regex> [dy]: the left button
+    // pressed on the first logged place, moved in steps to the second (dy
+    // pixels below it) and let go there, in the dialog (mitcad#4501: a
+    // Parameters table drag, which runs Qt's own drag loop from its first
+    // move on; the moves and the release reach it as the platform's do).
+    QRegularExpression first;
+    QRegularExpression second;
+    if (!regex(a.at(0), first) || !regex(a.at(1), second)) {
+      return;
+    }
+    double dy = 0;
+    if (a.size() > 2 && !toNumber(a.at(2), dy)) {
+      fail(line, QStringLiteral("dialog-drag-between <from regex> <to regex> [dy]"));
+      return;
+    }
+    const auto from = std::make_shared<QPoint>();
+    const auto to = std::make_shared<QPoint>();
+    whenReady(
+        [this, first, second, from, to, dy] {
+          if (!loggedPoint(first, 0, *from) || !loggedPoint(second, 0, *to)) {
+            return false;
+          }
+          *to += QPoint(0, qRound(dy));
+          return true;
+        },
+        6, QStringLiteral("no place logged for '%1' or '%2'").arg(a.at(0), a.at(1)),
+        [this, from, to] { queueDialogDrag(*from, *to); }, targetWindow());
   } else if (name == QLatin1String("drag-logged") || name == QLatin1String("drag-from")) {
     const bool relative = name == QLatin1String("drag-from");
     QRegularExpression first;
@@ -2857,6 +3194,25 @@ void TestDriver::run(const Step& step) {
         mainWindow);
 
     // --- The mouse at sketch points
+  } else if (name == QLatin1String("command-now")) {
+    // As a key or a menu entry while a job computes the model (mitcad#4673:
+    // Send Feedback during a preview that does not end): the action as it
+    // is enabled now, without waiting for the model.
+    QAction* action = mainWindow->findChild<QAction*>(QStringLiteral("command_") + a.at(0));
+    if (action == nullptr) {
+      fail(line, QStringLiteral("no command '%1'").arg(a.at(0)));
+      return;
+    }
+    if (!action->isEnabled()) {
+      fail(line, QStringLiteral("the command '%1' is not enabled").arg(a.at(0)));
+      return;
+    }
+    const QPointer<QAction> target(action);
+    queue([target] {
+      if (target != nullptr) {
+        target->trigger();
+      }
+    });
   } else if (name == QLatin1String("command")) {
     QAction* action = mainWindow->findChild<QAction*>(QStringLiteral("command_") + a.at(0));
     if (action == nullptr) {
@@ -3011,13 +3367,18 @@ void TestDriver::run(const Step& step) {
               }
             }
           }
-          const int slash = entry.indexOf(QLatin1Char('/'));
-          if (slash > 0) {
+          // A submenu whose own title has a slash ("Project / Intersect/
+          // Intersection Curve", mitcad#4713): each slash in turn.
+          for (int slash = entry.indexOf(QLatin1Char('/')); slash > 0;
+               slash = entry.indexOf(QLatin1Char('/'), slash + 1)) {
             const QString head = entry.left(slash);
             for (QAction* action : menu->actions()) {
+              // By its text before a tab, or whole with what follows the
+              // tab ("Appearance\tfx/More…": the fx mark shown, mitcad#4924).
+              const QString shown = plainText(action->text());
               if (action->menu() != nullptr && action->isEnabled() &&
-                  plainText(action->text()).section(QLatin1Char('\t'), 0, 0).compare(plainText(head),
-                                                                                  Qt::CaseInsensitive) == 0) {
+                  (shown.section(QLatin1Char('\t'), 0, 0).compare(plainText(head), Qt::CaseInsensitive) == 0 ||
+                   shown.compare(plainText(head), Qt::CaseInsensitive) == 0)) {
                 m_found = action;
                 *rest = entry.mid(slash + 1);
                 return true;
@@ -3216,7 +3577,35 @@ void TestDriver::run(const Step& step) {
     }
     const bool ever = name == QLatin1String("expect-ever");
     const int from = ever ? 0 : m_mark;
-    whenReady([this, re, from] { return findLine(re, from) >= 0; }, limit,
+    // On a failure, the last line that begins as the regex does (mitcad#5246):
+    // the state the app logged instead shows in the failure message.
+    QString begins = a.at(0);
+    if (begins.startsWith(QLatin1Char('^'))) {
+      begins.remove(0, 1);
+    } else {
+      begins.clear();
+    }
+    const qsizetype special = begins.indexOf(QRegularExpression(QStringLiteral("[\\\\.*+?\\[\\](){}|$^]")));
+    if (special >= 0) {
+      begins.truncate(special);
+    }
+    const qsizetype colon = begins.indexOf(QStringLiteral(": "));
+    if (colon >= 0) {
+      begins.truncate(colon + 2);
+    }
+    const QRegularExpression like(begins.size() >= 8
+                                      ? QStringLiteral("^") + QRegularExpression::escape(begins)
+                                      : QString());
+    whenReady([this, re, from, like] {
+      if (findLine(re, from) >= 0) {
+        return true;
+      }
+      QString nearest;
+      if (!like.pattern().isEmpty() && findLastLine(like, from, &nearest) >= 0) {
+        m_waitDetail = QStringLiteral("the last line like it: '%1'").arg(nearest);
+      }
+      return false;
+    }, limit,
               QStringLiteral("'%1' is not in the log%2").arg(a.at(0), ever ? QString() : QStringLiteral(" since the mark")));
   } else if (name == QLatin1String("expect-no-log") || name == QLatin1String("expect-never")) {
     QRegularExpression re;

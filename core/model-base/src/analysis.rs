@@ -106,6 +106,14 @@ pub struct Measurement {
     /// A face's total boundary length (mitcad#3551): its outer boundary
     /// and every hole's added together, each edge once, seams left out.
     pub boundary_length: Option<f64>,
+    /// A face with holes, planar (mitcad#4132) or curved (mitcad#4688):
+    /// its outer boundary's length (on a curved face the rims that go
+    /// through and a trimmed patch's outline; 0 on a closed surface with
+    /// cutouts alone) and its holes' boundaries added together, by
+    /// `boundary_length`'s rules, the two adding up to it; None for a face
+    /// without holes and anything else.
+    pub outer_boundary_length: Option<f64>,
+    pub inner_boundary_length: Option<f64>,
 }
 
 /// Between two selections.
@@ -163,9 +171,36 @@ pub struct CompareOptions {
     /// Leave out the boolean differences when every point was sampled and
     /// none lies farther than this from the other side, mm (0: never):
     /// of nearly coincident bodies they are slow and say little more
-    /// (mitcad#69).
+    /// (mitcad#69). Infinite: always left out, also where not every point
+    /// was sampled (bodies whose measures agree, mitcad#4917).
     pub booleans_above: f64,
+    /// The second side's faces narrower than this, mm (their area at most
+    /// this times their box's diagonal), and the vertices and edges that
+    /// bound such a face (also where they bound another face too), give no
+    /// sample points (0: every face does): a sliver's points measure its
+    /// length, not its width (mitcad#5097: its boundary's too).
+    /// [`Kernel::compare_shapes`] only; the .f3d import's final comparison
+    /// leaves out the stored body's slivers so (mitcad#5063).
+    ///
+    /// [`Kernel::compare_shapes`]: crate::kernel::Kernel::compare_shapes
+    pub b_sliver_width: f64,
+    /// A point found this near a face of the other side, mm, is measured:
+    /// no other face or edge is tried for a nearer one (its distance is one
+    /// to a point of the other side, so never less than the true one, and
+    /// it is at most this; 0: always the nearest).
+    /// [`Kernel::compare_shapes`] only. A point lying farther than it took
+    /// every face and edge whose box held it: the .f3d import's final
+    /// comparison asks a tenth of its geometric tolerance, as the bodies
+    /// of the replay often lie a stored value's rounding off the file's
+    /// (0.0001 mm), everywhere on some faces (mitcad#5394).
+    ///
+    /// [`Kernel::compare_shapes`]: crate::kernel::Kernel::compare_shapes
+    pub resolution: f64,
 }
+
+/// The default [`CompareOptions::resolution`], mm (the geometry's own
+/// default, `geometry/analysis/include/mitcad/analysis/compare.hpp`).
+pub const COMPARE_RESOLUTION: f64 = 1e-5;
 
 impl Default for CompareOptions {
     fn default() -> Self {
@@ -175,6 +210,8 @@ impl Default for CompareOptions {
             step_body: None,
             seconds: None,
             booleans_above: 0.0,
+            b_sliver_width: 0.0,
+            resolution: COMPARE_RESOLUTION,
         }
     }
 }
@@ -186,7 +223,15 @@ pub struct Deviation {
     pub rms: f64,
     /// The sample with the largest distance.
     pub at: Vec3,
+    /// The points measured, of `points` sampled: fewer when the time
+    /// limit cut them short (mitcad#4992).
     pub samples: usize,
+    pub points: usize,
+    /// Every face with a point had one measured: the points come one on
+    /// each face first, so a measure cut short has still seen every face.
+    pub every_face: bool,
+    /// How long the points took to measure, s.
+    pub seconds: f64,
 }
 
 /// Mitcad's bodies (A) against a STEP file (B).
@@ -203,7 +248,11 @@ pub struct Comparison {
     pub relative_difference: Option<f64>,
     pub a_to_b: Deviation,
     pub b_to_a: Deviation,
+    /// Of the points measured: a lower bound of the largest distance when
+    /// not `complete`.
     pub max_deviation: f64,
+    /// Every point of both sides measured (mitcad#4992).
+    pub complete: bool,
     /// The largest difference of the bounding box corners, mm.
     pub bounds_difference: f64,
 }

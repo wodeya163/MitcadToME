@@ -24,6 +24,7 @@ use crate::{CamError, Machine};
 fn program(coolant: Coolant) -> Program {
     let mut p = Program::new("Bracket", 15.0);
     p.operations.push(ProgramOp {
+        copy: None,
         name: "Contour 1".into(),
         tool: Tool::flat_end_mill(1, 6.0),
         spindle_rpm: 18000.0,
@@ -56,8 +57,10 @@ fn program(coolant: Coolant) -> Program {
             ],
             ..Toolpath::default()
         },
+        notes: String::new(),
     });
     p.operations.push(ProgramOp {
+        copy: None,
         name: "Drill (5 mm)".into(),
         tool: Tool::flat_end_mill(2, 3.0),
         spindle_rpm: 10000.0,
@@ -78,6 +81,7 @@ fn program(coolant: Coolant) -> Program {
             ],
             ..Toolpath::default()
         },
+        notes: String::new(),
     });
     p
 }
@@ -104,7 +108,9 @@ fn machine(changer: ToolChanger) -> Machine {
         zones: vec![],
         tool_changer: changer,
         park: Some([5.0, 790.0, -2.0]),
+        table: None,
         lathe: None,
+        tool_change_z: None,
     }
 }
 
@@ -174,7 +180,8 @@ fn every_copy_writes_as_its_dialect() {
         .filter(|id| MyPost::from_builtin(id, "").is_ok())
         .collect();
     // Every milling dialect, MillenniumOS and Estlcam too (mitcad#2880),
-    // but the classic Haas control's (mitcad#2901): its moves across in X
+    // MASSO G3 with its dwell in milliseconds (mitcad#5414), but the
+    // classic Haas control's (mitcad#2901): its moves across in X
     // and Y together as G1 and its dwell's decimal point are more than a
     // post of your own holds.
     assert_eq!(
@@ -202,7 +209,8 @@ fn every_copy_writes_as_its_dialect() {
             "linuxcnc",
             "carvera",
             "carvera_air",
-            "estlcam"
+            "estlcam",
+            "masso"
         ]
     );
     // The options, and probing the work zero (MillenniumOS' G6600).
@@ -719,8 +727,8 @@ fn a_new_linuxcnc_copy_selects_the_next_tool_and_older_copies_keep_none() {
     let controller = machine(ToolChanger::Controller);
     let p = program(Coolant::Flood);
     let text = post_milling(&p, &copy, &PostSettings::default(), Some(&controller)).unwrap();
-    assert!(text.contains("\nT1 M6\nG43 H1\nT2\nG0 Z15\n"), "{text}");
-    assert!(text.contains("\nT2 M6\nG43 H2\nG0 Z15\n"), "{text}");
+    assert!(text.contains("\nT1 M6\nG43 H1\nT2\nS18000 M3\n"), "{text}");
+    assert!(text.contains("\nT2 M6\nG43 H2\nS10000 M3\n"), "{text}");
     let off = PostSettings {
         preload_next_tool: Some(false),
         ..PostSettings::default()
@@ -750,7 +758,7 @@ fn a_new_linuxcnc_copy_selects_the_next_tool_and_older_copies_keep_none() {
     edited.preload = vec!["(Next: {name})".into(), "T{tool}".into()];
     let named = post_milling(&p, &edited, &PostSettings::default(), Some(&controller)).unwrap();
     assert!(
-        named.contains("\nG43 H1\n(Next: 3 mm flat end mill)\nT2\nG0 Z15\n"),
+        named.contains("\nG43 H1\n(Next: 3 mm flat end mill)\nT2\nS18000 M3\n"),
         "{named}"
     );
     // A value a tool change does not have is refused in words.
@@ -763,5 +771,331 @@ fn a_new_linuxcnc_copy_selects_the_next_tool_and_older_copies_keep_none() {
     for id in ["grbl", "mach3", "mach4", "estlcam", "carvera"] {
         let value = serde_json::to_value(MyPost::from_builtin(id, "").unwrap()).unwrap();
         assert!(value["milling"].get("preload").is_none(), "{id}");
+    }
+}
+
+#[test]
+fn a_new_linuxcnc_copy_starts_at_machine_zero_and_older_copies_write_as_before() {
+    let p = program(Coolant::Off);
+    let settings = PostSettings::default();
+    let copy = MyPost::from_builtin("linuxcnc", "").unwrap();
+    let mut saved = serde_json::to_value(&copy).unwrap();
+    assert_eq!(saved["milling"]["first_retract"], json!(["G53 G0 Z0"]));
+    let text = post_milling(&p, copy.milling.as_ref().unwrap(), &settings, None).unwrap();
+    assert!(text.contains("\nG54\nG53 G0 Z0\n"), "{text}");
+    // A copy saved before: no such line, and G49 in its header.
+    let milling = saved["milling"].as_object_mut().unwrap();
+    milling.remove("first_retract");
+    milling["header"][0] = json!("G17 G90 G94 G40 G49 G80");
+    let older = MyPost::parse(&saved).unwrap().milling.unwrap();
+    let text = post_milling(&p, &older, &settings, None).unwrap();
+    assert!(text.contains("G40 G49 G80\n"), "{text}");
+    assert!(text.contains("\nG54\nG0 Z15\n"), "{text}");
+    // It names no values.
+    let mut edited = copy.milling.unwrap();
+    edited.first_retract = vec!["G53 G0 Z{length}".into()];
+    assert_eq!(
+        edited.validate().unwrap_err(),
+        "A line of the post's first move up names a value in braces that this part does not have."
+    );
+    for id in ["grbl", "grblhal", "estlcam", "carvera"] {
+        let value = serde_json::to_value(MyPost::from_builtin(id, "").unwrap()).unwrap();
+        assert!(value["milling"].get("first_retract").is_none(), "{id}");
+    }
+}
+
+// No first move up, and the first tool's clearance (mitcad#4319).
+
+/// A metric post as reported: the changer's `T M06`, then the length
+/// offset at a clearance of 50.8 mm, written as a number (`before`).
+fn reported_post() -> MillTemplate {
+    let mut post = copy_of("mach3");
+    post.first_retract = Vec::new();
+    post.tool_change = vec!["T{tool} M06".into()];
+    post.length_offset = vec!["G43 H{tool} Z50.8".into()];
+    post
+}
+
+/// The reported post with the first move up disabled and the length
+/// offset's height as `{clearance}`.
+fn without_first_move_up() -> MillTemplate {
+    let mut post = reported_post();
+    post.first_retract_disabled = true;
+    post.length_offset = vec!["G43 H{tool} Z{clearance}".into()];
+    post.offset_clearance = Some(50.8);
+    post
+}
+
+/// The reporter's metric example: with the first move up disabled the
+/// program writes no move before the first tool change; the change, the
+/// length offset at the clearance, the move across to the entry at that
+/// height and the descent to the operation's entry height follow in this
+/// order, without the two `G0 Z15` the post wrote before (before the
+/// change and after the length offset). Later tool changes write what they
+/// wrote; in inches the clearance is in inches; without a length offset
+/// the first tool goes up to the safe height as before.
+#[test]
+fn a_disabled_first_move_up_keeps_the_first_tool_s_clearance_to_its_entry() {
+    let changer = machine(ToolChanger::Controller);
+    let p = program(Coolant::Off);
+    let settings = PostSettings::default();
+    let old = post_milling(&p, &reported_post(), &settings, Some(&changer)).unwrap();
+    assert!(
+        old.contains("\nG54\nG0 Z15\n(Contour 1)\nT1 M06\nG43 H1 Z50.8\nG0 Z15\nS18000 M3\n"),
+        "{old}"
+    );
+    let post = without_first_move_up();
+    let text = post_milling(&p, &post, &settings, Some(&changer)).unwrap();
+    let start: Vec<&str> = text.lines().skip_while(|l| *l != "G54").take(9).collect();
+    assert_eq!(
+        start,
+        [
+            "G54",
+            "(Contour 1)",
+            "T1 M06",
+            "G43 H1 Z50.8",
+            "S18000 M3",
+            "G4 P2.5",
+            // Across at the clearance, then down to the entry height.
+            "G0 X10 Y0",
+            "G0 Z5",
+            "G1 Z-2 F300",
+        ],
+        "{text}"
+    );
+    let across = text.find("\nG0 X10 Y0\n").unwrap();
+    assert!(!text[..across].contains("G0 Z"), "{text}");
+    assert!(!text[..across].contains("G53"), "{text}");
+    // From the second tool change on, the program is the one written
+    // before: up to the safe height after its length offset.
+    let from_second = |t: &str| t[t.find("(Drill [5 mm])").unwrap()..].to_owned();
+    assert_eq!(from_second(&text), from_second(&old));
+    assert!(
+        text.contains("\nT2 M06\nG43 H2 Z50.8\nG0 Z15\nS10000 M3\n"),
+        "{text}"
+    );
+    // In inches: the same height in the program's units.
+    let inches = PostSettings {
+        units: Units::Inches,
+        ..PostSettings::default()
+    };
+    let text = post_milling(&p, &post, &inches, Some(&changer)).unwrap();
+    assert!(
+        text.contains(
+            "\nG54\n(Contour 1)\nT1 M06\nG43 H1 Z2\nS18000 M3\nG4 P2.5\nG0 X0.3937 Y0\nG0 Z0.1969\n"
+        ),
+        "{text}"
+    );
+    // No length offset written: no height to keep, up to the safe height
+    // after the change; still no move before it.
+    let no_offset = PostSettings {
+        tool_length_offset: Some(false),
+        ..PostSettings::default()
+    };
+    let text = post_milling(&p, &post, &no_offset, Some(&changer)).unwrap();
+    assert!(
+        text.contains("\nG54\n(Contour 1)\nT1 M06\nG0 Z15\nS18000 M3\n"),
+        "{text}"
+    );
+    // Each choice alone: disabled with the safe height after the length
+    // offset, or the clearance kept after a move up first.
+    let mut disabled_only = reported_post();
+    disabled_only.first_retract_disabled = true;
+    let text = post_milling(&p, &disabled_only, &settings, Some(&changer)).unwrap();
+    assert!(
+        text.contains("\nG54\n(Contour 1)\nT1 M06\nG43 H1 Z50.8\nG0 Z15\nS18000 M3\n"),
+        "{text}"
+    );
+    let mut clearance_only = without_first_move_up();
+    clearance_only.first_retract_disabled = false;
+    let text = post_milling(&p, &clearance_only, &settings, Some(&changer)).unwrap();
+    assert!(
+        text.contains("\nG54\nG0 Z15\n(Contour 1)\nT1 M06\nG43 H1 Z50.8\nS18000 M3\nG4 P2.5\nG0 X10 Y0\nG0 Z5\n"),
+        "{text}"
+    );
+}
+
+/// Both choices are saved and read back as they were; the disabled first
+/// move up is stored apart from empty lines (the safe height), and copies
+/// saved before (no such keys, or empty lines) write as before; what does
+/// not hold together is refused in words.
+#[test]
+fn the_first_move_up_choices_are_kept_and_refused_when_they_do_not_hold_together() {
+    let mut post = MyPost::from_builtin("mach3", "Router").unwrap();
+    post.milling = Some(without_first_move_up());
+    let saved = serde_json::to_value(&post).unwrap();
+    assert_eq!(saved["milling"]["first_retract_disabled"], json!(true));
+    assert_eq!(saved["milling"]["offset_clearance"], json!(50.8));
+    assert_eq!(
+        saved["milling"]["length_offset"],
+        json!(["G43 H{tool} Z{clearance}"])
+    );
+    assert!(saved["milling"].get("first_retract").is_none());
+    let text = serde_json::to_string_pretty(&saved).unwrap();
+    assert_eq!(MyPost::parse_text(&text).unwrap(), post);
+    // Off and none: the keys are left out, as in a copy saved before.
+    let copy = serde_json::to_value(MyPost::from_builtin("mach3", "").unwrap()).unwrap();
+    assert!(copy["milling"].get("first_retract_disabled").is_none());
+    assert!(copy["milling"].get("offset_clearance").is_none());
+    // A copy saved before with no first move up, or with empty lines: up to
+    // the safe height before the first change.
+    let p = program(Coolant::Off);
+    let mut older = copy.clone();
+    older["milling"]
+        .as_object_mut()
+        .unwrap()
+        .remove("first_retract");
+    let mut empty = copy;
+    empty["milling"]["first_retract"] = json!([]);
+    for value in [older, empty] {
+        let milling = MyPost::parse(&value).unwrap().milling.unwrap();
+        assert!(!milling.first_retract_disabled);
+        assert_eq!(milling.offset_clearance, None);
+        let text = post_milling(&p, &milling, &PostSettings::default(), None).unwrap();
+        assert!(
+            text.contains("\nG54\nG0 Z15\n(Contour 1)\nT1 M6\nG43 H1\nG0 Z15\n"),
+            "{text}"
+        );
+    }
+    // Disabled with lines of its own.
+    let mut both = without_first_move_up();
+    both.first_retract = vec!["G53 G0 Z0".into()];
+    assert_eq!(
+        both.validate().unwrap_err(),
+        "The post's first move up is disabled but has lines: clear its lines or turn Disabled off."
+    );
+    // {clearance} without a height, or where the length offset is not.
+    let mut unset = without_first_move_up();
+    unset.offset_clearance = None;
+    assert_eq!(
+        unset.validate().unwrap_err(),
+        "A line of the post's tool length offset names a value in braces that this part does not \
+         have."
+    );
+    let mut elsewhere = without_first_move_up();
+    elsewhere.tool_change = vec!["T{tool} M06 Z{clearance}".into()];
+    assert_eq!(
+        elsewhere.validate().unwrap_err(),
+        "A line of the post's tool change names a value in braces that this part does not have."
+    );
+    // A height its length offset does not go to (a number, or in a comment).
+    let not_named = "The post's length offset height is where its tool length offset takes the \
+                     tool: name {clearance} in a code line of the tool length offset.";
+    for lines in [
+        vec!["G43 H{tool} Z50.8"],
+        vec!["(Up to {clearance})", "G43 H{tool}"],
+    ] {
+        let mut edited = without_first_move_up();
+        edited.length_offset = lines.iter().map(|l| (*l).to_owned()).collect();
+        assert_eq!(edited.validate().unwrap_err(), not_named, "{lines:?}");
+    }
+    let mut endless = without_first_move_up();
+    endless.offset_clearance = Some(f64::INFINITY);
+    assert_eq!(
+        endless.validate().unwrap_err(),
+        "The post's length offset height must be a number."
+    );
+}
+
+/// The built-in dialects write no length offset height: their programs
+/// go up to the safe height after every length offset, as before.
+#[test]
+fn no_built_in_dialect_keeps_a_length_offset_height() {
+    for d in dialects() {
+        assert_eq!(d.length_offset_height(), None, "{}", d.id());
+    }
+}
+
+/// The MASSO G3 copy (mitcad#5414): its dwell in milliseconds, a drilling
+/// cycle's `G82 P` too, written as the built-in post writes them; a copy
+/// whose dwell is edited to seconds writes the cycle's dwell in seconds;
+/// its tool numbers 1 to 100.
+#[test]
+fn the_masso_copy_writes_its_dwells_in_milliseconds_and_keeps_its_tool_numbers() {
+    let copy = copy_of("masso");
+    assert_eq!(copy.dwell.as_deref(), Some("G4 P{milliseconds}"));
+    assert_eq!(copy.tool_numbers, Some([1, 100]));
+    assert!(copy.length_offset.is_empty());
+    let builtin = dialect("masso").unwrap();
+    let op = crate::ops::DrillOp {
+        dwell: 0.5,
+        min_peck: 0.0,
+        peck_reduction: 0.0,
+        points: vec![[30.0, 10.0], [10.0, 10.0]],
+        depths: crate::ops::Depths {
+            top: 0.0,
+            bottom: -9.0,
+            step_down: 3.0,
+        },
+        heights: crate::ops::Heights {
+            clearance: 10.0,
+            retract: 2.0,
+            feed: None,
+        },
+        peck: false,
+        chip_break: false,
+        canned_cycle: true,
+        cutting: crate::tool::Cutting {
+            spindle_rpm: 3000.0,
+            feed: 200.0,
+            plunge_feed: 150.0,
+        },
+        order: Default::default(),
+    };
+    let tool = Tool::flat_end_mill(3, 5.0);
+    let mut p = Program::new("Holes", 15.0);
+    p.operations.push(ProgramOp {
+        copy: None,
+        name: "Drill".into(),
+        tool: tool.clone(),
+        spindle_rpm: 3000.0,
+        spindle: SpindleDirection::Cw,
+        coolant: Coolant::Off,
+        toolpath: crate::ops::drill(&op, &tool).unwrap(),
+        notes: String::new(),
+    });
+    let m = machine(ToolChanger::Controller);
+    for canned_cycles in [true, false] {
+        let settings = PostSettings {
+            canned_cycles,
+            ..PostSettings::default()
+        };
+        let expected = post(&p, builtin.as_ref(), &settings, Some(&m)).unwrap();
+        let got = post_milling(&p, &copy, &settings, Some(&m)).unwrap();
+        assert_eq!(got, expected, "cycles {canned_cycles}");
+        // The spin-up dwell of 2.5 s.
+        assert!(got.contains("\nS3000 M3\nG4 P2500\n"), "{got}");
+        if canned_cycles {
+            assert!(got.contains(" Z-9 R2 P500 F150\n"), "{got}");
+        } else {
+            assert!(got.contains("\nG4 P500\n"), "{got}");
+        }
+    }
+    let mut seconds = copy.clone();
+    seconds.dwell = Some("G4 P{seconds}".into());
+    let text = post_milling(
+        &p,
+        &seconds,
+        &PostSettings {
+            canned_cycles: true,
+            ..PostSettings::default()
+        },
+        Some(&m),
+    )
+    .unwrap();
+    assert!(text.contains(" Z-9 R2 P0.5 F150\n"), "{text}");
+    assert!(text.contains("\nG4 P2.5\n"), "{text}");
+    // Milliseconds are a dwell's value only.
+    let mut misplaced = copy.clone();
+    misplaced.pause = vec!["G4 P{milliseconds}".into()];
+    assert!(misplaced.validate().is_err());
+    // Tool 101 refused by both, tool 100 written by both.
+    for (number, ok) in [(101, false), (100, true)] {
+        let mut q = program(Coolant::Flood);
+        q.operations[1].tool = Tool::flat_end_mill(number, 3.0);
+        let expected = post(&q, builtin.as_ref(), &PostSettings::default(), Some(&m));
+        let got = post_milling(&q, &copy, &PostSettings::default(), Some(&m));
+        assert_eq!(got.is_ok(), ok, "T{number}");
+        assert_eq!(outcome(got), outcome(expected), "T{number}");
     }
 }

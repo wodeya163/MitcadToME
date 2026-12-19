@@ -235,6 +235,12 @@ impl<'a> SketchEdit<'a> {
         owner: FeatureUid,
         owner_name: &str,
     ) -> Self {
+        // Texts whose numbers follow parameters as the parameters put them
+        // now (mitcad#4328), which may have changed since the last edit.
+        let mut def = def;
+        if !def.text_numbers.is_empty() {
+            def.refresh_text_numbers(params);
+        }
         let next_entity = def.next_entity().0;
         let next_constraint = def.next_constraint().0;
         Self {
@@ -407,6 +413,20 @@ impl<'a> SketchEdit<'a> {
         match self.def.entity(id).map(|e| &e.kind) {
             Some(EntityKind::Point { at }) => Ok(*at),
             _ => Err(format!("point p{} does not exist", id.0)),
+        }
+    }
+
+    /// The position of a point, or of the midpoint of a line or an arc
+    /// (`c4:mid`, mitcad#4587) where its points are stored.
+    pub fn position(&self, r: crate::Ref) -> Result<[f64; 2], String> {
+        match r {
+            crate::Ref::Point(id) => self.at(id),
+            crate::Ref::Mid(curve) => {
+                let e = self.curve(curve)?;
+                crate::solve::mid_position(&e.kind, |u| self.at(u).ok())
+                    .ok_or_else(|| format!("{r} is not the midpoint of a line or an arc"))
+            }
+            crate::Ref::Curve(_) => Err(format!("{r} is not a point")),
         }
     }
 
@@ -936,6 +956,10 @@ impl<'a> SketchEdit<'a> {
         // An offset whose other side went is an offset to one side
         // (mitcad#3215).
         self.unpair_gone();
+        // The constraints and dimensions of control polygon segments the
+        // edit removed (Insert Point between their two control points) go
+        // with them (mitcad#4706).
+        self.drop_lost_segments();
         // Equation curves where their formulas put them with the values
         // now, those that are no longer fit point splines without their
         // formulas (mitcad#2237); what the evaluation warns of it tells.
@@ -974,6 +998,12 @@ impl<'a> SketchEdit<'a> {
             } else {
                 self.refit_solved(fitted, solved)?
             };
+            // Linked Convert to Curve splines stored as fitted again from
+            // their pieces, or their records marked out of date
+            // (mitcad#4153).
+            if !self.def.curve_fits.is_empty() {
+                self.settle_curve_fits(&solved);
+            }
             // Guided copies stay within their guide line or arc
             // (mitcad#3525).
             self.check_guides()?;

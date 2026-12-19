@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: MIT
+# A bracket of three components with its reference designs (98 items,
+# mitcad#343, mitcad#1336, mitcad#1341, mitcad#1345). The pin's foot
+# (#51) is rounded where the sides of the plate's rounded end, tangent to
+# the pin, end it (port patch 0911): parametric on the replay, the pin
+# and the plate's end one face (the join of a closed face with an open
+# piece of its surface) and the rounding's ends cut by the corner (port
+# patch 1290). The fin's top (#87, port patches 0980, 1020 and 1300 to
+# 1302) is rounded on the replay's body, its edges read by their names,
+# and runs on past the vertices at the fin's end face, which goes on
+# from the top tangentially, cut by that face (port patch 1310). The
+# fin's end (#89, radius 1) is rounded on the replay's body: its sides'
+# roundings walk on past the top over the end face's surface beyond the
+# profile stretch it is made of (port patch 1311). The rounding of the
+# plate's side outlines (#91, radius 0.3) is rounded on the replay's
+# body: its walk along an earlier rounding of the plate's top edge ends
+# in a point where that rounding vanishes into the side, and that end
+# keeps the walk's parameter (port patch 1320). A cut in another
+# component (#66), an extrusion of a face of that component's body, goes
+# on 0.0043 mm into the plate's face at y = 11.75 (its part in the
+# plate's component, #97): the part's profile is that face as #66 found
+# it, a sketch made before #66's cut (mitcad#1347), so the plate gets the
+# file's shallow step there. The step ends the tangent chain of the
+# rounding after #91 (#92, radius 0.3) at the step's edge, as the
+# file's does: without it the rounding ran on round the corner below,
+# up to 0.12 mm off the file's, and #95, which rounds the step's edges,
+# had no edge there to round. #92's edges are read by their names and
+# #95 builds on the replay's body.
+# The rounding of #30 (radius 3 along a wall's foot on a rod, past the
+# wall's concave arcs of 1.25) closes each corner with the arc's own
+# rolling ball, as the file does (port patch 1380, mitcad#1371);
+# parametric and verified, its edges and #31's inferred from the
+# history (the file's edge along the rod is two edges at x = 0, the
+# replay's one). With #30 built, the replay reaches #38 on its own body,
+# whose torus face lies on a trimmed surface (port patch 1381), and #92
+# on its own body: the same faces as the file's within 1e-6 mm, on
+# surfaces parametrized otherwise. There #92's rounding (0.3) ends over
+# the sloped face and a groove's cylinder of 13.5 at x = 7, z = 20,
+# whose edge's ellipse runs past the end of its first period: the end
+# takes its crossing in the edge's period (port patch 1460,
+# mitcad#1395), and #92 builds on the replay's body without the retry
+# on the file's state 62.
+# The roundings of the plate's rim after its chamfer #86 (#87, 0.2 along
+# twelve edges, and #89) roll on past their chains' top ends, where the
+# rim strip meets an end face at a slight angle, inside the plate's
+# material as the file's do (1.24 mm, six contacts; mitcad#4231, after
+# the refusal of such run-ons was taken out, mitcad#4091); #87's 30 new
+# faces lie on the file's within 0.01 mm, and #95 builds on the
+# replay's body.
+# The hook's first sketch (#17, the reference design 99ef321f's #1) is
+# parametric with every dimension active (mitcad#4391), its smooth joins
+# held tangent from the first solve on, and no item goes through a retry
+# on the file's state; its smooth joins to projections of model edges are
+# held too (without them #87 ran past its share and went through the
+# retry). #92's rounding ends at the slot wall's 4.3 µm step in a quarter
+# torus cut by the stepped-back wall; that cut is computed in its exact
+# form (port patch 4469, mitcad#4469), so the end no longer depends on the
+# direction the rounding runs (it came out flat one way on a body 1e-5 mm
+# from this one, and #95 by its names then went 0.37 mm wrong); #95 finds
+# its edges by their names.
+# The plate's rim rounding with 1 (#88, a tangent chain of nine edges
+# between cones and tori about two axes) builds its four pieces between a
+# cone and a coaxial torus as exact tori, as the file stores them (port
+# patch 4679); its three short pieces stay walked. The rounding with 0.86
+# after it (#90) then also rounds the chain of seven short edges where
+# the extruded side wall meets the rim's roundings, against those tori
+# (on the walked pieces it left the body open and came in without them,
+# 149 faces): 152 faces as the file's state, and the plate 229 as the
+# file's (mitcad#4823).
+# Final bodies against the stored ones (mitcad#4794, the checks of
+# 14.12.2026): a body 51 faces against 50, revolved faces left in halves
+# on the way as in 99ef321f (mitcad#4831), the one face of the face
+# difference, so the plate's 229 faces are checked exactly. The plate's
+# 0.026 mm (0.02569 in this row's check of 15.12.2026; mitcad#4830,
+# mitcad#5118) is the rounding
+# #37 (Fillet11, 0.8 along ten edges of the tab's end face; the trace's
+# item 38). At x = -7 and 7 its edge along the profile's convex corner
+# arc, tighter than its ball, gets a B-spline face of 1.204 mm2 where the
+# file's is 1.079 mm2, 0.031 and 0.028 mm off; beside it the rounding of
+# the side plane's edge is a cylinder of 1.830 mm2 (the file's 1.926) and
+# the next side's a torus of 2.398 mm2 (the file's 2.455). Both maxima of
+# the final comparison lie in that face's box: the replay's samples
+# 0.0241 mm off at x = -6.67, y = 22.09, z = 160.45, the file's 0.0257 mm
+# at x = -6.62, y = 21.73, z = 160.34. The bodies before #37 lie equally
+# far from its worst points (0.159 and 0.156 mm), so #37 is the first
+# item that departs there. It is the corner of 547b68ad's #56: port patch
+# 4997 builds it as the file does (on 15.12.2026, with the patch in dev,
+# #37's new faces lay on the file's within 0.01 mm in the import's own
+# check, and run on the file's own state before it, its corner face was
+# 1.080 mm2 and 0.001 mm off; DRAW on the dumped states, mitcad#5047).
+# The patch was taken out of dev again for two regressions of other
+# roundings and comes back with mitcad#4997. With it (the traced import
+# of mitcad#5047), the plate's largest distance was 0.024 mm, all of it
+# at one end of the rounding #38 (radius 2, the tab's start face along
+# its bottom edge, which goes on tangentially into the profile's corner
+# arcs of 0.5): at x = -6.5 the file's rounding stops 0.16 mm short of
+# the edge's end, keeping the sharp corner and a sliver of the start face
+# (0.0024 mm2), while at x = 6.5 it runs to the end, as the replay's does
+# at both; the rounding run on the file's own state before it gives the
+# replay's faces (DRAW on the dumped states, mitcad#5047, mitcad#5097).
+# The edge piece and its inner end bound the sliver and the face beside
+# it; a sliver's boundary gives the surface deviation no points, as its
+# interior does not (mitcad#5097; the 0.0257 mm at #37's corner is the
+# same with and without those points).
+# #90 gives the file's 152 faces within 0.0003 mm.
+# The body's full round #74 (radius 1) runs over the corner of an earlier
+# full round of the same radius: a quarter sphere of 3.142 mm2, walked as
+# a B-spline. Taken as a sphere about a cylinder's axis beside it, a pole
+# lay in the middle of the other cylinder's edge and the converted body
+# did not check valid; the sphere's poles are now kept off the face
+# (mitcad#5099). The one face of the face difference is the round's half
+# cylinder of 1.206 mm2 beside that corner, two quarter cylinders on the
+# replay that share one vertex and no edge, so the join of faces on one
+# surface leaves them; the file's half cylinder spans the same stretch,
+# the corner is not made otherwise.
+face difference: 1
+surface deviation: 0.026
+parametric: #17,#30,#51,#87,#89,#91,#92,#95,#97
+inferred: #5,#11,#24,#30,#31,#39,#85,#86,#90
+check time: 120
+# After its replay (mitcad#5256): the trace's cuts of the final bodies,
+# without limits, took 67 s after the replay before mitcad#4793; after it
+# 19-31 s (15.12.2026), most of them the comparison of one large body
+# with the stored one (14.6 s for a body of 229 faces, the plate's count).
+# On a loaded check 56.46 s (bundle-dev-993, time scale 3; the plate's
+# comparison 41.47 s, 40.20 s of it the volumes and the boolean
+# differences): its booleans never finish within the comparison's time,
+# which stretches with the load, so the design is over its target, a note,
+# until mitcad#5280 fixes that cause.
+after the replay: 15

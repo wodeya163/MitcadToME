@@ -432,26 +432,19 @@ public:
   // next draws it (uploadRows, in ProbeBefore), together with the rows
   // changed meanwhile; the texture keeps its revision, so OCCT uploads
   // nothing itself. False where the picture cannot take them (none drawn
-  // yet, another size or format, rows not packed): the whole picture goes
-  // up with setImage.
+  // yet, another size or format, rows not packed, pixels that are not the
+  // ones OCCT reads, a conversion that could not allocate its rows:
+  // writeRows, mitcad#4675): the whole picture goes up with setImage.
   bool setRows(const QImage& canvas, const PictureRows& rows, bool rgba) {
-    if (m_texture.IsNull() || m_pixels.IsNull() || m_image.isNull() || m_image.size() != canvas.size() ||
-        canvas.format() != QImage::Format_ARGB32_Premultiplied ||
-        (m_pixels->Format() == Image_Format_RGBA) != rgba || m_image.depth() != 32 ||
-        m_image.bytesPerLine() != static_cast<qsizetype>(m_image.width()) * 4 || rows.empty() || rows.top < 0 ||
-        rows.bottom > m_image.height()) {
+    if (m_texture.IsNull() || m_pixels.IsNull() || (m_pixels->Format() == Image_Format_RGBA) != rgba) {
       return false;
     }
-    const QImage band(canvas.constScanLine(rows.top), canvas.width(), rows.count(), canvas.bytesPerLine(),
-                      QImage::Format_ARGB32_Premultiplied);
     // OCCT blends straight alpha: B, G, R, A in memory (ARGB32 on
-    // little-endian machines) or R, G, B, A, as setImage's pictures.
-    const QImage straight = band.convertToFormat(rgba ? QImage::Format_RGBA8888 : QImage::Format_ARGB32);
-    const auto bytes = static_cast<std::size_t>(m_image.width()) * 4;
-    // The picture's own pixels, which OCCT reads (m_pixels wraps them): not
-    // shared, so scanLine() copies nothing.
-    for (int row = 0; row < rows.count(); ++row) {
-      std::memcpy(m_image.scanLine(rows.top + row), straight.constScanLine(row), bytes);
+    // little-endian machines) or R, G, B, A, as setImage's pictures; into
+    // the picture's own pixels, which OCCT reads (m_pixels wraps them).
+    if (!writeRows(canvas, rows, rgba ? QImage::Format_RGBA8888 : QImage::Format_ARGB32, m_image,
+                   m_pixels->Data())) {
+      return false;
     }
     PaintLayerProbe& p = *m_probe;
     const PictureRows pending = p.rowsNew ? PictureRows{p.rowsTop, p.rowsBottom} : PictureRows{};
@@ -664,8 +657,7 @@ void ViewPaintLayer::setShown(bool shown) {
   // The picture's pixels and texture are not kept while it is not drawn.
   static_cast<PaintedPicture*>(m_picture.get())->clear();
   m_pixels = QSize();
-  m_canvas = QImage();
-  m_previous = QImage();
+  m_canvases.clear();
   m_frame();
 }
 
@@ -902,15 +894,19 @@ void ViewPaintLayer::paint(const QSize& pixels) {
   // One canvas of the view's size, painted again each time, and the one
   // painted before it, kept while the layer is shown (mitcad#2997): no new
   // picture of the view's size for each paint, and the rows that changed
-  // since the last paint are found by comparing the two.
-  if (m_canvas.size() != pixels) {
-    m_canvas = QImage(pixels, QImage::Format_ARGB32_Premultiplied);
-    m_previous = QImage();
+  // since the last paint are found by comparing the two (the one before
+  // also kept when this paint needs a new canvas, mitcad#4322).
+  QImage& canvas = m_canvases.canvas(pixels);
+  if (canvas.isNull()) {
+    // No memory for a canvas of the view's size (mitcad#4675): nothing is
+    // painted into a null picture.
+    noMemory(pixels);
+    return;
   }
-  m_canvas.setDevicePixelRatio(m_ratio);
-  m_canvas.fill(Qt::transparent);
+  canvas.setDevicePixelRatio(m_ratio);
+  canvas.fill(Qt::transparent);
   {
-    QPainter painter(&m_canvas);
+    QPainter painter(&canvas);
     painter.setRenderHint(QPainter::Antialiasing);
     // As a painter of the widget would start.
     painter.setFont(m_view.font());
@@ -924,27 +920,35 @@ void ViewPaintLayer::paint(const QSize& pixels) {
   if (!whole) {
     // A pointer move over a sketch changes a few rows (a tool's preview,
     // the pointer's place): only those are converted and go up.
-    const PictureRows rows = changedRows(m_canvas, m_previous);
+    const PictureRows rows = changedRows(canvas, m_canvases.previous());
     if (rows.empty()) {
       timing.setDetail(QStringLiteral("%1, unchanged").arg(m_name));
       return; // the picture drawn is this one
     }
-    if (uploadsRows(rows, pixels.height()) && picture->setRows(m_canvas, rows, m_rgba)) {
+    if (uploadsRows(rows, pixels.height()) && picture->setRows(canvas, rows, m_rgba)) {
       timing.setDetail(QStringLiteral("%1, rows %2 to %3 of %4")
                            .arg(m_name)
                            .arg(rows.top)
                            .arg(rows.bottom)
                            .arg(pixels.height()));
-      std::swap(m_canvas, m_previous);
+      m_canvases.painted();
+      m_noMemoryLogged = false;
       return; // drawn with the frame OCCT draws next, which uploads the rows
     }
   }
   // OCCT blends straight alpha (Graphic3d_AlphaMode_Blend): the whole
   // picture converted, to B, G, R, A in memory (ARGB32 on little-endian
   // machines) or R, G, B, A where the driver takes no BGRA.
-  QImage image = m_canvas.convertToFormat(m_rgba ? QImage::Format_RGBA8888 : QImage::Format_ARGB32);
+  QImage image = canvas.convertToFormat(m_rgba ? QImage::Format_RGBA8888 : QImage::Format_ARGB32);
+  if (image.isNull()) {
+    // No memory for the converted picture (mitcad#4675): OCCT keeps the
+    // picture it has, whose pixels stay valid, rather than a null one.
+    noMemory(pixels);
+    return;
+  }
+  m_noMemoryLogged = false;
   const bool recompute = picture->setImage(std::move(image), m_rgba);
-  std::swap(m_canvas, m_previous);
+  m_canvases.painted(); // `canvas` refers to the next paint's canvas from here on
   if (m_context->IsDisplayed(m_picture)) {
     if (recompute) {
       // A new size: the quad is computed again; its texture is the same
@@ -959,6 +963,23 @@ void ViewPaintLayer::paint(const QSize& pixels) {
   }
   m_context->Display(m_picture, 0, -1, false);
   m_context->SetZLayer(m_picture, Graphic3d_ZLayerId_TopOSD);
+}
+
+void ViewPaintLayer::noMemory(const QSize& pixels) {
+  // Painted again in a later frame, as a whole picture: the canvas painted
+  // now is not the picture OCCT draws, so no rows are compared with it. No
+  // frame is asked for here (that would retry at every frame while memory
+  // is short); the next one the view draws for any reason paints it.
+  m_dirty = true;
+  m_wholeNext = true;
+  if (!m_noMemoryLogged) {
+    m_noMemoryLogged = true;
+    qWarning().noquote() << QStringLiteral("View paint layer '%1': no memory for a picture of %2 x %3 pixels; the "
+                                           "picture drawn before stays until it can be painted again")
+                                .arg(m_name)
+                                .arg(pixels.width())
+                                .arg(pixels.height());
+  }
 }
 
 void ViewPaintLayer::fallBack(const QString& why) {
@@ -986,8 +1007,7 @@ void ViewPaintLayer::useWidget() {
   }
   static_cast<PaintedPicture*>(m_picture.get())->clear();
   m_pixels = QSize();
-  m_canvas = QImage();
-  m_previous = QImage();
+  m_canvases.clear();
   auto* widget = new Widget(m_view, *this);
   // Named as its owner (sketchOverlay, shownSketchDimensions): the
   // "View navigation" line names the widgets painted over the view.

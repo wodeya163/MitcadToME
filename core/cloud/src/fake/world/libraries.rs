@@ -17,6 +17,9 @@
 //! or rejects with a reason, also per component, and puts a
 //! `library_review` entry in the publisher's activity. `/fake/libraries`:
 //! every library's versions with their states, and the tree's paths.
+//! A preview's ETag is its picture's hash; `If-None-Match` with it gets
+//! 304, and `/fake/library-previews` renders a library's current pictures
+//! again without a new version, as the service may (mitcad#4684).
 
 use mitcad_model::file::{empty_design, utc_text};
 use mitcad_vcs::library::edit::{place_text, same_place, valid_library_version};
@@ -86,6 +89,8 @@ pub struct LibraryRow {
 pub struct LibraryWorld {
     pub groups: Vec<GroupRow>,
     pub libraries: Vec<LibraryRow>,
+    /// How often `/fake/library-previews` rendered pictures again.
+    pub renders: u32,
 }
 
 impl LibraryRow {
@@ -552,13 +557,33 @@ impl World {
                 let picture = manifest_of(current)
                     .component(component)
                     .and_then(|c| file_blob(current, &c.preview))
-                    .and_then(|sha| self.blobs.get(&(library.space.clone(), sha.to_owned())));
+                    .and_then(|sha| {
+                        self.blobs
+                            .get(&(library.space.clone(), sha.to_owned()))
+                            .map(|data| (sha, data))
+                    });
                 match picture {
-                    Some(data) => Response {
-                        status: 200,
-                        headers: vec![("Content-Type".to_owned(), "image/png".to_owned())],
-                        body: data.clone(),
-                    },
+                    // Its ETag the picture's hash, and a request naming
+                    // it answered 304, as the service's (mitcad#4684).
+                    Some((sha, data)) => {
+                        let etag = format!("\"{sha}\"");
+                        if request.header("if-none-match") == Some(etag.as_str()) {
+                            Response {
+                                status: 304,
+                                headers: vec![("ETag".to_owned(), etag)],
+                                body: Vec::new(),
+                            }
+                        } else {
+                            Response {
+                                status: 200,
+                                headers: vec![
+                                    ("Content-Type".to_owned(), "image/png".to_owned()),
+                                    ("ETag".to_owned(), etag),
+                                ],
+                                body: data.clone(),
+                            }
+                        }
+                    }
                     None => not_found(),
                 }
             }
@@ -876,6 +901,47 @@ impl World {
         )
     }
 
+    /// `/fake/library-previews` (mitcad#4684): the service renders the
+    /// pictures of `library`'s current version again, without a new
+    /// version: each component's preview a new picture (160 x 120, another
+    /// colour) at the same address, with a new ETag.
+    pub(super) fn library_previews_control(&mut self, body: &Value) -> Response {
+        // A library without an approved version is none of the catalogue's.
+        let key = body["library"].as_str().unwrap_or("");
+        let Some((index, at)) = self.library_index(key).and_then(|index| {
+            self.libraries.libraries[index]
+                .versions
+                .iter()
+                .rposition(|v| v.state == "approved")
+                .map(|at| (index, at))
+        }) else {
+            return Response::error(404, "not_found", "no such library", None);
+        };
+        self.libraries.renders += 1;
+        let renders = self.libraries.renders;
+        let library = &mut self.libraries.libraries[index];
+        let space = library.space.clone();
+        let row = &mut library.versions[at];
+        let previews: Vec<String> = manifest_of(row)
+            .components
+            .iter()
+            .map(|c| c.preview.clone())
+            .filter(|p| !p.is_empty())
+            .collect();
+        let mut rendered = 0u32;
+        for file in row.files.iter_mut().filter(|f| previews.contains(&f.path)) {
+            let data = super::community::picture(160, 120, renders + rendered);
+            let sha = crate::workcopy::sha256_hex(&data);
+            file.content = (sha.clone(), data.len() as u64);
+            self.blobs.insert((space.clone(), sha), data);
+            rendered += 1;
+        }
+        Response::json(
+            200,
+            &json!({"library": key, "version": row.version, "previews": rendered}),
+        )
+    }
+
     /// `/fake/libraries`: every library's versions with their states, and
     /// the tree's paths.
     pub(super) fn libraries_control(&self) -> Response {
@@ -904,22 +970,26 @@ impl World {
         Response::json(200, &json!({"libraries": libraries, "groups": groups}))
     }
 
-    /// An approved library of `publisher` in a new project of their
-    /// personal space, its components placed by their paths.
-    pub fn add_approved_library(&mut self, publisher: &str, manifest: &Value) -> String {
-        let space = self
-            .accounts
-            .iter()
-            .find(|a| a.id == publisher)
-            .map(|a| a.personal_space.clone())
-            .expect("the publisher's account");
-        let name = manifest["name"].as_str().unwrap_or("Library").to_owned();
-        let project = self.add_resource(&space, "project", &name);
-        self.resources.get_mut(&project).expect("added").licence =
-            manifest["license"].as_str().map(str::to_owned);
+    /// A library version's files as versions of `project`'s files (a file
+    /// of the same path gets a new version): the manifest, the licence,
+    /// each component's design (`design`) and its preview picture.
+    fn put_library_files(
+        &mut self,
+        project: &str,
+        publisher: &str,
+        manifest: &Value,
+        design: &str,
+    ) -> Vec<VersionFile> {
         let mut files = Vec::new();
         let mut put = |world: &mut Self, path: &str, data: &[u8]| {
-            let file = world.add_resource(&project, "file", path);
+            let kept = world
+                .resources
+                .values()
+                .find(|r| {
+                    r.kind == "file" && r.parent.as_deref() == Some(project) && r.name == path
+                })
+                .map(|r| r.id.clone());
+            let file = kept.unwrap_or_else(|| world.add_resource(project, "file", path));
             world.put_version(&file, publisher, data, &[]);
             let sha = crate::workcopy::sha256_hex(data);
             files.push(VersionFile {
@@ -930,7 +1000,6 @@ impl World {
         };
         put(self, LIBRARY_MANIFEST, manifest.to_string().as_bytes());
         put(self, "LICENSE", b"MIT\n");
-        let design = empty_design();
         for (seed, component) in manifest["components"]
             .as_array()
             .into_iter()
@@ -946,6 +1015,59 @@ impl World {
                 put(self, path, &super::community::picture(128, 96, seed));
             }
         }
+        files
+    }
+
+    /// A newer version of the library `key`, approved at once (mitcad#4192,
+    /// the scenario `library-versions`): its files new versions of the
+    /// library's project's files, each component's design `design`. False
+    /// when there is no such library.
+    pub fn add_approved_version(&mut self, key: &str, manifest: &Value, design: &str) -> bool {
+        let Some(index) = self.library_index(key) else {
+            return false;
+        };
+        let project = self.libraries.libraries[index].project.clone();
+        let publisher = self.libraries.libraries[index].publisher.clone();
+        let files = self.put_library_files(&project, &publisher, manifest, design);
+        self.libraries.libraries[index]
+            .versions
+            .push(LibraryVersionRow {
+                version: manifest["library_version"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_owned(),
+                state: "approved".to_owned(),
+                reason: String::new(),
+                rejected: Vec::new(),
+                notes: "A newer version".to_owned(),
+                manifest: manifest.clone(),
+                files,
+                created: now(),
+                reviewed: Some(now()),
+            });
+        true
+    }
+
+    /// An approved library of `publisher` in a new project of their
+    /// personal space, its components placed by their paths, each
+    /// component's design `design`.
+    pub fn add_approved_library(
+        &mut self,
+        publisher: &str,
+        manifest: &Value,
+        design: &str,
+    ) -> String {
+        let space = self
+            .accounts
+            .iter()
+            .find(|a| a.id == publisher)
+            .map(|a| a.personal_space.clone())
+            .expect("the publisher's account");
+        let name = manifest["name"].as_str().unwrap_or("Library").to_owned();
+        let project = self.add_resource(&space, "project", &name);
+        self.resources.get_mut(&project).expect("added").licence =
+            manifest["license"].as_str().map(str::to_owned);
+        let files = self.put_library_files(&project, publisher, manifest, design);
         let parsed: Manifest = serde_json::from_value(manifest.clone()).unwrap_or_default();
         let key = parsed.id.clone();
         let mut placement = Vec::new();
@@ -1000,6 +1122,40 @@ impl World {
 ///   bolts", MIT) with the Hex bolt in Fasteners/Screws and its preview
 ///   picture, in his project "Example bolts".
 pub fn seeded_libraries() -> World {
+    library_world(&empty_design(), &["1.0.0"])
+}
+
+/// A design with one body, a 20 x 10 x 5 mm block (design file format 1,
+/// read as any design): what the scenario `library-versions` serves as
+/// the Hex bolt's design, so that Insert from Library places it.
+const BLOCK_DESIGN: &str = r#"{
+  "format": "mitcad",
+  "version": 1,
+  "parameters": [
+    { "name": "d1", "value": 20.0 },
+    { "name": "d2", "value": 10.0 },
+    { "name": "d3", "value": 5.0 }
+  ],
+  "features": [
+    { "type": "sketch", "name": "Sketch1", "shapes": [
+      { "type": "rectangle", "corner": [0.0, 0.0], "width": "d1", "height": "d2" }
+    ] },
+    { "type": "extrude", "name": "Extrude1", "sketch": "Sketch1", "profile": 0,
+      "distance": "d3", "operation": "new_body" }
+  ]
+}
+"#;
+
+/// The scenario `libraries` with two approved versions of `example-bolts`
+/// (mitcad#4192): 1.0.0 and the newer 1.1.0, the catalogue's current; the
+/// Hex bolt's design a block that can be placed.
+pub fn seeded_library_versions() -> World {
+    library_world(BLOCK_DESIGN, &["1.0.0", "1.1.0"])
+}
+
+/// The scenarios' world: the tree of groups and Ben Example's library
+/// `example-bolts` approved at each of `versions` (oldest first).
+fn library_world(design: &str, versions: &[&str]) -> World {
     let mut world = super::seeded();
     world.add_community_group("", "Fasteners", &["hardware"]);
     world.add_community_group("Fasteners", "Screws", &["bolts"]);
@@ -1011,16 +1167,20 @@ pub fn seeded_libraries() -> World {
         .expect("Ben")
         .id
         .clone();
-    world.add_approved_library(
-        &ben,
-        &json!({"format": "mitcad-library", "version": 1, "id": "example-bolts",
-                "name": "Example bolts", "license": "MIT", "library_version": "1.0.0",
-                "categories": [{"id": "screws", "name": "Fasteners/Screws"}],
-                "components": [{"id": "hex-bolt", "path": "screws/hex-bolt.mitcad",
-                                "name": "Hex bolt", "standard": "ISO 4017",
-                                "category": "screws", "keywords": ["bolt", "hexagon"],
-                                "preview": "previews/hex-bolt.png"}]}),
-    );
+    let manifest = |version: &str| {
+        json!({"format": "mitcad-library", "version": 1, "id": "example-bolts",
+               "name": "Example bolts", "license": "MIT", "library_version": version,
+               "categories": [{"id": "screws", "name": "Fasteners/Screws"}],
+               "components": [{"id": "hex-bolt", "path": "screws/hex-bolt.mitcad",
+                               "name": "Hex bolt", "standard": "ISO 4017",
+                               "category": "screws", "keywords": ["bolt", "hexagon"],
+                               "preview": "previews/hex-bolt.png"}]})
+    };
+    let (first, newer) = versions.split_first().expect("a version");
+    world.add_approved_library(&ben, &manifest(first), design);
+    for version in newer {
+        world.add_approved_version("example-bolts", &manifest(version), design);
+    }
     world.log.clear();
     world
 }

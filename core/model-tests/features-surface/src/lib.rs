@@ -46,3 +46,18 @@ mod thicken_hides_surface_3730_tests;
 // Split Body by a single plane keeps its pieces' ids across large size
 // edits (mitcad#3846).
 mod split_body_sides_3846_tests;
+// Boundary Surface's Network through the curves of Blend Curves and other
+// curve features (mitcad#3909).
+mod boundary_network_feature_curves_3909_tests;
+// Boundary Surface's Network meeting faces along its outer curves with G1
+// or G2 (mitcad#4571).
+mod boundary_network_continuity_4571_tests;
+// Boundary Surface's Fill a Loop through the curves of Blend Curves and
+// other curve features, as boundary curves and guides (mitcad#4714).
+mod boundary_loop_feature_curves_4714_tests;
+// Surface Extrude, Surface Revolve and Surface Loft of a curve feature's
+// curve (mitcad#5021).
+mod curve_feature_sheets_5021_tests;
+// Trim and Split Face by a curve feature's curve on the surface
+// (mitcad#5358).
+mod curve_feature_cut_5358_tests;

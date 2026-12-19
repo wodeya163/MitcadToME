@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <utility>
 
 #include <QDebug>
 #include <QJsonObject>
@@ -93,7 +94,8 @@ QString profilesRefused(const SelectionItem& item, const Selection& held, bool p
                            "set Start to Object; to extrude the face, clear Profiles first.");
 }
 
-std::optional<SelectionItem> automaticProfile(const QJsonArray& profiles, const QString& component) {
+std::optional<SelectionItem> automaticProfile(const QJsonArray& profiles, const QString& component,
+                                              const QStringList& hidden) {
   // An unused row of `component`'s sketches (mitcad#3642); a row without
   // its component is the root's.
   const auto unused = [&component](const QJsonValue& value) {
@@ -101,11 +103,20 @@ std::optional<SelectionItem> automaticProfile(const QJsonArray& profiles, const 
     return !row.value(QStringLiteral("consumed")).toBool() &&
            (component.isEmpty() || row.value(QStringLiteral("component")).toString(kRootComponent) == component);
   };
+  // The newest sketch with an unused row, a drawn one before a hidden one
+  // (mitcad#5378).
   QString sketch;
+  QString drawnSketch;
   for (const QJsonValue& value : profiles) {
     if (unused(value)) {
       sketch = value.toObject().value(QStringLiteral("sketch")).toString();
+      if (!hidden.contains(sketch)) {
+        drawnSketch = sketch;
+      }
     }
+  }
+  if (!drawnSketch.isEmpty()) {
+    sketch = drawnSketch;
   }
   if (sketch.isEmpty()) {
     return std::nullopt;
@@ -173,19 +184,47 @@ QJsonArray rowsOf(const QJsonArray& profiles, const QString& sketch) {
   return rows;
 }
 
+// The sketches of the rows of `all` that the view does not draw
+// (CommandContext::sketchDrawn, mitcad#5378), each once.
+QStringList hiddenSketches(const QJsonArray& all, const CommandContext& context) {
+  QStringList asked;
+  QStringList hidden;
+  for (const QJsonValue& value : all) {
+    const QString sketch = value.toObject().value(QStringLiteral("sketch")).toString();
+    if (sketch.isEmpty() || asked.contains(sketch)) {
+      continue;
+    }
+    asked << sketch;
+    if (!context.sketchDrawn(sketch)) {
+      hidden << sketch;
+    }
+  }
+  return hidden;
+}
+
 // The profile a command takes by itself: of the active component's
 // sketches (mitcad#3642), not of a newer sketch of another component,
-// which the log names.
+// which the log names; of a sketch the view draws before a newer hidden
+// one (mitcad#5378), which the log names too.
 std::optional<SelectionItem> activeComponentProfile(const QJsonArray& all, const CommandContext& context) {
   const QString active = activeComponentOf(context);
-  const std::optional<SelectionItem> chosen = automaticProfile(all, active);
-  const std::optional<SelectionItem> anywhere = automaticProfile(all);
+  const QStringList hidden = hiddenSketches(all, context);
+  const std::optional<SelectionItem> chosen = automaticProfile(all, active, hidden);
+  const std::optional<SelectionItem> anywhere = automaticProfile(all, QString(), hidden);
   if (anywhere && (!chosen || chosen->owner != anywhere->owner)) {
     qDebug().noquote() << QStringLiteral("Profiles: the newest unused profile is of %1 in another component than "
                                          "the active %2: %3")
                               .arg(anywhere->owner, active,
                                    chosen ? QStringLiteral("%1 taken instead").arg(chosen->owner)
                                           : QStringLiteral("none taken"));
+  }
+  if (chosen && !hidden.isEmpty()) {
+    const std::optional<SelectionItem> newest = automaticProfile(all, active);
+    if (newest && newest->owner != chosen->owner) {
+      qDebug().noquote() << QStringLiteral("Profiles: the newest sketch with unused profiles, %1, is hidden: %2 "
+                                           "taken, which the view shows")
+                                .arg(newest->owner, chosen->owner);
+    }
   }
   return chosen;
 }
@@ -562,14 +601,18 @@ bool unfilledProfile(const QJsonObject& row) {
 }
 
 void keepCurvesOrProfiles(CommandState& state, const SelectionItem& picked, const QString& command) {
-  if (picked.kind == SelectKind::Face) {
+  // Points (Sweep's, mitcad#4115) go beside profiles and curves alike.
+  const auto point = [](const SelectionItem& item) {
+    return item.kind == SelectKind::Point || item.kind == SelectKind::Vertex || item.kind == SelectKind::SketchPoint;
+  };
+  if (picked.kind == SelectKind::Face || point(picked)) {
     return;
   }
   const bool curve = picked.kind == SelectKind::SketchCurve;
   // The other kind: profiles and whole sketches beside a curve, curves
   // beside a profile.
-  const auto other = [curve](const SelectionItem& item) {
-    return item.kind != SelectKind::Face && (item.kind == SelectKind::SketchCurve) != curve;
+  const auto other = [curve, point](const SelectionItem& item) {
+    return item.kind != SelectKind::Face && !point(item) && (item.kind == SelectKind::SketchCurve) != curve;
   };
   Selection& profiles = state.items(QStringLiteral("profiles"));
   const auto others = std::count_if(profiles.begin(), profiles.end(), other);
@@ -580,6 +623,55 @@ void keepCurvesOrProfiles(CommandState& state, const SelectionItem& picked, cons
   qDebug().noquote() << QStringLiteral("%1 Profiles: %2 taken, %3 other picks left out")
                             .arg(command, curve ? QStringLiteral("sketch curve") : QStringLiteral("profile"))
                             .arg(static_cast<qlonglong>(others));
+}
+
+bool isTextOutlinePick(const SelectionItem& item) {
+  return isTextOutline(item);
+}
+
+SelectionItem wholeTextProfile(const SelectionItem& item) {
+  if (!isTextOutlinePick(item)) {
+    return item;
+  }
+  SelectionItem profile{SelectKind::Profile, item.owner, QStringLiteral("r{%1}").arg(item.name), QString(),
+                        item.occurrence};
+  profile.at = item.at;
+  return profile;
+}
+
+QString severalSketchesText(const Selection& items, const CommandContext& context) {
+  QStringList sketches;
+  bool areas = true;
+  bool curves = true;
+  bool points = true;
+  for (const SelectionItem& item : items) {
+    if (!sketches.contains(item.owner)) {
+      sketches << item.owner;
+    }
+    areas = areas && item.kind == SelectKind::Profile;
+    curves = curves && item.kind == SelectKind::SketchCurve;
+    points = points && item.kind == SelectKind::SketchPoint;
+  }
+  if (sketches.size() < 2) {
+    return QString();
+  }
+  QStringList names;
+  for (const QString& sketch : std::as_const(sketches)) {
+    names << context.featureName(sketch);
+  }
+  // "bottom and top", "A, B and C".
+  const QString last = names.takeLast();
+  const QString named = QObject::tr("%1 and %2").arg(names.join(QStringLiteral(", ")), last);
+  if (areas) {
+    return QObject::tr("The selection holds areas of %1: select areas of one sketch.").arg(named);
+  }
+  if (curves) {
+    return QObject::tr("The selection holds curves of %1: select curves of one sketch.").arg(named);
+  }
+  if (points) {
+    return QObject::tr("The selection holds points of %1: select points of one sketch.").arg(named);
+  }
+  return QObject::tr("The selection holds items of %1: select items of one sketch.").arg(named);
 }
 
 } // namespace mitcad::cmd

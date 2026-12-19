@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Sketches: the file's points, curves, constraints, dimensions and texts as
-//! one Mitcad sketch definition (`commands.md`, *sketch*).
+//! one Mitcad sketch definition (`reference/sketch-geometry.md`, *sketch*).
 //!
 //! - Ids: the dump numbers points (`p<i>`) and curves (`c<i>`) separately,
 //!   Mitcad shares one number space, so points come first and curves
@@ -20,8 +20,8 @@
 use std::collections::{HashMap, HashSet};
 
 use mitcad_dump::{
-    Geometry, RefValue, Reference, SketchConstraint, SketchCurve, SketchDetail, SketchDimension,
-    Vec3,
+    AngularMeasurement, Geometry, RefValue, Reference, SketchConstraint, SketchCurve, SketchDetail,
+    SketchDimension, Vec3,
 };
 use serde_json::{Value, json};
 
@@ -32,13 +32,25 @@ use crate::params::ParamMap;
 mod axis_distance_tests;
 pub mod edges;
 mod groups;
+#[cfg(test)]
+mod linear_in_space_tests;
+#[cfg(test)]
+mod offset_in_space_tests;
 mod text_box;
 // The letters of the file's texts from its history (mitcad#3875).
 pub(crate) mod own_glyphs;
+// Own curves that leave the sketch's plane: a 3D sketch (mitcad#4223).
+pub(crate) mod lift;
 // Inactive constraints and dimensions (mitcad#721), and the references of
 // driven dimensions, shared with the FreeCAD import (`mitcad-import-base`).
 pub(crate) use mitcad_import_base::sketch::inactive;
 pub use mitcad_import_base::sketch::{has_references, without_references};
+// Touches the file's numbers hold and no constraint does (mitcad#4168).
+pub(crate) mod touches;
+// Tangency ends, angular sectors and fixed points the file stores
+// (mitcad#4377).
+#[cfg(test)]
+mod stored_relations_tests;
 
 /// What a sketch translates to, without its plane.
 #[derive(Debug, Default)]
@@ -77,6 +89,19 @@ pub struct SketchParts {
     /// or a construction plane outside it (mitcad#3697, mitcad#3699): the
     /// replay finds the face or plane (`face_dimensions.rs`).
     pub face_dimensions: Vec<FaceDimension>,
+    /// Offset dimensions to a line or point off the sketch's plane (a
+    /// linked line of an edge that lies off it, mitcad#4123) whose value
+    /// the file keeps in space: their value in the plane is the one that
+    /// gives the file's distance in space ([`offset_in_space`]).
+    pub in_space: usize,
+    /// Aligned distances between points, and lengths of lines, whose ends
+    /// lie at different heights off the sketch's plane (points of the
+    /// file's sketch that leave it, mitcad#4176): held in the plane at the
+    /// value that gives the file's distance in space ([`linear_in_space`]).
+    pub linear_in_space: usize,
+    /// Original values of distances measured across a height difference.
+    /// The planar sketch projects them, the 3D sketch restores them.
+    pub spatial_lengths: Vec<lift::FileLength>,
 }
 
 /// A distance between a line of the sketch and a planar face of the model
@@ -315,7 +340,18 @@ pub fn translate(detail: &SketchDetail, params: &ParamMap) -> SketchParts {
             None if handle_constraint(c, &fit_points) => Ok(()),
             None => match fixed_smooth(c, &ids, &sk.entities) {
                 Some(reason) => Err(reason),
-                None => constraint(c, &ids, &sk.entities).map(|k| constraints.extend(k)),
+                None => constraint(c, &ids, &sk.entities).map(|k| {
+                    constraints.extend(k.map(|mut v| {
+                        // At the ends the file's relation names (mitcad#4377).
+                        if matches!(v["type"].as_str(), Some("tangent" | "smooth"))
+                            && let Some(at) = tangent_contact(c, curves, &ids, sk.at)
+                        {
+                            v["at"] = json!(at);
+                        }
+                        trace_tangency(c, &v);
+                        v
+                    }))
+                }),
             },
         };
         if let Err(reason) = result {
@@ -326,6 +362,10 @@ pub fn translate(detail: &SketchDetail, params: &ParamMap) -> SketchParts {
         let rectangle = text_box::rectangle(lines, &sk.entities, sk.at, &constraints);
         constraints.extend(rectangle);
     }
+    let heights = heights(detail, &ids);
+    let mut in_space = 0;
+    let mut linear_in_space_count = 0;
+    let mut lengths = Vec::new();
     for d in dims {
         let result = match d.dimension_type.as_deref() {
             Some("SketchOffsetCurvesDimension") => {
@@ -354,6 +394,35 @@ pub fn translate(detail: &SketchDetail, params: &ParamMap) -> SketchParts {
                 face_dimension(d, &ids, params, &sk.entities, true)
                     .map(|f| face_dimensions.push(f))
                     .map_err(|e| format!("{kind}: {e}"))
+            }
+            // An offset to a line off the sketch's plane holds in space
+            // (mitcad#4123).
+            Some("SketchOffsetDimension") => {
+                dimension(d, &ids, params, &sk.entities, sk.at).map(|mut v| {
+                    if offset_in_space(&mut v, &heights, stored_value(d)).is_some() {
+                        in_space += 1;
+                    }
+                    dimensions.push(v)
+                })
+            }
+            // An aligned distance between points, or a line's length, whose
+            // ends lie at different heights off the sketch's plane holds in
+            // space (mitcad#4176).
+            Some("SketchLinearDimension") => {
+                dimension(d, &ids, params, &sk.entities, sk.at).map(|mut v| {
+                    if let Some(h) = linear_height(&v, &heights, &sk.entities)
+                        && h > SAME_HEIGHT
+                    {
+                        let value = v
+                            .get("value")
+                            .and_then(|v| serde_json::from_value(v.clone()).ok());
+                        lengths.push((dimensions.len(), h, value));
+                    }
+                    if linear_in_space(&mut v, &heights, &sk.entities, stored_value(d)).is_some() {
+                        linear_in_space_count += 1;
+                    }
+                    dimensions.push(v)
+                })
             }
             _ => dimension(d, &ids, params, &sk.entities, sk.at).map(|v| dimensions.push(v)),
         };
@@ -385,6 +454,8 @@ pub fn translate(detail: &SketchDetail, params: &ParamMap) -> SketchParts {
     parts.entities.extend(added.entities);
     parts.dimensions = dimensions;
     parts.face_dimensions = face_dimensions;
+    parts.in_space = in_space;
+    parts.linear_in_space = linear_in_space_count;
     parts.dimensions.extend(added.dimensions);
     parts.new_params = added.params;
     // Constraint, dimension, pattern and offset ids share one space.
@@ -396,6 +467,14 @@ pub fn translate(detail: &SketchDetail, params: &ParamMap) -> SketchParts {
     {
         item["id"] = json!(format!("k{}", i + 1));
     }
+    parts.spatial_lengths = lengths
+        .into_iter()
+        .map(|(index, height, value)| {
+            let id =
+                mitcad_model::sketch::ConstraintUid((parts.constraints.len() + index + 1) as u32);
+            lift::FileLength { id, height, value }
+        })
+        .collect();
     let first_record = parts.constraints.len() + parts.dimensions.len();
     parts.patterns = added.patterns;
     parts.offsets = added.offsets;
@@ -410,11 +489,18 @@ pub fn translate(detail: &SketchDetail, params: &ParamMap) -> SketchParts {
     let positions: HashMap<u32, [f64; 2]> = parts.positions.iter().copied().collect();
     for (i, t) in detail.texts.as_deref().unwrap_or(&[]).iter().enumerate() {
         let n = ids.next + i as u32;
-        if let Some(text) = text(t, n, &ids, &parts.entities, &positions) {
-            start_path_circle(&text, t, &mut parts.entities);
-            let string = text["text"].as_str().unwrap_or_default().to_owned();
-            parts.text_ids.push((i, format!("t{n}"), string));
-            parts.texts.push(text);
+        match text(t, n, &ids, &parts.entities, &positions) {
+            Ok(text) => {
+                start_path_circle(&text, t, &mut parts.entities);
+                let string = text["text"].as_str().unwrap_or_default().to_owned();
+                parts.text_ids.push((i, format!("t{n}"), string));
+                parts.texts.push(text);
+            }
+            // A text that cannot be placed is named among the items left
+            // out, never gone without a word (mitcad#5379).
+            Err(reason) => parts
+                .dropped
+                .push(format!("{}: {reason}", t["id"].as_str().unwrap_or("?"))),
         }
     }
     parts.ids = ids
@@ -1145,6 +1231,51 @@ fn constraint(
     Ok(Some(value))
 }
 
+/// The point at which a tangent or smooth relation of the file holds
+/// (mitcad#4377), for its `at`: its tangency bytes (`_f3d.tangency`) name
+/// the stored start or end of each of its two curves (`curveOne` and
+/// `curveTwo`, the stored order); where those two ends are one point, or
+/// two within the import's tolerance, that point (the first curve's). None
+/// without the bytes, for a whole circle (it has no ends: the relation
+/// holds where the curves touch, as before) and where the named ends are
+/// apart (no contact at the ends). The direction byte is not needed: the
+/// side a tangent keeps follows the sketch's geometry when it is added,
+/// and that is the file's, where the byte was written.
+fn tangent_contact(
+    c: &SketchConstraint,
+    curves: &[SketchCurve],
+    ids: &Ids,
+    at: &HashMap<u32, [f64; 2]>,
+) -> Option<String> {
+    let &[first, second, _] = c.f3d.as_ref()?.tangency.as_deref()? else {
+        return None;
+    };
+    let members = refs(c.refs.as_ref(), &["curveOne", "curveTwo"]);
+    let [RefOf::Local(one), RefOf::Local(two)] = &members[..] else {
+        return None;
+    };
+    let end = |curve: &str, start: u8| -> Option<String> {
+        let k = curves.iter().find(|k| k.id.as_deref() == Some(curve))?;
+        opt(if start == 1 {
+            &k.start_sketch_point
+        } else {
+            &k.end_sketch_point
+        })
+    };
+    let place = |point: &str| match ids.get(point)? {
+        (n, Kind::Point) => at.get(&n).copied(),
+        _ => None,
+    };
+    let (a, b) = (end(one, first)?, end(two, second)?);
+    if a != b {
+        let (pa, pb) = (place(&a)?, place(&b)?);
+        if (pa[0] - pb[0]).hypot(pa[1] - pb[1]) > SHARED_END_TOLERANCE {
+            return None;
+        }
+    }
+    ids.name(&a).filter(|n| n.starts_with('p'))
+}
+
 /// A distance between a line of the sketch and a planar face outside it
 /// (mitcad#3697), or with `point` between a point of the sketch and a
 /// planar face or a construction plane (mitcad#3699): the line or point,
@@ -1394,6 +1525,182 @@ fn stored_value(d: &SketchDimension) -> Option<f64> {
         .map(mm)
 }
 
+/// Traces the file's sketch points and curve ends that lie off the sketch's
+/// plane (more than 1e-6 mm along its normal, `MITCAD_IMPORT_TRACE`): the
+/// import keeps their x and y (mitcad#4176).
+pub fn trace_off_plane(detail: &SketchDetail) {
+    if !crate::tracing() {
+        return;
+    }
+    let off = |p: Vec3| mm(p[2]).abs() > 1e-6;
+    let at = |p: Vec3| [mm(p[0]), mm(p[1]), mm(p[2])];
+    for p in detail.points.as_deref().unwrap_or(&[]) {
+        if let Some(xyz) = p.xyz.filter(|p| off(*p)) {
+            eprintln!(
+                "import:   point {} off the sketch's plane at {:?} (fixed {:?}, reference {:?})",
+                p.id.as_deref().unwrap_or("?"),
+                at(xyz),
+                p.is_fixed,
+                p.is_reference
+            );
+        }
+    }
+    for c in detail.curves.as_deref().unwrap_or(&[]) {
+        let Some(g) = c.geometry.as_ref() else {
+            continue;
+        };
+        let ends = [g.start_point, g.end_point, g.center];
+        if ends.iter().flatten().any(|p| off(*p)) {
+            eprintln!(
+                "import:   curve {} {} off the sketch's plane: start {:?} end {:?} center {:?} (linked {:?}, construction {:?}, points {:?} {:?})",
+                c.id.as_deref().unwrap_or("?"),
+                c.curve_type.as_deref().unwrap_or("?"),
+                g.start_point.map(at),
+                g.end_point.map(at),
+                g.center.map(at),
+                c.is_linked,
+                c.is_construction,
+                c.start_sketch_point,
+                c.end_sketch_point
+            );
+        }
+    }
+}
+
+/// Heights (mm) off the sketch's plane closer than this are one height: an
+/// offset dimension between them measures in the plane.
+const SAME_HEIGHT: f64 = 1e-7;
+
+/// The heights (mm, along the sketch's normal in the file's sketch space)
+/// of the file's points and of its lines that run parallel to the sketch's
+/// plane, by their Mitcad ids (mitcad#4123). A linked line of an edge off
+/// the plane keeps the edge's height there; the sketch's own curves lie in
+/// the plane. A line that leans out of the plane has none.
+fn heights(detail: &SketchDetail, ids: &Ids) -> HashMap<String, f64> {
+    let mut out = HashMap::new();
+    for p in detail.points.as_deref().unwrap_or(&[]) {
+        if let (Some(name), Some(at)) = (p.id.as_deref().and_then(|id| ids.name(id)), p.xyz) {
+            out.insert(name, mm(at[2]));
+        }
+    }
+    for c in detail.curves.as_deref().unwrap_or(&[]) {
+        if c.curve_type.as_deref() != Some("SketchLine") {
+            continue;
+        }
+        let Some(g) = c.geometry.as_ref() else {
+            continue;
+        };
+        let (Some(s), Some(e)) = (g.start_point, g.end_point) else {
+            continue;
+        };
+        if (mm(s[2]) - mm(e[2])).abs() > SAME_HEIGHT {
+            continue;
+        }
+        if let Some(name) = c.id.as_deref().and_then(|id| ids.name(id)) {
+            out.insert(name, mm(s[2] + e[2]) / 2.0);
+        }
+    }
+    out
+}
+
+/// An offset dimension between two lines, or a point and a line, at
+/// different heights off the sketch's plane (mitcad#4123: a linked line of
+/// an edge that lies 0.046 mm off the plane, dimensioned 0.5 mm from a line
+/// of the sketch). The file keeps the distance in space between them, the
+/// lines both parallel to the plane: their distance in the plane is
+/// `sqrt(value² − h²)` for the height `h` between them, which MitCad's
+/// `line_distance` and `point_line_distance` (distances in the plane)
+/// hold. The value becomes that expression of the file's parameter
+/// (`sqrt((d16)^2 - (0.0457 mm)^2)`), or that number. Returns the height;
+/// None (the dimension as it was) where both lie at one height, the
+/// dimension is driven, or the file's value does not reach across the
+/// height.
+fn offset_in_space(
+    value: &mut Value,
+    heights: &HashMap<String, f64>,
+    stored: Option<f64>,
+) -> Option<f64> {
+    let (a, b) = match value["type"].as_str()? {
+        "line_distance" => ("a", "b"),
+        "point_line_distance" => ("point", "line"),
+        _ => return None,
+    };
+    let height = |key: &str| heights.get(value[key].as_str()?).copied();
+    let h = (height(a)? - height(b)?).abs();
+    hold_in_space(value, h, stored)
+}
+
+/// An aligned distance between two points (`distance`), or a line's
+/// length (`length`), whose ends lie at different heights off the sketch's
+/// plane (mitcad#4176: a sketch on a slanted construction plane whose own
+/// line runs from a point 20.8 mm below the plane to one 10.0 mm below it,
+/// its 40 mm length dimensioned between the two). The file keeps the
+/// distance in space between the ends, where MitCad's `distance` and
+/// `length` measure in the plane (the import keeps a point's x and y): the
+/// value becomes the one in the plane, `sqrt(value² − h²)` for the height
+/// `h` between the ends, as [`offset_in_space`] does for offsets. Returns
+/// the height; None (the dimension as it was) where both ends lie at one
+/// height, the dimension is driven, or the file's value does not reach
+/// across the height. A horizontal or vertical distance measures along the
+/// sketch's axes and stays as it is.
+fn linear_in_space(
+    value: &mut Value,
+    heights: &HashMap<String, f64>,
+    entities: &HashMap<String, &Value>,
+    stored: Option<f64>,
+) -> Option<f64> {
+    let h = linear_height(value, heights, entities)?;
+    hold_in_space(value, h, stored)
+}
+
+fn linear_height(
+    value: &Value,
+    heights: &HashMap<String, f64>,
+    entities: &HashMap<String, &Value>,
+) -> Option<f64> {
+    let (a, b) = match value["type"].as_str()? {
+        "distance" => (value["a"].as_str()?, value["b"].as_str()?),
+        "length" => {
+            let line = entities.get(value["line"].as_str()?)?;
+            if line["type"] != "line" {
+                return None;
+            }
+            (line["start"].as_str()?, line["end"].as_str()?)
+        }
+        _ => return None,
+    };
+    Some((heights.get(a)? - heights.get(b)?).abs())
+}
+
+/// The value in the plane of a dimension the file measures in space across
+/// the height `h` (mm): `sqrt(value² − h²)` of the file's parameter, or of
+/// its number. None (the value as it was) where `h` is within
+/// [`SAME_HEIGHT`], the dimension has no value (driven), or the file's
+/// value does not reach across the height.
+fn hold_in_space(value: &mut Value, h: f64, stored: Option<f64>) -> Option<f64> {
+    if h <= SAME_HEIGHT || stored.is_some_and(|v| v.abs() <= h) {
+        return None;
+    }
+    let in_plane = match value.get("value")? {
+        Value::String(s) => {
+            // The file's value must reach across the height.
+            stored?;
+            let h = mitcad_model::expr::value_to_expression(h, mitcad_model::expr::Unit::MM);
+            json!(format!("sqrt(({s})^2 - ({h})^2)"))
+        }
+        Value::Number(n) => {
+            let v = n.as_f64()?;
+            if v.abs() <= h {
+                return None;
+            }
+            json!((v * v - h * h).sqrt().copysign(v))
+        }
+        _ => return None,
+    };
+    value["value"] = in_plane;
+    Some(h)
+}
+
 /// A translated point's place, mm, by its Mitcad id.
 fn place_of(point: &str, at: &HashMap<u32, [f64; 2]>) -> Option<[f64; 2]> {
     let n = point.strip_prefix('p')?.parse::<u32>().ok()?;
@@ -1599,19 +1906,171 @@ fn angle_side(
         };
         Some((point("start")?, point("end")?))
     };
+    // The sector the file stores (mitcad#4377); the text's place only for
+    // a file without it.
+    let stored = d.f3d.as_ref().and_then(|f| f.angular.as_ref());
+    if let (Some(m), Some(la), Some(lb)) = (stored, ends(a), ends(b))
+        && let Some(side) = stored_angle_side(m, la, lb)
+    {
+        if crate::tracing() {
+            eprintln!(
+                "import:   angle {a} {b}: stored quadrant {:?} (arc in sector {:?}, word {:?}, {:.4} deg) -> {side:?}",
+                m.quadrant,
+                stored_arc_sector(m),
+                m.quadrant_word,
+                m.angle.unwrap_or(f64::NAN).to_degrees()
+            );
+        }
+        return Some(side);
+    }
     let parameter = d.parameter.clone().flatten();
     let value = parameter
         .as_ref()
         .and_then(Reference::parameter)
         .and_then(|p| p.value)
         .or(d.value)?;
-    mitcad_model::sketch::geometry::angle_side_for(
+    let side = mitcad_model::sketch::geometry::angle_side_for(
         ends(a)?,
         ends(b)?,
         value,
         d.text_position.map(xy),
         1e-3,
-    )
+    );
+    if crate::tracing() {
+        eprintln!(
+            "import:   angle {a} {b}: value {value} (parameter {:?}, stored {:?}), ends {:?} {:?}, text {:?} -> {side:?}",
+            parameter
+                .as_ref()
+                .and_then(Reference::parameter)
+                .and_then(|p| p.value),
+            d.value,
+            ends(a),
+            ends(b),
+            d.text_position
+        );
+    }
+    side
+}
+
+/// The sector of a stored angular measurement ([`AngularMeasurement`]) its
+/// arc point lies in, numbered as its quadrant (0 between `P0 - P1` and
+/// `P2 - P3`, 1 with `P0 - P1` reversed, 2 with both, 3 with `P2 - P3`
+/// reversed), from its own points alone: for a trace (mitcad#4546) that
+/// sets each file's quadrant against where its arc is drawn. None for
+/// parallel lines or an arc point on a line.
+fn stored_arc_sector(m: &AngularMeasurement) -> Option<u32> {
+    use mitcad_model::sketch::geometry as g;
+    let points: Vec<[f64; 2]> = m.points.as_ref()?.iter().map(|&p| xy(p)).collect();
+    let &[p0, p1, p2, p3] = &points[..] else {
+        return None;
+    };
+    let (u, w) = (g::sub(p0, p1), g::sub(p2, p3));
+    let det = g::cross(u, w);
+    if det.abs() <= 1e-12 {
+        return None;
+    }
+    // The corner: p1 + s u = p3 + t w.
+    let s = g::cross(g::sub(p3, p1), w) / det;
+    let corner = [p1[0] + s * u[0], p1[1] + s * u[1]];
+    // The arc point as alpha u + beta w from the corner.
+    let r = g::sub(xy(m.arc_point?), corner);
+    let (alpha, beta) = (g::cross(r, w) / det, g::cross(u, r) / det);
+    if alpha.abs() <= 1e-12 || beta.abs() <= 1e-12 {
+        return None;
+    }
+    Some(match (alpha > 0.0, beta > 0.0) {
+        (true, true) => 0,
+        (false, true) => 1,
+        (false, false) => 2,
+        (true, false) => 3,
+    })
+}
+
+/// Traces (`MITCAD_IMPORT_TRACE`) a tangency relation's stored bytes
+/// (`_f3d.tangency`) and the constraint the replay makes of it, with the
+/// `at` its ends gave (mitcad#4546: whether a sketch needs the direction
+/// byte).
+fn trace_tangency(c: &SketchConstraint, v: &Value) {
+    if !crate::tracing() {
+        return;
+    }
+    if let Some(bytes) = c.f3d.as_ref().and_then(|f| f.tangency.as_ref()) {
+        eprintln!(
+            "import:   tangency {}: bytes {bytes:?} -> {} at {}",
+            c.id.as_deref().unwrap_or("?"),
+            v["type"].as_str().unwrap_or("?"),
+            v["at"].as_str().unwrap_or("-")
+        );
+    }
+}
+
+/// Traces (`MITCAD_IMPORT_TRACE`) the points of a sketch the file fixes
+/// other than its origin, with their place (mm), to set against the
+/// decoder's lanes of them (mitcad#4546).
+pub fn trace_fixed_points(detail: &SketchDetail) {
+    if !crate::tracing() {
+        return;
+    }
+    for p in detail.points.as_deref().unwrap_or(&[]) {
+        if p.is_fixed == Some(true)
+            && let Some(at) = p.xyz.filter(|a| mm(a[0]).abs() + mm(a[1]).abs() > 1e-9)
+        {
+            eprintln!(
+                "import:   fixed point {} at [{:.4}, {:.4}] mm",
+                p.id.as_deref().unwrap_or("?"),
+                mm(at[0]),
+                mm(at[1])
+            );
+        }
+    }
+}
+
+/// The side of an angle dimension between the lines `a` and `b` (start,
+/// end, mm) from the measurement the file stores (mitcad#4377,
+/// [`AngularMeasurement`]): its points `P0 - P1` and `P2 - P3` lie along the
+/// two lines (in either order), its quadrant says which of them the angle's
+/// rays reverse (0 neither, 1 the first, 2 both, 3 the second: the sectors
+/// in turn round the corner), and of that side and the one opposite it
+/// (the same angle) the one the stored arc point is in. None when the
+/// points do not lie along the lines (to 1e-4 rad) or are one place.
+fn stored_angle_side(
+    m: &AngularMeasurement,
+    a: ([f64; 2], [f64; 2]),
+    b: ([f64; 2], [f64; 2]),
+) -> Option<[bool; 2]> {
+    use mitcad_model::sketch::geometry as g;
+    let quadrant = m.quadrant?;
+    let points: Vec<[f64; 2]> = m.points.as_ref()?.iter().map(|&p| xy(p)).collect();
+    let &[p0, p1, p2, p3] = &points[..] else {
+        return None;
+    };
+    let (u, w) = (g::sub(p0, p1), g::sub(p2, p3));
+    let (da, db) = (g::sub(a.1, a.0), g::sub(b.1, b.0));
+    if [u, w, da, db].iter().any(|v| g::norm(*v) <= 1e-9) {
+        return None;
+    }
+    let along = |x: [f64; 2], y: [f64; 2]| g::cross(g::unit(x), g::unit(y)).abs() <= 1e-4;
+    let (flip_u, flip_w) = match quadrant {
+        0 => (false, false),
+        1 => (true, false),
+        2 => (true, true),
+        _ => (false, true),
+    };
+    // Whether each line's ray runs against its own direction.
+    let ray = |v: [f64; 2], line: [f64; 2], flip: bool| (g::dot(v, line) < 0.0) != flip;
+    let side = if along(u, da) && along(w, db) {
+        [ray(u, da, flip_u), ray(w, db, flip_w)]
+    } else if along(u, db) && along(w, da) {
+        [ray(w, da, flip_w), ray(u, db, flip_u)]
+    } else {
+        return None;
+    };
+    let opposite = [!side[0], !side[1]];
+    let arc = m.arc_point.map(xy);
+    Some(match arc.and_then(|at| g::angle_side_at(a, b, at)) {
+        Some(s) if s == opposite => opposite,
+        _ => side,
+    })
 }
 
 /// A horizontal (`axis` 0) or vertical (`axis` 1) distance between the
@@ -1754,25 +2213,45 @@ pub(crate) fn without_text_values(def: &Value) -> Value {
 /// font; `textStyle` bits bold (1) and italic (2) (underline, 4, has no
 /// outline); the flips; and from its `definition` a multi-line text's
 /// frame (its rectangle's corners), alignment and character spacing, or a
-/// text along or fitted on a sketch curve.
+/// text along or fitted on a sketch curve. A text nothing places is an
+/// error that says why (mitcad#5379): a text along a path whose path did
+/// not come in, without a stored position, would stand at the sketch's
+/// origin.
 fn text(
     t: &Value,
     n: u32,
     ids: &Ids,
     entities: &[Value],
     positions: &HashMap<u32, [f64; 2]>,
-) -> Option<Value> {
-    let text = t["text"].as_str()?;
-    let height = t["height"].as_f64()?;
-    // A text in a box or on a path needs no position of its own (the API
-    // gives none: the box or the path places it).
-    let placed_by = matches!(
+) -> Result<Value, String> {
+    let text = t["text"].as_str().ok_or("text not decoded")?;
+    let height = t["height"].as_f64().ok_or("text height not decoded")?;
+    let on_path = matches!(
         t["definition"]["_type"].as_str(),
         Some("AlongPathTextDefinition" | "FitOnPathTextDefinition")
-    ) || t["definition"]["rectangleLines"].is_array();
+    );
+    // The path a text along a curve follows, where that curve came in.
+    let path_curve = on_path
+        .then(|| {
+            t["definition"]["path"]["id"]
+                .as_str()
+                .and_then(|id| ids.name(id))
+                .filter(|name| name.starts_with('c'))
+        })
+        .flatten();
+    // A text in a box or on a path needs no position of its own (the API
+    // gives none: the box or the path places it).
+    let placed_by = path_curve.is_some() || t["definition"]["rectangleLines"].is_array();
     let at: Option<Vec3> = serde_json::from_value(t["position"].clone()).ok();
     if at.is_none() && !placed_by {
-        return None;
+        // The `.f3d` decoder's kind 1 is a text on a path: one whose tie to
+        // its path is not read comes as a text without a box.
+        let along_path = on_path || t["_f3d"]["kind"] == 1;
+        return Err(if along_path {
+            "a text along a path whose path is not decoded".to_owned()
+        } else {
+            "a text without a position".to_owned()
+        });
     }
     let mut v = json!({
         "id": format!("t{n}"), "text": text,
@@ -1867,11 +2346,7 @@ fn text(
             }
         }
         Some(kind @ ("AlongPathTextDefinition" | "FitOnPathTextDefinition")) => {
-            let curve = definition["path"]["id"]
-                .as_str()
-                .and_then(|id| ids.name(id))
-                .filter(|name| name.starts_with('c'));
-            if let Some(curve) = curve {
+            if let Some(curve) = &path_curve {
                 let above = definition["isAbovePath"].as_bool().unwrap_or(true);
                 let mut path = json!({"curve": curve});
                 if !above {
@@ -1889,26 +2364,61 @@ fn text(
                 // A text below its path is the file's text above the path
                 // turned round, so its ends swap (mitcad#1177: the drill
                 // index's left-aligned text ends where its circle starts).
-                if !above {
-                    match v["align"].as_str() {
-                        None => v["align"] = json!("right"),
-                        Some("right") => {
-                            v.as_object_mut().map(|o| o.remove("align"));
-                        }
-                        _ => {}
+                let swap_ends = |v: &mut Value| match v["align"].as_str() {
+                    None => v["align"] = json!("right"),
+                    Some("right") => {
+                        v.as_object_mut().map(|o| o.remove("align"));
                     }
+                    _ => {}
+                };
+                let turn_round = |v: &mut Value| {
+                    for flip in ["flip_x", "flip_y"] {
+                        if v[flip] == true {
+                            v.as_object_mut().map(|o| o.remove(flip));
+                        } else {
+                            v[flip] = json!(true);
+                        }
+                    }
+                };
+                // A whole circle as the path (mitcad#1177, mitcad#5104):
+                // the file runs it from its start against its own turning
+                // (clockwise for a circle turning counter-clockwise about
+                // the sketch normal), its text on the left of that run. A
+                // text above reads along the run; one below is that text
+                // turned round, hanging from the circle, reading against
+                // the run. Mitcad's circle turns counter-clockwise from
+                // the same start, its text above on its left. So on a
+                // counter-clockwise circle a text above is turned half
+                // round on it (both flips: each character turned about its
+                // place, the order read from the other end) with its ends
+                // swapped, and one below hangs on Mitcad's right with its
+                // ends swapped (the drill index of mitcad#1177); on a
+                // clockwise circle a text above is Mitcad's own, and one
+                // below hangs on Mitcad's right turned half round.
+                let whole_circle = t["_f3d"]["pathStart"].is_number();
+                let clockwise = t["_f3d"]["pathClockwise"] == true;
+                match (whole_circle, clockwise, above) {
+                    (true, false, true) => {
+                        turn_round(&mut v);
+                        swap_ends(&mut v);
+                    }
+                    (true, true, false) => turn_round(&mut v),
+                    (_, _, true) => {}
+                    (_, _, false) => swap_ends(&mut v),
                 }
             }
         }
         _ => {}
     }
-    Some(v)
+    Ok(v)
 }
 
-/// A whole construction circle that a text runs along starts where the
-/// file's circle starts as a path (`_f3d.pathStart`, mitcad#1177): the
-/// model lays the text out from the circle's start. A circle that makes
-/// faces keeps its start where the stored bodies have their seam.
+/// A whole circle that a text runs along starts where the file's circle
+/// starts as a path (`_f3d.pathStart`, mitcad#1177): the model lays the
+/// text out from the circle's start. A circle that makes faces keeps its
+/// start where the stored bodies have their seam; one without a seam of
+/// its own (mitcad#5104: a profile circle that no feature extrudes, the
+/// path of a text) starts where the file's does.
 fn start_path_circle(text: &Value, t: &Value, entities: &mut [Value]) {
     let (Some(curve), Some(start)) = (
         text["path"]["curve"].as_str(),
@@ -1916,10 +2426,11 @@ fn start_path_circle(text: &Value, t: &Value, entities: &mut [Value]) {
     ) else {
         return;
     };
-    let Some(circle) = entities
-        .iter_mut()
-        .find(|e| e["id"] == curve && e["type"] == "circle" && e["construction"] == true)
-    else {
+    let Some(circle) = entities.iter_mut().find(|e| {
+        e["id"] == curve
+            && e["type"] == "circle"
+            && (e["construction"] == true || e.get("start_angle").is_none())
+    }) else {
         return;
     };
     if start.abs() > 1e-9 {
@@ -1964,6 +2475,18 @@ fn stored_glyphs(t: &Value, v: &Value, height: f64) -> Option<Value> {
             if advance != 0.0 {
                 out["advance"] = json!(advance);
             }
+            // How many pieces make each edge of a contour (SCHEMA.md
+            // `Text.glyphs`, mitcad#2930), where they take each contour's.
+            let edges: Option<Vec<Vec<usize>>> = serde_json::from_value(g["edges"].clone()).ok();
+            if let Some(edges) = edges.filter(|e| {
+                e.len() == contours.len()
+                    && e.iter().zip(&contours).all(|(e, c)| {
+                        e.iter().all(|&n| n > 0) && e.iter().sum::<usize>() == c.len()
+                    })
+            }) && !contours.is_empty()
+            {
+                out["edges"] = json!(edges);
+            }
             if !contours.is_empty() {
                 out["contours"] = json!(contours);
             }
@@ -1979,6 +2502,12 @@ fn stored_glyphs(t: &Value, v: &Value, height: f64) -> Option<Value> {
         if v[key] == true {
             stored[key] = json!(true);
         }
+    }
+    // Outlines the file drew the text with (its own widths and spacing,
+    // the `.sldprt` import's): they stand for the font where it is
+    // installed too (mitcad#2930).
+    if t["glyphsAsDrawn"] == true {
+        stored["as_drawn"] = json!(true);
     }
     Some(stored)
 }

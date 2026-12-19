@@ -10,14 +10,18 @@
 # (mitcad#647):
 #   - A round face: its axis through its centre in the panel, drawn as a
 #     line ("axis lines 1").
-#   - Two round faces: parallel, the surfaces 40 apart, the axes 50.
+#   - Two round faces: parallel, the surfaces 40 apart, the axes 50; in
+#     the view the distance's callouts, the Axis distance's and both
+#     picks' (mitcad#5213; one pick: its own callout only).
 #   - A round face against the block's top: square to it, no axis
 #     distance.
 #   - Two top rims: the axes' and the centres' distance.
 # The panel's layout (mitcad#1010), in the Docked and the Floating layout
 # at the default width: top to bottom the picks, the result, Keep as
 # Dimension and Annotate on one row, the history, Close; no control's text
-# clipped, every result row on one line; the pair's values first (the
+# clipped, every result row on one line, the numbers of the pair and both
+# groups on one decimal axis with one units' column (mitcad#4540); the
+# pair's values first (the
 # distance, then Δx, Δy and Δz as rows under it, mitcad#1167), then a
 # group per pick titled by its kind; a value copied from its context
 # menu; Close and Esc close it.
@@ -38,7 +42,15 @@
 # points' distance is named Distance, a point and a line's Minimum
 # distance (mitcad#3611).
 #
+# At the Floating card's default width, two top discs: their Total boundary
+# length, the longest name, wrapped inside the name column or on one line,
+# never with its value under it or cut, both on the one decimal axis
+# (mitcad#4646).
+#
 # Runs headless on Xvfb (see ui-test-lib.sh).
+# With a picture's path, also the result card in the dark theme, a second
+# picture beside it (<name>-dark.png); the history (<name>-history.png) and
+# the two discs in the Floating layout (<name>-floating.png) too.
 # Usage: tools/ui-measure-test.sh [screenshot.png]
 
 source "$(dirname "$0")/ui-test-lib.sh"
@@ -105,6 +117,14 @@ expect_layout() {
   grep -F "Panel Measure result: " "$UI_LOG" | tail -1 | grep -q "rows, one line each$" ||
     ui_fail "a result row does not fit its line: $(grep -F "Panel Measure result: " "$UI_LOG" | tail -1)"
   echo "ok   $(grep -F "Panel Measure result: " "$UI_LOG" | tail -1 | sed 's/.*: //') at $width"
+  # One decimal axis and one units' column for the pair's values and both
+  # groups (mitcad#4540): a single x each, the distance, Δy and both picks'
+  # Diameter and Area on it.
+  local axis
+  axis=$(grep -F "Panel Measure result decimal axis x " "$UI_LOG" | tail -1)
+  [[ $axis =~ ^Panel\ Measure\ result\ decimal\ axis\ x\ [0-9]+,\ units\ x\ [0-9]+:\ Minimum\ distance,\ .*Δy.*1\ Diameter.*1\ Area.*2\ Diameter.*2\ Area ]] ||
+    ui_fail "the result's numbers are not on one decimal axis: $axis"
+  echo "ok   the pair's values and both groups on one decimal axis (${axis#Panel Measure result decimal axis })"
 }
 
 ui_start_display
@@ -119,6 +139,8 @@ ui_step "pick Body1's round face"          ui_click_pick "face F2.b0/F2:side(c1)
 ui_expect_new "Inspect Measure: area 628.319, radius 5, diameter 10, axis (0, 0, 10) along (0, 0, " \
   "its axis through its centre"
 ui_expect_new "axis lines 1" "the axis drawn through it"
+ui_expect_new "Measure readout: 0 lines (), 1 callouts (pick1: Diameter = 10 mm, Area = 628.319 mm²), no marks" \
+  "one pick: its own callout only (mitcad#5213)"
 
 echo "--- Parallel axes"
 ui_mark
@@ -126,6 +148,14 @@ ui_step "pick Body2's round face"          ui_click_pick "face F4.b0/F4:side(c1)
 ui_expect_new "axis (30, 40, 10) along (0, 0, " "the second axis"
 ui_expect_new "distance 40, angle 0 deg, axis distance 50, axis lines 2" \
   "the surfaces 40 apart, the axes parallel and 50 apart, both drawn"
+# The view's readout (mitcad#5213): the Minimum distance stays the main
+# callout with its components, the Axis distance has one of its own, and
+# both picks keep theirs.
+ui_expect_new "Measure readout: 2 lines (Δx, Δy), 6 callouts (distance: Minimum distance = 40 mm | dx: Δx = 24 mm | dy: Δy = 32 mm | axis: Axis distance = 50 mm | pick1: Diameter = 10 mm, Area = 628.319 mm² | pick2: Diameter = 10 mm, Area = 628.319 mm²), marks 1 and 2" \
+  "the distance's, the Axis distance's and both picks' callouts"
+ui_expect_new "Measure readout callout axis at " "the Axis distance's callout placed"
+ui_expect_new "Measure readout callout pick1 at " "Selection 1's callout kept after the second pick"
+ui_expect_new "Measure readout callout pick2 at " "Selection 2's callout"
 
 echo "--- The panel's layout (mitcad#1010)"
 ui_expect_new "Panel Measure result values: Minimum distance = 40 mm, Δx = 24 mm, Δy = 32 mm, Δz = 0 mm, Angle = 0°, Axis distance = 50 mm" \
@@ -293,6 +323,48 @@ ui_mark
 ui_step "Close"                            ui_click_logged "Panel Measure Close"
 ui_expect_new "Closed Measure" "measure closed"
 
+echo "--- A long name at the Floating card's default width (mitcad#4646)"
+# Body1's and Body2's top discs: each pick's group has its Total boundary
+# length, the card's longest name. At the Floating card's default width the
+# name wraps at its spaces inside the one name column where the values do
+# not fit beside it on one line, its value beside its first line on the
+# card's decimal axis: no row's value under its name, nothing cut.
+ui_mark
+ui_step "measure (I)"                      ui_key i
+ui_expect_new "Command Measure started" "measure started"
+ui_step "pick Body1's top"                 ui_click_pick "face F2.b0/F2:end(r{c1})"
+ui_expect_new "Measure Selection 1: 1 face" "the first top"
+ui_step "pick Body2's top"                 ui_click_pick "face F4.b0/F4:end(r{c1})"
+ui_expect_new "Measure Selection 2: 1 face" "the second top"
+ui_expect_new "Panel Measure result Selection 2: planar face: " "the second pick's group, a planar face"
+ui_expect_new "Total boundary length = 31.416 mm" "with its Total boundary length"
+ui_expect_new "Panel Measure result 2 Total boundary length at" "its row laid out"
+ui_sync
+since=$((UI_MARK + 1))
+width=$(tail -n +"$since" "$UI_LOG" | grep -o "Panel Measure width [0-9]* of" | tail -1 | sed 's/[^0-9]//g')
+result=$(tail -n +"$since" "$UI_LOG" | grep -F "Panel Measure result: " | tail -1)
+[[ $result == *"rows, one line each" ]] ||
+  ui_fail "at the Floating card's width ${width:-?} a row is under its name or cut: $result"
+echo "ok   ${result#Panel Measure result: } at the Floating card's width ${width:-?}"
+axis=$(tail -n +"$since" "$UI_LOG" | grep -F "Panel Measure result decimal axis x " | tail -1)
+[[ $axis =~ ^Panel\ Measure\ result\ decimal\ axis\ x\ [0-9]+,\ units\ x\ [0-9]+:\ .*1\ Area,\ 1\ Total\ boundary\ length.*2\ Area,\ 2\ Total\ boundary\ length ]] ||
+  ui_fail "the Total boundary lengths are not on the card's one decimal axis: $axis"
+echo "ok   both Total boundary lengths on the one decimal axis (${axis#Panel Measure result decimal axis })"
+wrapped=$(tail -n +"$since" "$UI_LOG" | grep -F "Panel Measure result names wrapped in the name column: " | tail -1)
+if [ -n "$wrapped" ]; then
+  IFS=',' read -r -a keys <<< "${wrapped#Panel Measure result names wrapped in the name column: }"
+  for key in "${keys[@]}"; do
+    [[ $key =~ ^\ ?[12]\ Total\ boundary\ length$ ]] ||
+      ui_fail "a shorter name than Total boundary length wraps: $wrapped"
+  done
+  echo "ok   wrapped in the name column, the values beside them: ${wrapped#Panel Measure result names wrapped in the name column: }"
+else
+  echo "ok   every name on one line beside its value at ${width:-?}"
+fi
+[ -n "$SHOT" ] && ui_capture "${SHOT%.png}-floating.png"
+ui_step "close (Enter)"                    ui_key Return
+ui_expect_new "Closed Measure" "measure closed"
+
 echo "--- A shown sketch in the body's middle plane (mitcad#869)"
 # A block 120 x 70 extruded 15 to each side of its sketch, which is shown:
 # seen from the top, the sketch's corner points lie on the block's top
@@ -393,6 +465,30 @@ ui_expect_new "Preview measurement wire lines: none; end marks 1" "a zero distan
 ui_expect_new "Panel Measure result values: Minimum distance = 0 mm" "the zero distance in the panel"
 ui_step "close (Enter)"                    ui_key Return
 ui_expect_new "Closed Measure" "measure closed"
+
+if [ -n "$SHOT" ]; then
+  echo "--- The result card in the dark theme (mitcad#4540, the pictures)"
+  # The two round faces again in the Docked layout, as the light picture
+  # shows them; a start with the Theme preference Dark, its settings
+  # written afresh (as tools/ui-message-band-test.sh does).
+  ui_stop_app
+  mkdir -p "$UI_CONFIG/Mitcad"
+  printf '[appearance]\ntheme=dark\n\n' > "$UI_CONFIG/Mitcad/Mitcad.conf"
+  ui_start_app --open "$WORK/axes.mitcad"
+  ui_expect_log "Theme: dark (preference" "the dark theme is taken"
+  ui_step "fit (F6)"                       ui_key F6
+  ui_mark
+  ui_step "measure (I)"                    ui_key i
+  ui_step "pick Body1's round face"        ui_click_pick "face F2.b0/F2:side(c1)"
+  ui_step "pick Body2's round face"        ui_click_pick "face F4.b0/F4:side(c1)"
+  ui_expect_new "axis distance 50, axis lines 2" "measured in the dark theme"
+  ui_expect_new "Panel Measure result Minimum distance at" "the result laid out"
+  expect_layout
+  ui_capture "${SHOT%.png}-dark.png"
+  echo "ok   the pictures: $SHOT (light), ${SHOT%.png}-dark.png (dark)"
+  ui_step "close (Enter)"                  ui_key Return
+  ui_expect_new "Closed Measure" "measure closed"
+fi
 
 grep -q "Recompute failed" "$UI_LOG" && ui_fail "a recompute failed"
 ui_finish "UI measure test"

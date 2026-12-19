@@ -14,8 +14,10 @@ use crate::ids::{BodyUid, FeatureUid};
 use crate::kernel::Kernel;
 use crate::sweeps::PathCurve;
 
-/// An Intersection Curve's curve (mitcad#1405), its pieces in order along
-/// it, in its component's coordinates.
+/// The curve of a feature that makes one (an Intersection Curve's,
+/// mitcad#1405, or any other curve feature's, see
+/// [`Document::feature_curves`]), its pieces in order along it, in its
+/// component's coordinates.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FeatureCurveView {
     pub uid: FeatureUid,
@@ -53,9 +55,10 @@ impl<K: Kernel> Document<K> {
             .collect()
     }
 
-    /// The curve of an Intersection Curve before the marker (mitcad#1405),
-    /// its pieces in order along it, in its component's coordinates; None
-    /// when it did not evaluate or failed.
+    /// The curve of a feature that makes one before the marker (an
+    /// Intersection Curve, mitcad#1405, or another curve feature, see
+    /// [`Document::feature_curves`]), its pieces in order along it, in its
+    /// component's coordinates; None when it did not evaluate or failed.
     pub fn feature_curve(&self, uid: FeatureUid) -> Option<Arc<Vec<PathCurve>>> {
         let output = self.feature_result(uid)?.output.as_deref()?;
         if output.result.is_err() {
@@ -64,8 +67,12 @@ impl<K: Kernel> Document<K> {
         output.curve.clone()
     }
 
-    /// The curves of the Intersection Curves (mitcad#1405) and Helix Curves
-    /// (mitcad#1777) before the marker, in timeline order, with their names.
+    /// The curves of the features that make one before the marker
+    /// (`FeatureDef::makes_curve`: Intersection Curve, mitcad#1405, Helix
+    /// Curve, mitcad#1777, Isoparametric Curve, Blend Curve, Reference
+    /// Edges, 3D Equation Curve, Curve on Face, Offset Curve, Composite
+    /// Curve, Curve Through Points, a cosmetic weld's runs and a Move of
+    /// curves), in timeline order, with their names.
     /// A curve a Move before the marker moved without a copy (mitcad#3223)
     /// is not listed: it is drawn where the Move put it, as the Move's own.
     pub fn feature_curves(&self) -> Vec<FeatureCurveView> {
@@ -123,8 +130,14 @@ impl<K: Kernel> Document<K> {
 
     /// Where the previewed construction plane or axis is drawn, as
     /// [`Self::datum_drawn`] gives the finished one: an edited feature at
-    /// its own display size where it has one.
-    pub fn preview_drawn(&self) -> Option<(DrawnExtent, DrawnSource)> {
+    /// its own display size where it has one. `pending` is the display size
+    /// the panel's Display Size gives instead (mitcad#4634): `Some(None)`
+    /// draws it fitted (the field cleared), `Some(Some(size))` at that size,
+    /// None at the edited feature's own.
+    pub fn preview_drawn(
+        &self,
+        pending: Option<Option<f64>>,
+    ) -> Option<(DrawnExtent, DrawnSource)> {
         let preview = self.preview.as_ref()?;
         let datum = preview.result.datums.get(&preview.uid).map(|d| d.value)?;
         let fitted = preview
@@ -132,13 +145,14 @@ impl<K: Kernel> Document<K> {
             .result(preview.uid)
             .and_then(|result| result.output.as_deref())
             .and_then(|output| output.drawn);
-        let stored = self.datum_display_size(preview.uid);
+        let stored = pending.unwrap_or_else(|| self.datum_display_size(preview.uid));
         drawn_at(&datum, fitted, stored)
     }
 
     /// Where the previewed Plane Along Path's path begins and ends as the
     /// plane reaches them (mitcad#3529), in the coordinates of its datum;
-    /// None for another feature or when the preview failed.
+    /// the previewed Point Along Path's alike (mitcad#4639). None for
+    /// another feature or when the preview failed.
     pub fn preview_path_limits(&self) -> Option<crate::features::construction::PathLimits> {
         let preview = self.preview.as_ref()?;
         let output = preview.result.result(preview.uid)?.output.as_deref()?;
@@ -182,6 +196,46 @@ impl<K: Kernel> Document<K> {
             return None;
         }
         crate::features::curve_run(&self.preview_curve()?)
+    }
+
+    /// How the previewed Curve Through Points runs (mitcad#4130): its
+    /// length, its start and end and its direction at the start, for its
+    /// panel's readout and its Start and End markers; None for another
+    /// feature or when the preview failed.
+    pub fn preview_through_points_run(&self) -> Option<crate::features::CurveRun> {
+        let preview = self.preview.as_ref()?;
+        let entry = preview
+            .state
+            .features
+            .iter()
+            .find(|entry| entry.uid == preview.uid)?;
+        if !matches!(
+            entry.def,
+            crate::features::FeatureDef::CurveThroughPoints(_)
+        ) {
+            return None;
+        }
+        crate::features::curve_run(&self.preview_curve()?)
+    }
+
+    /// Where the previewed Curve on Face's held ends lie (mitcad#4413): its
+    /// curve's start and end where those are held, in its component's
+    /// coordinates, for its panel's markers of the held ends; None for
+    /// another feature, a curve with both ends free or when the preview
+    /// failed.
+    pub fn preview_curve_on_face_held(
+        &self,
+    ) -> Option<crate::features::curve_on_face::CurveOnFaceHeld> {
+        let preview = self.preview.as_ref()?;
+        let entry = preview
+            .state
+            .features
+            .iter()
+            .find(|entry| entry.uid == preview.uid)?;
+        let crate::features::FeatureDef::CurveOnFace(def) = &entry.def else {
+            return None;
+        };
+        crate::features::curve_on_face::held_ends(def, &self.preview_curve()?)
     }
 
     pub fn resolver(&self) -> DocResolver<'_, K> {

@@ -18,7 +18,8 @@ namespace mitcad::geometry {
 // degrees to the radial direction (`flank_angle`; 15 degrees for the
 // trapezoidal profile of ISO 2901, mitcad#893), the thread exactly half a
 // pitch wide at the pitch diameter, cut off by flat crests and roots at the
-// major and minor diameters (no rounding). An external thread has its crests on the
+// major and minor diameters (no rounding; `rounding` rounds them, the
+// Whitworth profile's, mitcad#4160). An external thread has its crests on the
 // major diameter and its roots on the minor one, an internal thread the
 // other way round. The basic diameters (D, D1 = D - 5H/4, D2 = D - 3H/4,
 // H = 0.866025 P) give the basic profile; a tolerance class's diameters
@@ -205,6 +206,47 @@ struct ThreadSpec {
   double undercut_radius = 0.0;
   double undercut_angle = 0.0;
   std::vector<UndercutEnds> undercut_ends;
+  // How a modelled straight thread's grooves meet its undercut
+  // (mitcad#5242). At an end with one, the undercut decides where they
+  // end: they run on past the end of the part (or stop before the face's
+  // end, where the part reaches it) through the groove's transition to a
+  // tenth of a pitch past where the transition reaches the thread's root,
+  // so that no flat wall is left before the groove, but never closer than
+  // kRunOutClearance pitches to where the arc of the groove's corner starts
+  // (the bottom's far end where it has no radius), so that the corner and
+  // the shoulder or the hole's floor beyond it stay whole, also where the
+  // bottom lies on the crest's side of the root. They neither run out
+  // past the face's end nor along a chamfer's cone there. The undercut is
+  // cut after them. `undercut_flat_ends` keeps them as they were cut
+  // before (designs saved before it): stopped flat at an end of the part
+  // inside the face, and run on through the groove where the part reaches
+  // the face's end.
+  bool undercut_flat_ends = false;
+  // Rounded crests and roots (mitcad#4160; the Whitworth profile's, r =
+  // 0.137329 P): above 0 the radius of the arcs. Each crest is one arc
+  // tangent to both flanks whose top touches the crest diameter (an
+  // external thread's major one, an internal thread's minor one), each
+  // root two arcs tangent to the flanks that touch the root diameter, with
+  // a flat between them where the diameters leave room for one. The flanks
+  // follow from the arcs (`pitch_diameter` is not used); the diameters must
+  // leave the flanks a length and the roots' arcs room. The grooves and
+  // what lies beyond the crest are one tool whose turns meet at the crests'
+  // tops (as the bodies stored in files keep such threads). 0: flat crests
+  // and roots. A modelled straight thread of one start without extra
+  // clearance only, not through a thin wall (`threaded_shell`).
+  double rounding = 0.0;
+  // A modelled thread's faces whole (mitcad#4833): the pieces of each of
+  // its flanks, roots and crests, a turn each, joined into one face over
+  // all the turns, and the edges between the same two faces along one
+  // curve into one edge (detail::join_surface_pieces), as the bodies
+  // stored in files keep threads; each joined face holds all its pieces'
+  // names, so references to a piece find it. The geometry stays as it is.
+  // Without it (by default) each turn's piece is a face of its own, which
+  // later booleans near the thread take faster on (mitcad#343). Pieces
+  // that do not lie on one surface stay as they are; the grooves' pieces
+  // are joined first, then the crest's (the face's pieces), and a set
+  // whose joined faces would not be valid keeps its pieces.
+  bool whole_faces = false;
 };
 
 // The body with the threads. The thread's new faces (flanks, crests and

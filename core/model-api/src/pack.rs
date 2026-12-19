@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Export Drawing Pack (mitcad#3493; `commands.md`, "Export Drawing
+//! Export Drawing Pack (mitcad#3493; `reference/import-export.md`, "Export Drawing
 //! Pack"): the deliverables of several designs of a project written into
 //! one folder in one run, each file named after its item with the pack's
 //! prefix and date and time before it.
@@ -182,7 +182,7 @@ fn items_json<K: Kernel>(doc: &Document<K>, name: &str) -> Value {
         doc.drawings()
             .iter()
             .filter(|d| d.cut_sheet.is_none() && inside(d.component))
-            .map(&drawing_item)
+            .map(|d| drawing_item(d))
             .collect()
     };
     // The sheet-metal bodies, with a Flat Pattern that is not valid apart.

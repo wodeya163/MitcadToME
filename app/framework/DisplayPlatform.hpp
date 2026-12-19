@@ -34,6 +34,9 @@ struct DisplayEnvironment {
   // default until the toolbar panel shows on Wayland (mitcad#2031): a Wayland
   // session runs MitCad on X11 (XWayland) with Qt's EGL integration.
   bool waylandOptIn = false;
+  // MITCAD_GRAPHICS_TRIED: the graphics options earlier starts of this run
+  // tried (comma-separated keys, graphicsFallback); empty in a first start.
+  QString graphicsTried;
 };
 
 struct DisplayPlatformChoice {
@@ -46,6 +49,15 @@ struct DisplayPlatformChoice {
   // Wayland was asked for first (a Wayland session): the platform that
   // runs being xcb then means Qt fell back.
   bool waylandFirst = false;
+  // QT_XCB_GL_INTEGRATION as the start found it, where Qt may run on X11
+  // and the choice leaves it (mitcad#5171): the line names it, as it
+  // decides how the window and the 3D view draw (xcb_glx: the view in an
+  // EGL context of its own, read back). Set by the user or by the graphics
+  // check's start again (GraphicsFallback).
+  QString environmentXcbGlIntegration;
+  // The environment's graphicsTried: this start is the graphics check's
+  // start again after those options failed it.
+  QString graphicsTried;
 };
 
 // The current process's variables.
@@ -61,7 +73,11 @@ void applyDisplayPlatform(const DisplayPlatformChoice& choice);
 // The start-up's line after "Display platform: ", once Qt has started
 // `platformName` (QGuiApplication::platformName()), e.g.
 // "wayland (a Wayland session: WAYLAND_DISPLAY wayland-0)" or
-// "xcb (the Wayland platform did not start; Qt fell back to X11)".
+// "xcb (the Wayland platform did not start; Qt fell back to X11)". An X11
+// integration the start found set is named with its variable, and a start
+// again of the graphics check says so (mitcad#5171): "xcb (QT_QPA_PLATFORM
+// xcb; OpenGL through xcb_glx (QT_XCB_GL_INTEGRATION); started again after
+// the graphics check failed on xcb_egl)".
 QString displayPlatformDescription(const DisplayPlatformChoice& choice, const QString& platformName);
 
 // The start when the window cannot draw with OpenGL (mitcad#2292, GitHub
@@ -119,5 +135,46 @@ inline constexpr int kGraphicsRestartLimit = 2;
 // none: the 3D view's message says the view could not start instead of
 // that it lost its connection.
 QString graphicsStartFailure();
+
+// Document windows on native Wayland with NVIDIA's EGL (mitcad#4344, GitHub
+// mitcad/Mitcad#1509): a document frame whose last design left it (closed,
+// moved to another window, dragged out) was deleted, and Qt's Wayland EGL
+// window crashed inside NVIDIA's egl-wayland2 when its EGL surface was
+// destroyed (a SIGSEGV in wl_event_queue_destroy under
+// ~QWaylandEglWindow). There an emptied frame is kept hidden and used again
+// for the next document window instead (DocumentFrame::make), and the
+// process ends without destroying the kept windows' native windows
+// (endWithKeptDocumentWindows, below). Elsewhere (X11,
+// XWayland, Mesa, Windows, macOS) frames are deleted as before.
+//
+// Whether this run keeps them: `platformName` is Qt's platform
+// ("wayland"), `eglVendor` the EGL vendor of Qt's display ("NVIDIA"),
+// `testSetting` MITCAD_TEST_KEEP_DOCUMENT_WINDOWS (tests only: "1" keeps
+// them on any platform, "0" never; anything else: the rule above).
+bool keepsDocumentWindows(const QString& platformName, const QString& eglVendor, const QString& testSetting);
+
+// The run's choice, set once by main() after the graphics check; false
+// until then.
+void setKeptDocumentWindows(bool keep);
+bool keptDocumentWindows();
+
+// The end of a run that kept its document windows (keptDocumentWindows):
+// called by main() just before the application object goes, after the
+// window manager, the session log's clean end and every other local of the
+// run. The routines of a staged restart or update
+// (framework/EndRoutines.hpp) run here, then the process ends with `code`
+// (std::_Exit, standard output and error flushed), without QApplication's
+// teardown, which destroys every top-level window's native window: the
+// kept ones' EGL windows are what crashed in the driver when destroyed.
+// Returns at once in a run that keeps none. Defined here, beside the
+// choice, so that framework/ProcessEnd.cpp (also in test targets without
+// this file) needs nothing of it.
+void endWithKeptDocumentWindows(int code);
+
+// The run's "Display platform:" text (displayPlatformDescription), set by
+// main() on Linux, for the reports' Diagnostics (mitcad#4344); empty
+// elsewhere.
+void setDisplayPlatformLine(const QString& text);
+QString displayPlatformLine();
 
 } // namespace mitcad

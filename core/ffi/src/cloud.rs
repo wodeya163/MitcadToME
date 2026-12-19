@@ -5,7 +5,7 @@
 
 use crate::remote::SyncControl;
 
-/// Runs a MitCad Cloud command (commands.md, "MitCad Cloud"); the answer
+/// Runs a MitCad Cloud command (reference/documents.md, "MitCad Cloud"); the answer
 /// in JSON, failures included.
 pub fn cloud_command(json: &str, control: &SyncControl) -> String {
     mitcad_cloud::command(json, Some(control.control()))
@@ -38,9 +38,11 @@ pub fn cloud_test_server(port: u16, address_file: &str, scenario: &str) -> Resul
         "links" => mitcad_cloud::fake::seeded_links(),
         // The Library Manager and the Community library (mitcad#2776).
         "libraries" => mitcad_cloud::fake::seeded_libraries(),
+        // A Community library with a newer approved version (mitcad#4192).
+        "library-versions" => mitcad_cloud::fake::seeded_library_versions(),
         other => {
             return Err(format!(
-                "no scenario {other}: journeys, troubles, feedback, community, groups, groups-pro, activity, links or libraries"
+                "no scenario {other}: journeys, troubles, feedback, community, groups, groups-pro, activity, links, libraries or library-versions"
             ));
         }
     };

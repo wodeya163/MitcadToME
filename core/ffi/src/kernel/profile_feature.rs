@@ -183,6 +183,15 @@ pub mod ffi {
         undercut_radius: f64,
         undercut_angle: f64,
         undercut_ends: Vec<u8>,
+        /// The grooves meet the undercut as before mitcad#5242
+        /// (`ThreadSpec` in thread.hpp).
+        undercut_flat_ends: bool,
+        /// Rounded crests and roots (mitcad#4160; `ThreadSpec` in
+        /// thread.hpp): the arcs' radius, mm; 0: flat ones.
+        rounding: f64,
+        /// A modelled thread's faces whole (mitcad#4833; `ThreadSpec` in
+        /// thread.hpp).
+        whole_faces: bool,
     }
 
     struct PlaneOutput {
@@ -263,25 +272,28 @@ use mitcad_model::kernel::{BridgeMode, HolePressFit};
 use super::shape::ffi::{ShapeList, new_shape_list};
 use super::{Shape, occt};
 
-/// Shapes the targets refer to, by index.
-pub struct Bodies(UniquePtr<ShapeList>);
-
-impl Default for Bodies {
-    fn default() -> Self {
-        Self(new_shape_list())
-    }
-}
+/// Shapes the targets refer to, by index. Kept as shapes, not as a list of
+/// the bridge, so that a call may take them to a thread of its own (a
+/// tapered extrusion's, `abandonable`, mitcad#4673): a list of the bridge
+/// does not go between threads, and is made where the call runs.
+#[derive(Default)]
+pub struct Bodies(Vec<SharedPtr<Shape>>);
 
 impl Bodies {
     fn add(&mut self, shape: &SharedPtr<Shape>) -> Result<usize, KernelError> {
         occt(shape)?;
-        let index = self.0.size();
-        self.0.pin_mut().push(shape.clone());
+        let index = self.0.len();
+        self.0.push(shape.clone());
         Ok(index)
     }
 
-    pub fn list(&self) -> &ShapeList {
-        &self.0
+    /// The bridge's list of the shapes, for the call made on this thread.
+    pub fn list(&self) -> UniquePtr<ShapeList> {
+        let mut list = new_shape_list();
+        for shape in &self.0 {
+            list.pin_mut().push(shape.clone());
+        }
+        list
     }
 }
 
@@ -627,6 +639,9 @@ pub fn thread_input(spec: &ThreadSpec<'_>) -> ffi::ThreadInput {
                 .map(|&(low, high)| u8::from(low) | (u8::from(high) << 1))
                 .collect()
         }),
+        undercut_flat_ends: spec.undercut.as_ref().is_some_and(|u| u.flat_ends),
+        rounding: spec.rounding,
+        whole_faces: spec.whole_faces,
     }
 }
 

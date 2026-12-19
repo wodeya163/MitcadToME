@@ -11,8 +11,10 @@ Usage: mitcad-testrun --build DIR [--measure | --schedule] [options]
        mitcad-testrun --record-ui FILE [--ui-max N] [--profiles FILE]
        mitcad-testrun --cluster-nodes [--cluster DIR]
        mitcad-testrun --on-node ADDRESS --log FILE -- COMMAND [ARGS...]
+       mitcad-testrun --step-on-node --log FILE [--node-least SIZE] [--node-memory SIZE] [--node-wait SECS] [--queue] -- COMMAND [ARGS...]
        mitcad-testrun --serve [--cluster DIR] [--queue-socket FILE] [--queue-state FILE]
        mitcad-testrun --queue-ping [--queue-socket FILE]
+       mitcad-testrun --queue-install [--queue-program FILE] [--queue-socket FILE]
        mitcad-testrun --queue-ui FILE [--queue-host ADDRESS...] [--ui-max N] [--queue-done]
 
 Runs the build tree's ctests, each as its own `ctest -R ^name$`, measures
@@ -46,7 +48,11 @@ Selection (passed to ctest): -R REGEX, -E REGEX, -L REGEX, -LE REGEX
                         (within the selection above; no expression to grow
                         too big); a list that names none of the build
                         tree's tests is an error, never an empty run
-  -C CONFIG             ctest's configuration (multi-configuration builds)
+  --extra-slow          runs the tests labelled extra-slow too, which every
+                        run leaves out by default (a line names them)
+  --only-extra-slow     runs only the tests labelled extra-slow (with their
+                        fixtures' setup and cleanup tests)
+  -C CONFIG            ctest's configuration (multi-configuration builds)
   --ctest PROGRAM       the ctest to run (default: ctest)
 
 Options:
@@ -55,7 +61,11 @@ Options:
                         once most tests have a history, else the cores / 2)
   --profiles FILE       the profile file (default: MITCAD_TEST_PROFILES, else
                         ~/.mitcad/test-profiles.json)
-  --out DIR             logs, status file and report (default: BUILD/testrun)
+  --profiles-also FILE  the selected tests' histories in this profile file
+                        too, read only: the newer runs and corpus files of
+                        the two files count (the corpus run on a cluster
+                        node: this machine's beside the nodes', mitcad#4759)
+  --out DIR            logs, status file and report (default: BUILD/testrun)
   --no-record           leaves the profile file as it is
   --memory-budget X     a share of the memory (0.85, 85%) or a size (24G,
                         used as given); default 0.85 of MITCAD_TEST_MEMORY,
@@ -153,6 +163,28 @@ Cluster nodes (mitcad#2843; Linux, --schedule):
                         folder with this environment, its output into
                         --log FILE, and exits with its status, or 75 when
                         the node was lost (run it elsewhere then)
+  --step-on-node        runs the command after -- (a heavy step of the
+                        check script: the build, clippy, the crates' test
+                        build, the corpus run; mitcad#2995) on a free node
+                        in this folder with this environment, its output
+                        into --log FILE: the least loaded node with at least
+                        --node-least SIZE (default 13G; at most what the
+                        largest node may give) available and no
+                        other step on it (a lock per node in the cluster's
+                        folder, locks/), in a systemd scope of --node-memory
+                        SIZE (default: the node's memory less
+                        --node-reserve); exits with its status, or 75 when
+                        it did not run there (no cluster, no free node, the
+                        node lost, killed for memory): run it here then
+  --node-wait SECS      with --step-on-node: when no node takes the step
+                        now, it waits up to SECS for one (default 0); with
+                        --queue the cluster's test queue holds a node for
+                        it (its claim that floor less --node-reserve,
+                        only a node) until one has the room (mitcad#4759)
+  --memory-need         prints what the selected tests need on one host to
+                        end as early as with all of them at once (by their
+                        predictions, longest first), with the runner's own,
+                        the bytes alone on the last line; runs nothing
 
 One test queue for the cluster (mitcad#2906; Unix):
   --serve               runs the queue: a service that places the ready
@@ -186,6 +218,12 @@ One test queue for the cluster (mitcad#2906; Unix):
                         does not answer
   --queue-host ADDRESS  a node the UI entries may use (repeatable)
   --queue-done          with --queue-ui: the UI step has ended
+  --queue-install       installs this runner as the queue's program (the
+                        one the queue names): the queue ends once no check
+                        asks it and its user service starts the new one,
+                        with this runner's placement rules
+  --queue-program FILE  with --queue-install: the program to replace, for
+                        a queue that does not name it
   --cargo-messages DIR  the folder where a cargo test build beside the run
                         writes its messages (MITCAD_CARGO_MESSAGES of
                         core/cargo-tests.cmake; repeatable): the crates'
@@ -197,7 +235,15 @@ One test queue for the cluster (mitcad#2906; Unix):
                         cargo has linked, of a crate that does not link
                         the C++ bridge and with no variable naming the
                         build folder); 'failed' stops the running tests and
-                        leaves the rest not run";
+                        leaves the rest not run
+  --node-only SECS      with --queue: for the first SECS of the run its
+                        tests are node-only entries of the queue (the check
+                        script's corpus step, mitcad#4802): each waits for a
+                        node, which the queue holds for it as for a long
+                        entry, and none starts on the machine of the runs;
+                        a planned corpus test's children fit one node.
+                        After SECS, and for a rerun, a test lost twice or a
+                        fixture's, the machine of the runs may take them";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -297,9 +343,16 @@ pub struct Options {
     pub select: Vec<String>,
     /// A file of test names, one a line (`ctest::select_named`).
     pub tests_from: Option<PathBuf>,
+    /// The `extra-slow` tests (mitcad#5264): left out, `--extra-slow`
+    /// added, `--only-extra-slow` only they (`ctest::split_extra_slow`).
+    pub extra_slow: crate::ctest::ExtraSlow,
     pub config: Option<String>,
     pub ctest: String,
     pub profiles: Option<PathBuf>,
+    /// `--profiles-also`: a second profile file whose histories of the
+    /// selected tests count where they are newer (`profile::fresher`,
+    /// mitcad#4759); never written.
+    pub profiles_also: Option<PathBuf>,
     pub out: Option<PathBuf>,
     pub record: bool,
     pub memory_budget: Budget,
@@ -371,6 +424,11 @@ pub struct Options {
     pub queue_ping: bool,
     pub queue_ui: Option<PathBuf>,
     pub queue_done: bool,
+    /// `--queue-install`: this runner becomes the queue's program
+    /// (mitcad#4054, `queue::install_command`), the one the queue names or
+    /// `--queue-program`.
+    pub queue_install: bool,
+    pub queue_program: Option<PathBuf>,
     /// The queue's socket (`queue::socket_path`) and its state file.
     pub queue_socket: Option<PathBuf>,
     pub queue_state: Option<PathBuf>,
@@ -388,10 +446,26 @@ pub struct Options {
     /// beside the run (mitcad#2964, `gate`): until it reads `ok` only the
     /// early tests start.
     pub build_gate: Option<PathBuf>,
+    /// `--step-on-node`: a heavy step of the check script on a free node
+    /// (mitcad#2995, `step_node`), with `--log` and the command; the memory
+    /// a node must have available and the step's memory limit there.
+    pub step_on_node: bool,
+    pub node_least: u64,
+    pub node_memory: Option<u64>,
+    /// `--node-wait`: how long a step waits for a node when none takes it
+    /// now, seconds (mitcad#4759; 0: it runs here at once).
+    pub node_wait: u64,
+    /// `--memory-need`: prints what the selected tests need on one host
+    /// (`step_node::need`); a dry run (mitcad#4759).
+    pub memory_need: bool,
     /// `--built-beside-phase`: the state file of the work `--built-beside`
     /// names (mitcad#3025, `gate::beside_read`): while it says that work
     /// still builds, those tests do not start.
     pub built_beside_phase: Option<PathBuf>,
+    /// `--node-only`: for how many seconds from the run's start its tests
+    /// are node-only entries of the queue (mitcad#4802, the corpus step's
+    /// tests spread over the nodes); None: as any run's.
+    pub node_only: Option<u64>,
 }
 
 impl Default for Options {
@@ -403,9 +477,11 @@ impl Default for Options {
             jobs: None,
             select: Vec::new(),
             tests_from: None,
+            extra_slow: crate::ctest::ExtraSlow::Leave,
             config: None,
             ctest: "ctest".to_owned(),
             profiles: None,
+            profiles_also: None,
             out: None,
             record: true,
             memory_budget: Budget::Share(0.85),
@@ -450,6 +526,8 @@ impl Default for Options {
             queue_ping: false,
             queue_ui: None,
             queue_done: false,
+            queue_install: false,
+            queue_program: None,
             queue_socket: None,
             queue_state: None,
             queue_check: None,
@@ -458,7 +536,13 @@ impl Default for Options {
             queue_hosts: Vec::new(),
             cargo_messages: Vec::new(),
             build_gate: None,
+            step_on_node: false,
+            node_least: crate::step_node::DEFAULT_LEAST,
+            node_memory: None,
+            node_wait: 0,
+            memory_need: false,
             built_beside_phase: None,
+            node_only: None,
         }
     }
 }
@@ -538,9 +622,12 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                 o.select.push(pattern.to_owned());
             }
             "--tests-from" => o.tests_from = Some(PathBuf::from(value()?)),
+            "--extra-slow" => o.extra_slow = crate::ctest::ExtraSlow::Add,
+            "--only-extra-slow" => o.extra_slow = crate::ctest::ExtraSlow::Only,
             "-C" => o.config = Some(value()?.to_owned()),
             "--ctest" => o.ctest = value()?.to_owned(),
             "--profiles" => o.profiles = Some(PathBuf::from(value()?)),
+            "--profiles-also" => o.profiles_also = Some(PathBuf::from(value()?)),
             "--out" => o.out = Some(PathBuf::from(value()?)),
             "--no-record" => o.record = false,
             "--memory-budget" => o.memory_budget = parse_budget(value()?)?,
@@ -584,6 +671,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             "--queue-ping" => o.queue_ping = true,
             "--queue-ui" => o.queue_ui = Some(PathBuf::from(value()?)),
             "--queue-done" => o.queue_done = true,
+            "--queue-install" => o.queue_install = true,
+            "--queue-program" => o.queue_program = Some(PathBuf::from(value()?)),
             "--queue-socket" => o.queue_socket = Some(PathBuf::from(value()?)),
             "--queue-state" => o.queue_state = Some(PathBuf::from(value()?)),
             "--queue-check" => o.queue_check = Some(value()?.to_owned()),
@@ -592,12 +681,27 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             "--queue-host" => o.queue_hosts.push(value()?.to_owned()),
             "--cargo-messages" => o.cargo_messages.push(PathBuf::from(value()?)),
             "--build-gate" => o.build_gate = Some(PathBuf::from(value()?)),
+            "--step-on-node" => o.step_on_node = true,
+            "--node-least" => o.node_least = parse_size(value()?)?,
+            "--node-memory" => o.node_memory = Some(parse_size(value()?)?),
+            "--node-wait" => o.node_wait = number(value()?, name)?,
+            "--memory-need" => {
+                o.memory_need = true;
+                o.dry_run = true;
+            }
             "--built-beside-phase" => o.built_beside_phase = Some(PathBuf::from(value()?)),
+            "--node-only" => o.node_only = Some(number(value()?, name)?),
             _ => return Err(format!("unknown option {name}")),
         }
     }
     if o.on_node.is_some() && (o.log.is_none() || o.command.is_empty()) {
         return Err("--on-node needs --log FILE and a command after --".into());
+    }
+    if o.step_on_node && (o.log.is_none() || o.command.is_empty()) {
+        return Err("--step-on-node needs --log FILE and a command after --".into());
+    }
+    if o.node_memory == Some(0) {
+        return Err("--node-memory must be above 0".into());
     }
     // --ui-cap and --record-ui read and write only the profiles; the
     // cluster's commands need no build tree either.
@@ -607,10 +711,12 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         || o.cluster_nodes
         || o.node_exec
         || o.on_node.is_some()
+        || o.step_on_node
         || o.serve
         || o.queue_ping
         || o.queue_ui.is_some()
-        || o.queue_done;
+        || o.queue_done
+        || o.queue_install;
     o.build = match build {
         Some(build) => build,
         None if profiles_only => PathBuf::new(),
@@ -731,6 +837,13 @@ mod tests {
         assert_eq!(o.tests_from, Some(PathBuf::from("plan.txt")));
         assert_eq!(o.select, args("-E corpus"));
         assert!(parse(&args("--build b --tests-from")).is_err());
+        // The extra-slow tests (mitcad#5264): left out unless asked for.
+        use crate::ctest::ExtraSlow;
+        assert_eq!(o.extra_slow, ExtraSlow::Leave);
+        let o = parse(&args("--build b --schedule --extra-slow")).unwrap();
+        assert_eq!(o.extra_slow, ExtraSlow::Add);
+        let o = parse(&args("--build b --schedule --only-extra-slow")).unwrap();
+        assert_eq!(o.extra_slow, ExtraSlow::Only);
         let o = parse(&args("--build b --memory-budget 20G --sensitive app.ui-*")).unwrap();
         assert_eq!(o.memory_budget, Budget::Bytes(20 << 30));
         assert_eq!(o.memory_floor, 3 << 29);
@@ -777,6 +890,15 @@ mod tests {
         let o = parse(&args("--record-ui runs.tsv --profiles p.json")).unwrap();
         assert_eq!(o.record_ui, Some(PathBuf::from("runs.tsv")));
         assert_eq!(o.profiles, Some(PathBuf::from("p.json")));
+        assert_eq!(o.profiles_also, None);
+        // The corpus run on a node: this machine's profiles too (mitcad#4759).
+        let o = parse(&args(
+            "--build b --schedule --profiles node.json --profiles-also here.json",
+        ))
+        .unwrap();
+        assert_eq!(o.profiles, Some(PathBuf::from("node.json")));
+        assert_eq!(o.profiles_also, Some(PathBuf::from("here.json")));
+        assert!(parse(&args("--build b --profiles-also")).is_err());
         assert!(parse(&args("--build b --ui-max 0")).is_err());
         assert!(parse(&args("--ui-max 3")).is_err());
     }
@@ -810,6 +932,56 @@ mod tests {
         assert_eq!(o.command, args("timeout 60 bash -c --log"));
         assert!(parse(&args("--on-node 192.0.2.5 -- true")).is_err());
         assert!(parse(&args("--on-node 192.0.2.5 --log x")).is_err());
+    }
+
+    #[test]
+    fn a_step_on_a_node_parses() {
+        let o = parse(&args(
+            "--step-on-node --log build.log -- cmake --build --preset dev",
+        ))
+        .unwrap();
+        assert!(o.step_on_node);
+        assert_eq!(o.log, Some(PathBuf::from("build.log")));
+        assert_eq!(o.command, args("cmake --build --preset dev"));
+        assert_eq!(o.node_least, 13 << 30);
+        assert_eq!(o.node_memory, None);
+        let o = parse(&args(
+            "--step-on-node --node-least 8G --node-memory 40G --log c.log -- true",
+        ))
+        .unwrap();
+        assert_eq!(o.node_least, 8 << 30);
+        assert_eq!(o.node_memory, Some(40 << 30));
+        assert_eq!(o.node_wait, 0);
+        // Waiting for a node through the queue (mitcad#4759).
+        let o = parse(&args(
+            "--step-on-node --queue --node-wait 300 --log c.log -- true",
+        ))
+        .unwrap();
+        assert_eq!(o.node_wait, 300);
+        assert!(o.queue);
+        assert!(parse(&args("--step-on-node --node-wait soon --log x -- true")).is_err());
+        // The tests' need on one host: a dry run.
+        let o = parse(&args("--build b --schedule --memory-need -R corpus")).unwrap();
+        assert!(o.memory_need && o.dry_run);
+        assert!(parse(&args("--step-on-node --log x")).is_err());
+        assert!(parse(&args("--step-on-node -- true")).is_err());
+        assert!(parse(&args("--step-on-node --node-memory 0 --log x -- true")).is_err());
+    }
+
+    #[test]
+    fn the_node_only_wait_parses() {
+        // The corpus step's tests spread over the nodes (mitcad#4802).
+        assert_eq!(
+            parse(&args("--build b --schedule")).unwrap().node_only,
+            None
+        );
+        let o = parse(&args(
+            "--build b --schedule --queue --node-only 300 -R corpus",
+        ))
+        .unwrap();
+        assert_eq!(o.node_only, Some(300));
+        assert!(o.queue);
+        assert!(parse(&args("--build b --schedule --node-only soon")).is_err());
     }
 
     #[test]
@@ -856,6 +1028,12 @@ mod tests {
         // The service and its questions need no build tree (mitcad#2906).
         assert!(parse(&args("--serve --queue-socket q.sock")).unwrap().serve);
         assert!(parse(&args("--queue-ping")).unwrap().queue_ping);
+        // Installing the runner as the queue's program (mitcad#4054).
+        let o = parse(&args("--queue-install")).unwrap();
+        assert!(o.queue_install && o.queue_program.is_none());
+        let o = parse(&args("--queue-install --queue-program bin/queue")).unwrap();
+        assert_eq!(o.queue_program, Some(PathBuf::from("bin/queue")));
+        assert!(parse(&args("--queue-install --queue-program")).is_err());
         let o = parse(&args(
             "--queue-ui ui.tsv --queue-host 10.0.0.1 --queue-host 10.0.0.2 --queue-check c --queue-since 100 --queue-pid 7",
         ))

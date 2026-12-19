@@ -13,6 +13,10 @@ pub struct SimulatePlace {
     pub operation: u32,
     #[serde(rename = "move")]
     pub move_index: usize,
+    /// In a toolpath pattern (PT1): which copy of the operation; none: its
+    /// first in the program.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<u32>,
 }
 
 /// What the simulation gives.
@@ -97,6 +101,45 @@ pub struct PlaybackQuery {
     /// stock.
     #[serde(default)]
     pub start: PlaybackStart,
+    /// Compare the stock with the part (simulation S6): the class of each
+    /// node and the report, at the place asked.
+    #[serde(default)]
+    pub compare: Option<PlaybackCompare>,
+}
+
+/// What a playback compares the stock with the part against (S6).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlaybackCompare {
+    /// The stock expected to be left (mm): the simulated operations' stock
+    /// to leave when they all leave the same, else 0, when left out.
+    #[serde(default)]
+    pub leftover: Option<f64>,
+    /// Readings this close to the leftover are within it (mm;
+    /// `mitcad_cam::stock::compare::TOLERANCE` when left out).
+    #[serde(default)]
+    pub tolerance: Option<f64>,
+    /// Stock to Model: the reading at this work point of the stock's top
+    /// (the player's mouse), exactly.
+    #[serde(default)]
+    pub point: Option<[f64; 3]>,
+}
+
+/// The post gate's choices (hole-making plan H8): asked, a milling program
+/// is written only when the problems Simulate finds in it (simulation S5)
+/// are none, unless the user writes it anyway (which checks it too).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PostGate {
+    /// Checked first (Post Process asks; scripts and tests may leave it
+    /// out and post as before).
+    pub check: bool,
+    /// Written in spite of the problems, which the program then lists at
+    /// its start.
+    pub write_anyway: bool,
+    /// The grid the program is checked on, as `cam_playback`'s: Simulate's
+    /// Stock Detail, so that Post finds what Simulate shows.
+    pub resolution: Option<f64>,
+    pub max_nodes: Option<usize>,
 }
 
 /// The stock a selection's playback starts from.

@@ -3,7 +3,7 @@
 
 // The joint highlight (mitcad#523; app/COMMANDS.md, "Joints"): what the
 // view shows of a selected joint, read from the `joints` query's entry of
-// it (commands.md, "What each side is on"). Plain Qt Core: the main window
+// it (reference/assemblies.md, "What each side of a joint is on"). Plain Qt Core: the main window
 // makes the shapes and draws them (MainWindowJointHighlight.cpp).
 
 #include <array>
@@ -100,5 +100,10 @@ QStringList jointHighlightLog(const JointHighlight& joint);
 // Body1"; `name` names a body or feature uid (empty when it cannot: "a
 // body", "a sketch"). Never a topological name or an id.
 QString jointCardText(const JointHighlight& joint, const std::function<QString(const QString&)>& name);
+
+// The geometry of a drawn joint's frame line as the view picks it (mitcad#4351):
+// a feature item of the joint, told from an Intersection Curve's by it
+// ("joint frame").
+QString drawnJointGeometry();
 
 } // namespace mitcad

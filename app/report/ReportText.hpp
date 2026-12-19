@@ -8,6 +8,7 @@
 // address. Qt Core only, no windows (app.unit tests it).
 
 #include <QDateTime>
+#include <QJsonObject>
 #include <QList>
 #include <QRegularExpression>
 #include <QString>
@@ -81,6 +82,8 @@ struct CrashReport {
   QString signal;    // "SIGSEGV", "EXCEPTION_ACCESS_VIOLATION", ...
   QString address;
   QString message;   // a panic's or an uncaught exception's
+  QString display;   // the run's display platform (crash::setDisplay); empty: not written
+  QString browser;   // the web browser component's state (crash::setBrowser); empty: not written
   QStringList stack; // as written: a frame per line
   QStringList actions;
 };
@@ -268,5 +271,61 @@ QString cloudKind(const QString& kind);
 // window's ratio, not its screen's: with fractional scaling a screen can
 // report the next whole number while the window draws at the fraction.
 QString windowDiagnosticsLine(const QString& layout, int width, int height, double devicePixelRatio);
+// The diagnostics' Display platform line (mitcad#4344): which platform Qt
+// ran on and why (native Wayland, X11 through XWayland and its OpenGL
+// integration). A crash report's (`crash`) is the line the crashed run
+// wrote in its report (`recorded`, CrashReport::display); without one,
+// this run's (`current`, displayPlatformLine()) said to be this run's.
+// Empty where neither is known (Windows, macOS).
+QString displayPlatformDiagnosticsLine(const QString& current, bool crash, const QString& recorded);
+
+// ---------------------------------------------------------------------------
+// The imported file (mitcad#4670)
+
+// The file the open design was imported from, for Send Feedback's
+// "The imported file": its path ("" for a design not made by an import)
+// and whether that import had errors (importHadErrors), which turns the
+// design and the imported file on when the form opens.
+struct ImportedFile {
+  QString path;
+  bool errors = false;
+};
+
+// Whether an import's answer (import_file, or the import process's result
+// of an .f3d, .ipt, FreeCAD or other design) says it went wrong in part:
+// it stopped early (its design's `stopped`, the rest as the file's
+// bodies), the verdict of the result or of a design is `error` (a row of
+// its Import Report is an error), or a notice is at the level `error`.
+// Warnings alone are no errors.
+bool importHadErrors(const QJsonObject& result);
+
+// The name of the imported file in the design's zip: under
+// `mitcad-report/imported/`, its own file name.
+QString importedFileZipName(const QString& path);
+
+// ---------------------------------------------------------------------------
+// A crash inside the web browser component's runtime (mitcad#5139)
+
+// Whether a crash's stack has a frame of CEF's library (libcef.dll on
+// Windows, libcef.so on Linux, "Chromium Embedded Framework" on macOS):
+// a check of Chromium's ends the process there, and CEF's log has its
+// message.
+bool crashInBrowserRuntime(const QStringList& stack);
+
+// The lines of CEF's log a crash report carries, from the log's last whole
+// lines (`tail`, the caller reads them): the last `count` lines with text, each on
+// one line, without Chromium's prefix and cut to 200 characters; the newest
+// fatal line before them ("FATAL", a failed check) goes first.
+QStringList browserLogTail(const QByteArray& tail, int count = 8);
+
+// The diagnostics' lines of the browser of a crashed run: its state as the
+// run recorded it (CrashReport::browser, the parts of
+// browserdiag::diagnosticsLines joined by " | "), and for a crash in CEF's
+// library the end of CEF's log (`logTail`, the file's last whole lines;
+// `logChanged` the seconds since 1970 of its last change, 0 when there is
+// no log), unless the log changed more than a minute after the crash (a
+// later run's). Empty when the crash recorded no browser and was not in
+// CEF's library.
+QStringList crashBrowserDiagnostics(const CrashReport& crash, const QByteArray& logTail, qint64 logChanged);
 
 } // namespace mitcad::report

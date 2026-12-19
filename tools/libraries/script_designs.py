@@ -3,8 +3,10 @@
 tools/libraries with a `designs.json` lists designs, each a JSON command
 script as `mitcad-cli run` takes it, with its entry in the library's
 manifest. This step builds every such design and adds it to a library
-folder; make-parts-library.py runs it for every folder that has a
-`designs.json`, and it runs on its own for a library of one's own:
+folder; make-parts-library.py runs it for the folders that belong to the
+parts library (its PARTS_DESIGN_FOLDERS, mitcad#4435; the others are left
+out of it), and it runs on its own for a library of one's own, such as
+the Gridfinity designs that MitCad Cloud's Community library publishes:
 
     python3 script_designs.py --cli build/dev/tools/cli/mitcad-cli --out <library folder> \\
         [--designs tools/libraries/<folder>]... [--work <folder>] [--render-worker <mitcad-render>] \\
@@ -48,6 +50,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import library_previews as previews  # noqa: E402
+import library_keep  # noqa: E402
 
 # The entry's fields `library add` takes as options; the others are
 # copied into the entry after it.
@@ -196,11 +199,23 @@ def build(cli, folder, out, work, render_worker=None, render=True, rows=True):
             for key in ENTRY_FIELDS:
                 if key in entry:
                     made[key] = entry[key]
-            for path in (made.get("path"), made.get("preview")):
-                if path:
-                    target = os.path.join(out, *path.split("/"))
-                    os.makedirs(os.path.dirname(target), exist_ok=True)
-                    shutil.copyfile(os.path.join(staging, *path.split("/")), target)
+            # The library's design and picture are kept where the new ones
+            # hold and show the same (mitcad#4270: a rewritten copy stays in
+            # the library's history, which every Fetch gets).
+            if made.get("path"):
+                target = os.path.join(out, *made["path"].split("/"))
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                if library_keep.copy_design(cli, os.path.join(staging, *made["path"].split("/")), target, scratch):
+                    print(f"design {cid}: kept (the same design)")
+            if made.get("preview"):
+                target = os.path.join(out, *made["preview"].split("/"))
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with open(os.path.join(staging, *made["preview"].split("/")), "rb") as f:
+                    picture, same = library_keep.keep_picture(library_keep.read_old(target), f.read())
+                with open(target, "wb") as f:
+                    f.write(picture)
+                if same:
+                    print(f"preview {cid}: kept, the same picture")
             components_out = [c for c in manifest.get("components") or [] if c.get("id") != cid]
             manifest["components"] = components_out + [made]
             added.append(cid)

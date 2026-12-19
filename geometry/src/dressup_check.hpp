@@ -7,7 +7,10 @@
 // body it rounds, where a rounding of convex edges only takes material away
 // (or into it, where one of concave edges only adds material). The result
 // stays as it is; the warning tells the user to check it. A refusal would
-// break designs that recompute today.
+// break designs that recompute today. One case is refused before it is
+// built instead (mitcad#4563, dressup_crossing.hpp): a chamfer whose bevel
+// would cross itself round a rounded corner tighter than it reaches is
+// never valid geometry.
 //
 // The warnings say what is wrong in the design's terms, never with the
 // faces' or edges' names (mitcad#1327): those go into the warning's places
@@ -72,7 +75,9 @@ constexpr double kDressupReach = 0.03;
 // smoothly (no input boundary on a short ray to its foot on such a face's
 // surface; the edge's faces planes, cylinders, cones, spheres and tori),
 // nor over both faces of the next edge an end of the edge runs on into
-// (mitcad#2943):
+// (mitcad#2943), nor, past the face's edge at an end of the edge, under
+// the face at that end (or one continuing that edge's other face smoothly
+// there) as the kernel grew it over the dressup's end (mitcad#3986):
 // "The fillet hangs 0.5 mm past the edge of the face beside it …", its
 // places the made face, the face beside it and the farthest point; and a
 // face of the result on the surface of the input's face it is named after

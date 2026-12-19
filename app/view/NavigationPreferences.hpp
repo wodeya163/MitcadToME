@@ -355,7 +355,23 @@ public:
     // ready-made mappings, the named presets among them, and Custom.
     m_scheme->setAccessibleName(tr("Mouse mapping"));
     m_scheme->setToolTip(tr("How the mouse and the trackpad pan, orbit and zoom: a ready-made mapping or Custom"));
-    top->addRow(tr("Mouse mapping:"), m_scheme);
+    // Middle click accepts (mitcad#4136, GitHub mitcad/Mitcad#1374): beside
+    // the mapping, as it is about what the middle button does, so that the
+    // page grows no taller (mitcad#1751's limit). Off by default.
+    auto* mappingRow = new QHBoxLayout;
+    mappingRow->addWidget(m_scheme, 1);
+    auto* middleAccepts = new QCheckBox(tr("Middle click accepts"));
+    middleAccepts->setObjectName(QStringLiteral("navigationMiddleClickAccepts"));
+    middleAccepts->setToolTip(tr("A still middle click in the 3D view is OK in a command and Enter in a sketch tool"));
+    middleAccepts->setChecked(m_settings.middleClickAccepts);
+    connect(middleAccepts, &QCheckBox::toggled, this, [this](bool value) {
+      m_settings.middleClickAccepts = value;
+      notify();
+    });
+    mappingRow->addWidget(middleAccepts);
+    auto* mappingLabel = new QLabel(tr("Mouse mapping:"));
+    mappingLabel->setBuddy(m_scheme);
+    top->addRow(mappingLabel, mappingRow);
     auto* seedRow = new QHBoxLayout;
     seedRow->addWidget(m_seed, 1);
     auto* seed = new QPushButton(tr("Start from"));
@@ -422,6 +438,20 @@ public:
     orbitCenterLabel->setBuddy(orbitCenter);
     turnRow->addWidget(orbitCenterLabel);
     turnRow->addWidget(orbitCenter);
+    // Roll near the edge (mitcad#5006, GitHub mitcad/Mitcad#1650), about
+    // the orbit too, beside its center, so that the page grows no taller
+    // (mitcad#1751's limit). Off by default.
+    auto* edgeRoll = new QCheckBox(tr("Roll near the edge"));
+    edgeRoll->setObjectName(QStringLiteral("navigationOrbitEdgeRoll"));
+    edgeRoll->setToolTip(tr("An orbit begun in the view's outer fifth rolls it about its center; needs Constrained "
+                            "orbit off"));
+    edgeRoll->setChecked(m_settings.orbitEdgeRoll);
+    connect(edgeRoll, &QCheckBox::toggled, this, [this](bool value) {
+      m_settings.orbitEdgeRoll = value;
+      notify();
+    });
+    turnRow->addSpacing(12);
+    turnRow->addWidget(edgeRoll);
     // View › Turntable's speed (mitcad#3249), in the same row: it applies
     // at once, also to a turn that is on.
     auto* turntable = new QSpinBox;
@@ -877,7 +907,8 @@ private:
     connect(box, &QCheckBox::toggled, this, [this, field](bool value) { m_settings.*field = value; notify(); });
   }
   // The 3D mouse's tab (mitcad#951): what is connected, a hint while the
-  // vendor's driver runs (mitcad#1981), on or off, its speed, its Navigation
+  // vendor's driver runs (mitcad#1981) and one while its own Dominant could
+  // not be turned off (mitcad#5095), on or off, its speed, its Navigation
   // mode, each axis on and reversed, the locks, the dominant axis, its
   // Lock horizon (mitcad#978), the cross-talk filter (mitcad#1720) and its
   // buttons' commands.
@@ -900,6 +931,18 @@ private:
       driver->setObjectName(QStringLiteral("navigationSpaceMouseDriverHint"));
       driver->setWordWrap(true);
       box->addWidget(driver);
+    }
+    // The driver's own Dominant, which MitCad could not turn off, or which
+    // the device's motions show still on (mitcad#5095): with it on the
+    // driver sends only the axis moved most, whatever Dominant axis only
+    // and Ignore weaker axes below say.
+    if (spaceMouseStatus().driverDominant) {
+      auto* dominantHint = new QLabel(tr("The 3D mouse driver may send only the axis moved most: in its settings "
+                                         "for MitCad, turn off Dominant, so the view can move along several axes "
+                                         "at once."));
+      dominantHint->setObjectName(QStringLiteral("navigationSpaceMouseDriverDominantHint"));
+      dominantHint->setWordWrap(true);
+      box->addWidget(dominantHint);
     }
     auto* on = new QCheckBox(tr("Use a 3D mouse"));
     on->setObjectName(QStringLiteral("navigationSpaceMouseOn"));
@@ -1016,7 +1059,13 @@ private:
       return check;
     };
     lock(0, 0, tr("Lock rotation"), "navigationSpaceMouseLockRotation", &SpaceMouseSettings::lockRotation);
-    lock(0, 1, tr("Lock translation"), "navigationSpaceMouseLockTranslation", &SpaceMouseSettings::lockTranslation);
+    // Beside Lock rotation, its row taking a third column so that the tab
+    // grows no taller (mitcad#1751's limit): whether a 2D sketch starts with
+    // the rotation locked (mitcad#4963; on by default, mitcad#1910).
+    lock(0, 1, tr("Lock rotation in sketches"), "navigationSpaceMouseLockRotationInSketch",
+         &SpaceMouseSettings::lockRotationInSketch)
+        ->setToolTip(tr("Each new sketch starts with the rotation locked; Lock Rotation frees it for that sketch"));
+    lock(0, 2, tr("Lock translation"), "navigationSpaceMouseLockTranslation", &SpaceMouseSettings::lockTranslation);
     auto* dominant =
         lock(1, 0, tr("Dominant axis only"), "navigationSpaceMouseDominant", &SpaceMouseSettings::dominantAxis);
     // The axis is held until the cap is released (mitcad#1720).

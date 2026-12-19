@@ -27,6 +27,7 @@ pub(super) const COMMANDS: &[&str] = &[
     "merge_undo",
     "set_feature_visible",
     "set_datum_display_size",
+    "set_datum_screen_size",
     "acknowledge_warnings",
     "add_named_view",
     "delete_named_view",
@@ -78,6 +79,10 @@ pub(super) const COMMANDS: &[&str] = &[
     "link_reference",
     // A body's or a sketch's row's Selectable (mitcad#3244).
     "set_selectable",
+    // A body's own grain direction (mitcad#4366).
+    "set_body_grain",
+    // The eye of a joint's row (mitcad#4351).
+    "set_joint_shown",
 ];
 
 /// A selection set's member (mitcad#2192): a body, a feature, or an
@@ -151,7 +156,7 @@ fn point3(description: &str) -> Value {
 fn reference(description: &str) -> Value {
     json!({
         "type": ["string", "object"],
-        "description": format!("{description}: an origin datum (\"xy\", \"xz\", \"yz\", \"x\", \"y\", \"z\"), a construction feature \"F5\", or an object such as {{\"body\", \"face\"}}, {{\"body\", \"edge\"}} or {{\"sketch\", \"curve\"}} (model_reference {{\"section\": \"Geometric references\"}})")
+        "description": format!("{description}: an origin datum (\"xy\", \"xz\", \"yz\", \"x\", \"y\", \"z\"), a construction feature \"F5\", or an object such as {{\"body\", \"face\"}}, {{\"body\", \"edge\"}} or {{\"sketch\", \"curve\"}} (model_reference {{\"section\": \"References to geometry\"}})")
     })
 }
 
@@ -218,7 +223,7 @@ fn analysis_def() -> Value {
         "properties": {
             "type": {"const": "draft"},
             "bodies": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "The bodies (uids, F2.b0)"},
-            "pull": json!({"type": ["string", "object", "null"], "description": "The pull direction: a plane's normal (an origin or construction plane, a planar face) or a line's direction (an origin or construction axis, a straight edge, a sketch line); null: the design's +Z (model_reference {\"section\": \"Geometric references\"})"}),
+            "pull": json!({"type": ["string", "object", "null"], "description": "The pull direction: a plane's normal (an origin or construction plane, a planar face) or a line's direction (an origin or construction axis, a straight edge, a sketch line); null: the design's +Z (model_reference {\"section\": \"References to geometry\"})"}),
             "occurrence": text("The pull reference's occurrence, a path from the root (O1/O4)"),
             "flip": flag(false, "The pull direction reversed"),
             "angle": json!({"type": "number", "minimum": 0, "exclusiveMaximum": 90, "default": 1, "description": "The least draft a face needs, degrees"})
@@ -475,7 +480,8 @@ pub(super) fn spec(name: &str) -> Option<Value> {
             "description": "Moves the timeline marker: the features from position on are rolled back.",
             "properties": {
                 "position": {"type": "integer", "minimum": 0, "description": "The number of features before the marker"},
-                "temporary": flag(false, "For a command's preview only: no undo step, no new revision; the marker must be put back before anything is committed or saved")
+                "temporary": flag(false, "For a command's preview only: no undo step, no new revision; the marker must be put back before anything is committed or saved"),
+                "hold_results": flag(false, "For a sketch edit: the results of the features rolled back stay in memory until the marker is back where it was, so moving it back evaluates none of them again")
             },
             "required": ["position"],
             "examples": [{"cmd": "set_marker", "position": 2}]
@@ -535,7 +541,8 @@ pub(super) fn spec(name: &str) -> Option<Value> {
             "description": "Merges the undo steps made since an undo depth into one step with this label. Result: undo_depth.",
             "properties": {
                 "depth": {"type": "integer", "minimum": 0, "description": "The undo depth before the steps (at most the current depth)"},
-                "label": {"type": "string", "description": "The merged step's label"}
+                "label": {"type": "string", "description": "The merged step's label"},
+                "sketch_steps": {"type": "boolean", "default": true, "description": "True makes the sketch work steps the merged commands recorded one step per sketch (one tool's commands); false leaves them as recorded (a whole sketch edit of several tools)"}
             },
             "required": ["depth", "label"],
             "examples": [{"cmd": "merge_undo", "depth": 2, "label": "Draw the outline"}],
@@ -558,6 +565,15 @@ pub(super) fn spec(name: &str) -> Option<Value> {
             },
             "required": ["uid"],
             "examples": [{"cmd": "set_datum_display_size", "uid": "F3", "size": 80}]
+        }),
+        "set_datum_screen_size" => json!({
+            "description": "Draws a construction plane or axis at a size on the screen whatever the zoom (on), or in millimetres again (off); only the drawing changes, its display size is kept.",
+            "properties": {
+                "uid": feature_uid("The construction plane or axis"),
+                "on": {"type": "boolean", "description": "true: a size on the screen; false: its size in millimetres"}
+            },
+            "required": ["uid", "on"],
+            "examples": [{"cmd": "set_datum_screen_size", "uid": "F3", "on": true}]
         }),
         "acknowledge_warnings" => json!({
             "description": "Marks features' warnings as seen (the timeline's acknowledged), or shows them again; lapses when a warning changes. Failed features are refused.",
@@ -652,10 +668,10 @@ pub(super) fn spec(name: &str) -> Option<Value> {
             "examples": [{"cmd": "set_view_show", "sketches": false}]
         }),
         "set_folder_visible" => json!({
-            "description": "The eye of a component's Bodies, Sketches or Construction folder, of its origin and joint origins (origins), or of the root's Annotations folder: a hidden folder hides all it holds.",
+            "description": "The eye of a component's Bodies, Sketches or Construction folder, of its origin and joint origins (origins), or of the root's Annotations folder: a hidden folder hides all it holds. The Joints folder (joints) is hidden until shown: shown, it draws the frames of every joint of the component.",
             "properties": {
                 "component": id("The component by uid or name; the root's when left out (the only one with annotations)"),
-                "folder": choice(&["bodies", "sketches", "construction", "annotations", "origins"], "The folder"),
+                "folder": choice(&["bodies", "sketches", "construction", "annotations", "origins", "joints"], "The folder"),
                 "visible": {"type": "boolean", "description": "Shown or hidden"}
             },
             "required": ["folder", "visible"],
@@ -766,7 +782,7 @@ pub(super) fn spec(name: &str) -> Option<Value> {
                     "slot": {"type": "integer", "minimum": 0, "description": "The panel's number in it"}
                 }, "required": ["feature", "slot"], "description": "The panel that stays fixed and gives the 2D frame (as the sheet query names panels)"},
                 "x_axis": {"type": "object", "properties": {"type": {"const": "panel_x"}}, "required": ["type"], "additionalProperties": false, "description": "The 2D x axis: the fixed panel's own material x axis"},
-                "reference_side": {"type": "string", "enum": ["front", "back"], "default": "front", "description": "The material side the drawing looks at; back mirrors it"},
+                "reference_side": {"type": "string", "enum": ["front", "back"], "default": "front", "description": "The material side the drawing looks at, from outside the sheet; the other side mirrors it"},
                 "shown": {"type": "boolean", "description": "The view shows the developed solid in place of the body"}
             },
             "required": ["body"],
@@ -997,6 +1013,25 @@ pub(super) fn spec(name: &str) -> Option<Value> {
             "examples": [{"cmd": "set_selectable", "body": "F2.b0", "selectable": false},
                          {"cmd": "set_selectable", "sketch": "F1", "occurrence": "O1", "selectable": true},
                          {"cmd": "set_selectable", "occurrence": "O1", "selectable": false}]
+        }),
+        "set_body_grain" => json!({
+            "description": "Sets the way a body's wood grain runs: a direction in the body's own coordinates (the coordinates of the component its shape is modelled in), kept as a unit vector; without along it is cleared and the grain runs along each face's longest side again (or along a Build panel's own Grain). Textures laid along the grain (the woods, plywoods and panels) follow it in the views, the renders and the exports: faces within 60 degrees of it take it, the faces across it show end grain. Nothing is recomputed; one undo step unless nothing changes. Result: grain (the body's own direction), null when cleared.",
+            "properties": {
+                "uid": body("The body"),
+                "along": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "A direction (any length) in the body's own coordinates the grain runs along, e.g. [0, 1, 0]"}
+            },
+            "required": ["uid"],
+            "examples": [{"cmd": "set_body_grain", "uid": "F2.b0", "along": [0, 1, 0]},
+                         {"cmd": "set_body_grain", "uid": "F2.b0"}]
+        }),
+        "set_joint_shown" => json!({
+            "description": "The eye of a joint's or an as-built joint's row (mitcad#4351): its frames drawn in the view, display state the design keeps. Its component's Joints folder shown (set_folder_visible, folder joints) draws every joint of it whatever their own eyes say. One undo step unless nothing changes.",
+            "properties": {
+                "joint": feature_uid("The joint or as-built joint"),
+                "shown": {"type": "boolean", "description": "Drawn or not"}
+            },
+            "required": ["joint", "shown"],
+            "examples": [{"cmd": "set_joint_shown", "joint": "F7", "shown": true}]
         }),
         _ => return None,
     };

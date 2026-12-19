@@ -8,13 +8,22 @@
 // with more decimals, also in fractional inches. Callouts are placed
 // inside the view, clear of each other, keep their offset as the anchors
 // move, and a dragged one keeps its own.
+// A callout's values on one decimal axis with the units in a column of
+// their own (mitcad#4540), each under its name where the view is narrow.
+// The Axis distance's own callout at its segment's middle (mitcad#5213).
 #include "UnitTests.hpp"
+#include "framework/AlignedValues.hpp"
 #include "framework/MeasureReadout.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <optional>
+#include <vector>
 
+#include <QFont>
+#include <QFontMetricsF>
 #include <QHash>
 #include <QPointF>
 #include <QRectF>
@@ -208,7 +217,198 @@ void sketchAxes() {
   CHECK(design[2].retained && std::abs(design[2].millimetres - 20 * s) < 1e-12);
 }
 
+// Also show in inches|millimetres (mitcad#4288): each length, area and
+// volume with the other unit after the design's, in the panel's rows and
+// the view's callouts alike; unticked as before; Copy's text without it.
+void otherUnit() {
+  using mitcad::LengthDisplay;
+  using mitcad::LengthFormat;
+  const LengthFormat mm{QStringLiteral("mm"), LengthDisplay::Decimal, true};
+  const LengthFormat inch{QStringLiteral("in"), LengthDisplay::Decimal, true};
+  const LengthFormat plainInch{QStringLiteral("in"), LengthDisplay::Decimal};
+  // The ticket's 25.4 mm, in a mm design and in an inch design.
+  CHECK(mitcad::lengthInUnit(25.4, mm) == QStringLiteral("25.4 mm (1.000 in)"));
+  CHECK(mitcad::lengthInUnit(25.4, inch) == QStringLiteral("1.000 in (25.4 mm)"));
+  // Unticked: as before.
+  CHECK(mitcad::lengthInUnit(25.4, kMillimetres) == QStringLiteral("25.4 mm"));
+  CHECK(mitcad::lengthInUnit(25.4, plainInch) == QStringLiteral("1 in"));
+  CHECK(mitcad::areaInUnit(645.16, kMillimetres) == QStringLiteral("645.16 mm²"));
+  CHECK(mitcad::componentLengthInUnit(-12.7, kMillimetres) == QStringLiteral("-12.7 mm"));
+  // A half-inch hole's diameter, an axis distance; inches with 3 decimals,
+  // an inch design's own decimals kept where it shows more.
+  CHECK(mitcad::lengthInUnit(12.7, mm) == QStringLiteral("12.7 mm (0.500 in)"));
+  CHECK(mitcad::lengthInUnit(95.25, mm) == QStringLiteral("95.25 mm (3.750 in)"));
+  CHECK(mitcad::lengthInUnit(0.8, inch) == QStringLiteral("0.0315 in (0.8 mm)"));
+  CHECK(mitcad::lengthInUnit(25.4, LengthFormat{QStringLiteral("cm"), LengthDisplay::Decimal, true}) ==
+        QStringLiteral("2.54 cm (1.000 in)"));
+  CHECK(mitcad::lengthInUnit(304.8, LengthFormat{QStringLiteral("ft"), LengthDisplay::Decimal, true}) ==
+        QStringLiteral("1 ft (304.8 mm)"));
+  CHECK(mitcad::lengthInUnit(12.7, LengthFormat{QStringLiteral("in"), LengthDisplay::FractionalInches, true}) ==
+        QStringLiteral("1/2\" (12.7 mm)"));
+  // Areas and volumes in the other unit's square and cube.
+  CHECK(mitcad::areaInUnit(645.16, mm) == QStringLiteral("645.16 mm² (1 in²)"));
+  CHECK(mitcad::volumeInUnit(16387.064, mm) == QStringLiteral("16387.064 mm³ (1 in³)"));
+  CHECK(mitcad::areaInUnit(645.16, inch) == QStringLiteral("1 in² (645.16 mm²)"));
+  // Signed components: the sign in both, a zero never "-0".
+  CHECK(mitcad::componentLengthInUnit(-12.7, mm) == QStringLiteral("-12.7 mm (-0.500 in)"));
+  CHECK(mitcad::componentLengthInUnit(0.0, mm) == QStringLiteral("0 mm (0.000 in)"));
+  CHECK(mitcad::componentLengthInUnit(-1e-9, mm) == QStringLiteral("0 mm (0.000 in)"));
+  CHECK(mitcad::componentLengthInUnit(-0.0001, mm) == QStringLiteral("-0.0001 mm (0.000 in)"));
+  CHECK(mitcad::componentLengthInUnit(-25.4, inch) == QStringLiteral("-1.000 in (-25.4 mm)"));
+  // Coordinates stay in the design's unit alone.
+  CHECK(mitcad::coordinateInUnit(25.4, mm) == QStringLiteral("25.4"));
+  // The other unit of each design unit.
+  CHECK(mitcad::otherLengthUnit(QStringLiteral("mm")) == QStringLiteral("in"));
+  CHECK(mitcad::otherLengthUnit(QString()) == QStringLiteral("in"));
+  CHECK(mitcad::otherLengthUnit(QStringLiteral("m")) == QStringLiteral("in"));
+  CHECK(mitcad::otherLengthUnit(QStringLiteral("in")) == QStringLiteral("mm"));
+  CHECK(mitcad::otherLengthUnit(QStringLiteral("ft")) == QStringLiteral("mm"));
+  CHECK(mitcad::otherLengthUnit(QStringLiteral("mil")) == QStringLiteral("mm"));
+  // The panel's rows and the view's callouts show the same text.
+  const gp_Pnt p(0, 0, 0);
+  const gp_Pnt q(25.4, 0, 0);
+  const auto components = mitcad::measureComponents(p, q, mm);
+  CHECK(components[0].value == QStringLiteral("25.4 mm (1.000 in)"));
+  CHECK(components[1].value == QStringLiteral("0 mm (0.000 in)"));
+  mitcad::MeasureReadout readout;
+  mitcad::addDistanceReadout(readout, p, q, distanceRow(mitcad::lengthInUnit(q.Distance(p), mm)), components);
+  const mitcad::MeasureCallout* main = callout(readout, "distance");
+  CHECK(main != nullptr && main->rows.size() == 2);
+  CHECK(main != nullptr && main->rows[0].value == QStringLiteral("25.4 mm (1.000 in)"));
+  CHECK(main != nullptr && main->rows[1].value == QStringLiteral("25.4 mm (1.000 in)"));
+  // Copy: the design's unit only; other texts as they are.
+  CHECK(mitcad::withoutOtherUnit(QStringLiteral("25.4 mm (1.000 in)")) == QStringLiteral("25.4 mm"));
+  CHECK(mitcad::withoutOtherUnit(QStringLiteral("1.000 in (25.4 mm)")) == QStringLiteral("1.000 in"));
+  CHECK(mitcad::withoutOtherUnit(QStringLiteral("-0.0001 mm (0.000 in)")) == QStringLiteral("-0.0001 mm"));
+  CHECK(mitcad::withoutOtherUnit(QStringLiteral("Area 645.16 mm² (1 in²)")) == QStringLiteral("Area 645.16 mm²"));
+  CHECK(mitcad::withoutOtherUnit(QStringLiteral("1/2\" (12.7 mm)")) == QStringLiteral("1/2\""));
+  CHECK(mitcad::withoutOtherUnit(QStringLiteral("Position (1, 2, 3)")) == QStringLiteral("Position (1, 2, 3)"));
+  CHECK(mitcad::withoutOtherUnit(QStringLiteral("25.4 mm")) == QStringLiteral("25.4 mm"));
+  CHECK(mitcad::withoutOtherUnit(QStringLiteral("90°")) == QStringLiteral("90°"));
+}
+
+QString u8(const char* text) { return QString::fromUtf8(text); }
+
+// A value split for a card's decimal axis (mitcad#4540, AlignedValues).
+bool alignedSplit(const QString& text, const QString& integer, const QString& fraction, const QString& unit,
+                  const QString& suffix) {
+  const std::optional<mitcad::AlignedParts> parts = mitcad::splitAlignedValue(text);
+  return parts.has_value() && parts->integer == integer && parts->fraction == fraction && parts->unit == unit &&
+         parts->suffix == suffix;
+}
+
+void alignedValues() {
+  CHECK(alignedSplit(u8("-5 mm"), u8("-5"), QString(), u8("mm"), QString()));
+  CHECK(alignedSplit(u8("6.843 mm"), u8("6"), u8(".843"), u8("mm"), QString()));
+  CHECK(alignedSplit(u8("770 mm\xc2\xb2"), u8("770"), QString(), u8("mm\xc2\xb2"), QString()));
+  // A degree or percent sign stays against its number, as written.
+  CHECK(alignedSplit(u8("180\xc2\xb0"), u8("180"), u8("\xc2\xb0"), QString(), QString()));
+  CHECK(alignedSplit(u8("45.5 %"), u8("45"), u8(".5 %"), QString(), QString()));
+  // The other unit follows the unit.
+  CHECK(alignedSplit(u8("25.4 mm (1.000 in)"), u8("25"), u8(".4"), u8("mm"), u8(" (1.000 in)")));
+  // Not one number with a unit: a point, a word, a share in parentheses.
+  CHECK(!mitcad::splitAlignedValue(u8("(1, 2, 3)")).has_value());
+  CHECK(!mitcad::splitAlignedValue(u8("Yes")).has_value());
+  CHECK(!mitcad::splitAlignedValue(u8("12.3 mm\xc2\xb2 (45.6 %)")).has_value());
+
+  // Ten pixels a character: a block of 0, -5, 6.843 and a point.
+  const auto number = [](double integer, double fraction, double unit) {
+    mitcad::AlignedWidths widths;
+    widths.number = true;
+    widths.integer = integer;
+    widths.fraction = fraction;
+    widths.unit = unit;
+    return widths;
+  };
+  mitcad::AlignedWidths point;
+  point.whole = 90.0;
+  const std::vector<mitcad::AlignedWidths> values{number(10, 0, 20), number(20, 0, 20), number(10, 40, 20), point};
+  const mitcad::AlignedBlock block = mitcad::layoutAlignedBlock(values, 5.0);
+  CHECK(block.axis == 20.0);
+  CHECK(block.unitStart == 20.0 + 40.0 + 5.0);
+  CHECK(block.width == 90.0); // the point is the widest
+  const mitcad::AlignedPlace zero = mitcad::placeAlignedValue(block, values[0]);
+  const mitcad::AlignedPlace minus = mitcad::placeAlignedValue(block, values[1]);
+  const mitcad::AlignedPlace text = mitcad::placeAlignedValue(block, point);
+  CHECK(zero.integerX == 10.0 && minus.integerX == 0.0);
+  CHECK(zero.axisX == minus.axisX && zero.unitX == minus.unitX);
+  CHECK(!text.number && text.end == 90.0);
+}
+
+// One callout's rows on one decimal axis (mitcad#4540): Distance 5 mm and
+// Δy -5 mm share the axis and the units' column, the sign left of its
+// digit; where the view is too narrow, each value under its name as plain
+// text, the box as wide as the wider of a tag and a value, as before.
+void calloutAxis() {
+  std::vector<mitcad::MeasureReadoutRow> rows(2);
+  rows[0].name = u8("Distance");
+  rows[0].value = u8("5 mm");
+  rows[1].name = u8("\xce\x94y");
+  rows[1].value = u8("-5 mm");
+  const QFont font;
+  const double pad = 4.0;
+  const double gap = 2.0;
+  const mitcad::CalloutRowsLayout wide = mitcad::layoutCalloutRows(rows, font, 10000.0, pad, gap);
+  CHECK(!wide.stacked);
+  const mitcad::AlignedPlace five =
+      mitcad::placeAlignedValue(wide.block, mitcad::measureAlignedValue(rows[0].value, font));
+  const mitcad::AlignedPlace minus =
+      mitcad::placeAlignedValue(wide.block, mitcad::measureAlignedValue(rows[1].value, font));
+  CHECK(five.number && minus.number);
+  CHECK(five.axisX == minus.axisX);
+  CHECK(five.unitX == minus.unitX);
+  CHECK(five.unitX > five.axisX);
+  CHECK(minus.integerX < five.integerX);
+  CHECK(wide.valueWidth == wide.block.width + 2.0 * pad);
+  CHECK(wide.size.width() == wide.tagWidth + wide.valueWidth);
+  CHECK(wide.size.height() == 2.0 * wide.line + gap);
+
+  const mitcad::CalloutRowsLayout narrow = mitcad::layoutCalloutRows(rows, font, wide.size.width() - 1.0, pad, gap);
+  CHECK(narrow.stacked);
+  const QFontMetricsF metrics(font);
+  const double plain =
+      std::max(metrics.horizontalAdvance(rows[0].value), metrics.horizontalAdvance(rows[1].value)) + 2.0 * pad;
+  CHECK(narrow.tagWidth == wide.tagWidth);
+  CHECK(narrow.valueWidth == plain);
+  CHECK(narrow.size.width() == std::max(narrow.tagWidth, plain));
+  CHECK(narrow.size.height() == 4.0 * narrow.line + gap);
+}
+
+// The Axis distance's callout (mitcad#5213): two parallel holes 100 mm
+// apart on axis, their walls 82 mm apart along X. Beside the distance's
+// callout (the main value, first), keyed "axis", its row as given (the
+// panel row's key), at the dashed segment's middle, not a component; with
+// coaxial axes at the one point.
+void axisCallout() {
+  const gp_Pnt p(9, 0, 5);
+  const gp_Pnt q(91, 0, 5);
+  const auto components = mitcad::measureComponents(p, q, kMillimetres);
+  mitcad::MeasureReadout readout;
+  mitcad::addDistanceReadout(readout, p, q, distanceRow(QStringLiteral("82 mm")), components);
+  mitcad::MeasureReadoutRow axis;
+  axis.name = QStringLiteral("Axis distance");
+  axis.value = QStringLiteral("100 mm (3.937 in)");
+  axis.key = axis.name;
+  mitcad::addAxisReadout(readout, gp_Pnt(0, 0, 10), gp_Pnt(100, 0, 10), axis);
+  CHECK(readout.callouts.size() == 2);
+  CHECK(readout.callouts.front().key == QStringLiteral("distance"));
+  const mitcad::MeasureCallout* shown = callout(readout, "axis");
+  CHECK(shown != nullptr && !shown->component && shown->rows.size() == 1);
+  CHECK(shown != nullptr && same(shown->anchor, gp_Pnt(50, 0, 10)));
+  CHECK(shown != nullptr && shown->rows.front().key == QStringLiteral("Axis distance"));
+  CHECK(shown != nullptr && shown->rows.front().value == QStringLiteral("100 mm (3.937 in)"));
+  CHECK(shown != nullptr && !shown->rows.front().component);
+  // Coaxial: the zero at the one point.
+  mitcad::MeasureReadout coaxial;
+  axis.value = QStringLiteral("0 mm");
+  mitcad::addAxisReadout(coaxial, gp_Pnt(1, 2, 3), gp_Pnt(1, 2, 3), axis);
+  CHECK(coaxial.callouts.size() == 1 && same(coaxial.callouts.front().anchor, gp_Pnt(1, 2, 3)));
+  CHECK(!coaxial.first && !coaxial.second && coaxial.segments.empty());
+}
+
 int measureReadoutTests() {
+  axisCallout();
+  otherUnit();
   sketchAxes();
   boxCorners();
   oneAxis();
@@ -216,6 +416,8 @@ int measureReadoutTests() {
   nearTolerance();
   placement();
   segmentDistance();
+  alignedValues();
+  calloutAxis();
   return failures;
 }
 

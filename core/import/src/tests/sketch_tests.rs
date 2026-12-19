@@ -139,6 +139,111 @@ fn a_text_below_a_circle_starts_where_the_files_circle_starts() {
 }
 
 #[test]
+fn a_text_above_a_circle_reads_clockwise_from_its_start() {
+    // mitcad#5104: a left-aligned text above a circle of the profile that
+    // turns counter-clockwise about the sketch normal lies outside the
+    // circle and reads clockwise from where the circle starts (its left
+    // point here): the file runs a whole circle against its turning.
+    // Mitcad's circle turns counter-clockwise from that start: the text is
+    // turned half round on it (both flips) and right aligned, which puts
+    // each character where the file's is.
+    let p = |id: &str, x: f64, y: f64| json!({"id": id, "xyz": [x, y, 0.0]});
+    let start = std::f64::consts::PI;
+    let sketch_on = |flip: bool, align: &str, clockwise: bool, above: bool| {
+        json!({
+            "index": 0, "name": "Sketch1", "objectType": "Sketch",
+            "detail": {
+                "referencePlane": {"kind": "construction_plane", "name": "XY", "origin": "XY"},
+                "model_frame": {"sketch_to_model": [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0],
+                                                    [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]},
+                "points": [p("p0", 0.0, 0.0)],
+                "curves": [{"id": "c0", "type": "SketchCircle", "centerSketchPoint": "p0",
+                            "radius": 0.4,
+                            "geometry": {"type": "Circle3D", "center": [0.0, 0.0, 0.0],
+                                         "normal": [0.0, 0.0, 1.0], "radius": 0.4}}],
+                "texts": [
+                    {"id": "t0", "text": "625ZZ", "height": 0.08, "fontName": "Arial",
+                     "isHorizontalFlip": flip,
+                     "definition": {"_type": "AlongPathTextDefinition",
+                                    "path": {"kind": "sketch_entity", "id": "c0"},
+                                    "isAbovePath": above,
+                                    "horizontalAlignment": align},
+                     "_f3d": {"kind": 1, "pathStart": start, "pathClockwise": clockwise}}
+                ]
+            }
+        })
+    };
+    let on = |flip: bool, align: &str, clockwise: bool, above: bool| {
+        let mut doc = Document::new(MockKernel::default());
+        import(
+            &mut doc,
+            &timeline_dump(vec![sketch_on(flip, align, clockwise, above)]),
+        );
+        let s: Value =
+            serde_json::from_str(&doc.query(r#"{"query": "sketch", "uid": "F1"}"#).unwrap())
+                .unwrap();
+        let circle = s["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["type"] == "circle")
+            .unwrap()
+            .clone();
+        (s["texts"][0].clone(), circle)
+    };
+    let text_and_circle = |flip: bool, align: &str| on(flip, align, false, true);
+    let (t, circle) = text_and_circle(false, "LeftHorizontalAlignment");
+    assert_eq!(t["align"], "right", "{t}");
+    assert_eq!(
+        (t["flip_x"].clone(), t["flip_y"].clone()),
+        (json!(true), json!(true)),
+        "{t}"
+    );
+    assert!(t["path"].get("above").is_none(), "{t}");
+    assert_eq!(t["path"]["curve"], circle["id"]);
+    // The circle is no construction circle and has no seam of its own:
+    // it starts where the file's circle starts as a path.
+    let at = circle["start_angle"].as_f64().unwrap();
+    assert!((at - start).abs() < 1e-12, "{circle}");
+    // A right-aligned text is left aligned on Mitcad's circle, a centred
+    // one stays centred, and the file's own flip turns back.
+    let (t, _) = text_and_circle(true, "RightHorizontalAlignment");
+    assert!(t.get("align").is_none(), "{t}");
+    assert!(t.get("flip_x").is_none(), "{t}");
+    assert_eq!(t["flip_y"], true, "{t}");
+    let (t, _) = text_and_circle(false, "CenterHorizontalAlignment");
+    assert_eq!(t["align"], "center", "{t}");
+    // A circle turning clockwise is run counter-clockwise: a text above it
+    // is Mitcad's own (inside, reading counter-clockwise from the start),
+    // and one below hangs on Mitcad's right turned half round (inside,
+    // reading clockwise, ending at the start), its alignment kept.
+    let (t, _) = on(false, "LeftHorizontalAlignment", true, true);
+    assert!(t.get("align").is_none(), "{t}");
+    assert!(
+        t.get("flip_x").is_none() && t.get("flip_y").is_none(),
+        "{t}"
+    );
+    assert!(t["path"].get("above").is_none(), "{t}");
+    let (t, _) = on(false, "LeftHorizontalAlignment", true, false);
+    assert!(t.get("align").is_none(), "{t}");
+    assert_eq!(
+        (t["flip_x"].clone(), t["flip_y"].clone()),
+        (json!(true), json!(true)),
+        "{t}"
+    );
+    assert_eq!(t["path"]["above"], false, "{t}");
+    // Below a counter-clockwise circle: the drill index of mitcad#1177,
+    // hanging on Mitcad's right with its ends swapped, not turned.
+    let (t, _) = on(false, "LeftHorizontalAlignment", false, false);
+    assert_eq!(t["align"], "right", "{t}");
+    assert!(
+        t.get("flip_x").is_none() && t.get("flip_y").is_none(),
+        "{t}"
+    );
+    assert_eq!(t["path"]["above"], false, "{t}");
+}
+
+#[test]
 fn a_text_in_a_box_needs_no_position_of_its_own() {
     // The file's box: its first line runs along the text's baseline (here
     // towards -x, a half turn) from the text's corner; the API gives the
@@ -1041,6 +1146,88 @@ fn an_offset_keeps_the_sources_that_vanish_at_its_distance() {
     );
 }
 
+/// An offset of lines and arcs with one round corner arc whose other outer
+/// corner runs on (mitcad#4016: where a line's offset passes a small arc's
+/// offset circle the file closes the gap with an arc about the corner, and
+/// where the small arc's offset and the next line's cross it runs them on
+/// to there). The record of round corners only left the sketch partial
+/// ("the corner at join 1 changed"); the offset now comes in as MitCad's
+/// derived offset with sharp corners, which keeps the round corner where
+/// the offsets do not cross.
+#[test]
+fn an_offset_with_a_round_corner_and_one_that_runs_on_is_derived_sharp() {
+    // (cm in the IR) A line along +x from (0, 0) to (10, 0) mm, an arc
+    // about (11, -1) of radius √2 on to (10, -2) (counter-clockwise), and a
+    // line down to (10, -8); offset 1 mm to the left.
+    let h = 0.1 * std::f64::consts::FRAC_1_SQRT_2;
+    let points = vec![
+        gfixed("p0", 0.0, 0.0),
+        gfixed("p1", 1.0, 0.0),
+        gfixed("p2", 1.1, -0.1),
+        gfixed("p3", 1.0, -0.2),
+        gfixed("p4", 1.0, -0.8),
+        gpoint("p10", 0.0, 0.1),
+        gpoint("p11", 1.0, 0.1),
+        gpoint("p12", 1.0, 0.0),
+        gpoint("p13", 1.0 + h, -h),
+        gpoint("p14", 1.1, -0.1),
+        gpoint("p15", 1.1, -0.1 * std::f64::consts::SQRT_2),
+        gpoint("p16", 1.1, -0.8),
+    ];
+    let arc = |id: &str, center: &str, start: &str, end: &str| {
+        json!({"id": id, "type": "SketchArc", "centerSketchPoint": center,
+               "startSketchPoint": start, "endSketchPoint": end})
+    };
+    let curves = vec![
+        gline("c0", "p0", "p1"),
+        arc("c1", "p2", "p1", "p3"),
+        gline("c2", "p3", "p4"),
+        // The line's offset, the round corner about (10, 0), the arc's
+        // offset run on round its circle to (11, -√2), the last line's
+        // offset from there.
+        gline("c10", "p10", "p11"),
+        arc("c11", "p12", "p13", "p11"),
+        arc("c12", "p14", "p13", "p15"),
+        gline("c13", "p15", "p16"),
+    ];
+    let sources = ["c0", "c1", "c2"];
+    let results = ["c10", "c11", "c12", "c13"];
+    let entities: Vec<&str> = sources.iter().chain(&results).copied().collect();
+    let dump = group_sketch_dump(
+        vec![json!({"name": "d1", "expression": "-1 mm", "value": -0.1, "unit": "mm"})],
+        points,
+        curves,
+        json!([{"id": "k0", "type": "OffsetConstraint", "refs": {"entities": entities},
+                "props": {"distance": -0.1, "dimension": "d0",
+                          "parentCurves": sources, "childCurves": results}}]),
+        json!([{"id": "d0", "type": "SketchOffsetCurvesDimension",
+                "parameter": param("d1", "-1 mm", -0.1, "mm"), "refs": {"entities": ["c0"]}}]),
+    );
+    let mut doc = Document::new(MockKernel::default());
+    let report = import(&mut doc, &dump);
+    assert_parametric(&report);
+    let note = report.items[0].note.as_deref().unwrap_or("");
+    assert!(
+        !note.contains("inactive") && !note.contains("left out"),
+        "{}",
+        report.text()
+    );
+    let s = sketch_query(&doc);
+    let offsets = s["offsets"].as_array().unwrap();
+    assert_eq!(offsets.len(), 1, "{s}");
+    let o = &offsets[0];
+    assert_eq!(o["derived"], true, "{s}");
+    assert_eq!(o["sharp"], true, "{s}");
+    let count = |k: &str| o[k].as_array().map_or(0, Vec::len);
+    assert_eq!(
+        (count("curves"), count("results"), count("corners")),
+        (3, 3, 1),
+        "{s}"
+    );
+    // The run-on corner is where the arc's offset meets the last line's.
+    point_at(&s, [11.0, -std::f64::consts::SQRT_2]);
+}
+
 /// The flags the decoder reads from the sketch curves (mitcad#186): a
 /// linked curve is a fixed reference entity, a fixed one is fixed, and
 /// the three spline kinds come in with their stored NURBS data.
@@ -1565,4 +1752,132 @@ fn an_offset_of_a_chain_with_a_spline_is_a_sharp_derived_offset() {
     doc.set_parameter_expression("d1", "-4 mm", None).unwrap();
     let s = sketch_query(&doc);
     point_at(&s, [3.5, 16.0 + 4.0 * SQRT_2]);
+}
+
+/// An open chain's offset whose free ends the file has off their sources'
+/// ends (mitcad#4085: a stand's zig-zag outline offset 0.5 mm, its first
+/// result run on 2.5 mm past its source's end and its last cut back 3 mm).
+/// The offset keeps them there as shifts along the source lines, and they
+/// follow the offset when its distance changes. Before, the solve put them
+/// back on their sources' ends, 3 mm off the file's, and the sketch came in
+/// partial with everything inactive.
+#[test]
+fn an_open_offset_keeps_its_free_ends_where_the_file_has_them() {
+    // The source (fixed), mm: (20, 0) -> (0, 0) -> (0, -20) -> (20, -20);
+    // its offset 0.5 mm inside, from (22.5, -0.5) to (17, -19.5).
+    let points = vec![
+        gfixed("p0", 2.0, 0.0),
+        gfixed("p1", 0.0, 0.0),
+        gfixed("p2", 0.0, -2.0),
+        gfixed("p3", 2.0, -2.0),
+        gpoint("p4", 2.25, -0.05),
+        gpoint("p5", 0.05, -0.05),
+        gpoint("p6", 0.05, -1.95),
+        gpoint("p7", 1.7, -1.95),
+    ];
+    let curves = vec![
+        gline("c0", "p0", "p1"),
+        gline("c1", "p1", "p2"),
+        gline("c2", "p2", "p3"),
+        gline("c3", "p4", "p5"),
+        gline("c4", "p5", "p6"),
+        gline("c5", "p6", "p7"),
+    ];
+    let sources = ["c0", "c1", "c2"];
+    let results = ["c3", "c4", "c5"];
+    let entities: Vec<&str> = sources.iter().chain(&results).copied().collect();
+    let dump = group_sketch_dump(
+        vec![json!({"name": "d1", "expression": "0.5 mm", "value": 0.05, "unit": "mm"})],
+        points,
+        curves,
+        json!([{"id": "k0", "type": "OffsetConstraint", "refs": {"entities": entities},
+                "props": {"distance": 0.05, "dimension": "d0",
+                          "parentCurves": sources, "childCurves": results}}]),
+        json!([{"id": "d0", "type": "SketchOffsetCurvesDimension",
+                "parameter": param("d1", "0.5 mm", 0.05, "mm"), "refs": {"entities": ["c0"]}}]),
+    );
+    let mut doc = Document::new(MockKernel::default());
+    let report = import(&mut doc, &dump);
+    assert_parametric(&report);
+    let s = sketch_query(&doc);
+    let (first, last) = (point_at(&s, [22.5, -0.5]), point_at(&s, [17.0, -19.5]));
+    // Along the sources' directions: the first runs from (20, 0) toward
+    // -x, the last toward +x.
+    let shifts = s["offsets"][0]["shifts"].as_array().expect("shifts");
+    let by = |p: &str| {
+        shifts
+            .iter()
+            .find(|v| v["point"] == p)
+            .and_then(|v| v["by"].as_f64())
+            .unwrap_or_else(|| panic!("no shift of {p}: {s}"))
+    };
+    assert_eq!(shifts.len(), 2, "{s}");
+    assert!((by(&first) + 2.5).abs() < 1e-9, "{s}");
+    assert!((by(&last) + 3.0).abs() < 1e-9, "{s}");
+    // At 1 mm the ends keep their shifts from the moved offsets of the
+    // sources' ends.
+    doc.set_parameter_expression("d1", "1 mm", None).unwrap();
+    let s = sketch_query(&doc);
+    let (f, l) = (at(&s, &first), at(&s, &last));
+    assert!(
+        (f[0] - 22.5).abs() < 1e-6 && (f[1] + 1.0).abs() < 1e-6,
+        "{f:?}"
+    );
+    assert!(
+        (l[0] - 17.0).abs() < 1e-6 && (l[1] + 19.0).abs() < 1e-6,
+        "{l:?}"
+    );
+}
+
+/// mitcad#5379 (GitHub mitcad/Mitcad#1731): a text along a path whose tie
+/// to its path did not read comes from the `.f3d` decoder as a text of kind
+/// 1 without a box or a position, and one along a path whose path curve
+/// did not come in has nothing to place it either. Each is named among the
+/// sketch's items left out, never gone without a word; the text with its
+/// path comes in.
+#[test]
+fn a_text_whose_path_is_not_decoded_is_named_in_the_report() {
+    let p = |id: &str, x: f64, y: f64| json!({"id": id, "xyz": [x, y, 0.0]});
+    let sketch = json!({
+        "index": 0, "name": "Sketch1", "objectType": "Sketch",
+        "detail": {
+            "referencePlane": {"kind": "construction_plane", "name": "XY", "origin": "XY"},
+            "model_frame": {"sketch_to_model": [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0],
+                                                [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]},
+            "points": [p("p0", -0.3, -14.457), p("p1", -0.3, -7.843)],
+            "curves": [{"id": "c0", "type": "SketchLine", "startSketchPoint": "p0",
+                        "endSketchPoint": "p1", "isConstruction": true}],
+            "texts": [
+                {"id": "t0", "text": "TOP 35°", "height": 0.7, "fontName": "Arial",
+                 "definition": {"_type": "AlongPathTextDefinition",
+                                "path": {"kind": "sketch_entity", "id": "c0"},
+                                "isAbovePath": true},
+                 "_f3d": {"kind": 1}},
+                {"id": "t1", "text": "BOTTOM 25°", "height": 0.7, "fontName": "Arial",
+                 "definition": {"_type": "MultiLineTextDefinition",
+                                "horizontalAlignment": "LeftHorizontalAlignment",
+                                "verticalAlignment": "TopVerticalAlignment"},
+                 "_f3d": {"kind": 1}},
+                {"id": "t2", "text": "SIDE", "height": 0.7, "fontName": "Arial",
+                 "definition": {"_type": "AlongPathTextDefinition",
+                                "path": {"kind": "sketch_entity", "id": "c9"}},
+                 "_f3d": {"kind": 1}}
+            ]
+        }
+    });
+    let mut doc = Document::new(MockKernel::default());
+    let report = import(&mut doc, &timeline_dump(vec![sketch]));
+    let s: Value =
+        serde_json::from_str(&doc.query(r#"{"query": "sketch", "uid": "F1"}"#).unwrap()).unwrap();
+    let texts = s["texts"].as_array().unwrap();
+    assert_eq!(texts.len(), 1, "{s}");
+    assert_eq!(texts[0]["text"], "TOP 35°");
+    assert!(texts[0]["path"]["curve"].as_str().unwrap().starts_with('c'));
+    let item = &report.items[0];
+    assert_eq!(item.outcome, Outcome::Partial, "{}", report.text());
+    let note = item.note.as_deref().unwrap_or("");
+    assert!(
+        note.contains("2 × a text along a path whose path is not decoded"),
+        "{note}"
+    );
 }

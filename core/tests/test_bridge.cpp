@@ -345,7 +345,7 @@ void test_cut_hole_lost_edge_and_split_body() {
   CHECK(near(body_volume(*document, "F2.b0"), 45.0 * 40.0 * 20.0));
   CHECK(near(body_volume(*document, "F4.b0"), 10.0 * 40.0 * 20.0));
   CHECK(contains(std::string(document->query(R"({"query": "bodies"})")),
-                 R"({"name":"Body2","uid":"F4.b0"})"));
+                 R"({"kind":"solid","name":"Body2","uid":"F4.b0"})"));
   // The fillet's corner is on the new body now, so the fillet fails.
   CHECK(contains(std::string(document->query(R"({"query": "timeline"})")), "no longer exists"));
 }
@@ -507,7 +507,7 @@ void test_preview_and_profile_handles() {
 void test_rejected_commands() {
   auto document = mitcad::new_demo_document();
   CHECK(throws_with([&] { document->command(sketch_rectangle("F1", 0, 0, 0, 5)); },
-                    "length must be greater than zero"));
+                    "a dimension's value must be greater than zero"));
   CHECK(throws_with([&] { document->command(extrude("F1", kRectangle, 0, "new_body")); },
                     "extrude distance must not be zero"));
   CHECK(throws_with([&] { document->command(fillet("", 1)); }, "no edges selected"));
@@ -1251,11 +1251,12 @@ void test_kernel_call_given_up() {
 
 // The other kernel calls that may not return (mitcad#1922), one of each
 // family: a shell and an offset face (OCCT's offset), a coil (a helical
-// sweep without a progress range) and a deleted face (OCCT's defeaturing
-// heals the body). With the test hang (deaf to every cancel), a Cancel
+// sweep without a progress range), a deleted face (OCCT's defeaturing
+// heals the body) and a tapered Extrude Cut (the steps that lean its tool's
+// walls, mitcad#4673). With the test hang (deaf to every cancel), a Cancel
 // rejects the feature's command within a second and the body stays as it
 // was; at the kernel's time limit the feature fails in words and keeps the
-// body. That failure is the feature's result, kept in the cache for its
+// body (but the tapered extrusion, given up on a cancel only, computes). That failure is the feature's result, kept in the cache for its
 // inputs (mitcad#1917), so without the hang the feature computes once its
 // inputs changed: the block 25 high, the coil's pitch 12.
 void test_kernel_calls_given_up_by_family() {
@@ -1281,6 +1282,16 @@ void test_kernel_calls_given_up_by_family() {
       // The rounding of the vertical edge at corner 1 (Fillet1, F3), deleted.
       {"DeleteFace1", R"({"cmd": "add_feature", "def": {"type": "delete_face", "body": "F2.b0", "faces": [")" +
                           std::string("F3:fillet(") + corner1("F2") + ")\"]}}",
+       ""},
+      // A tapered Extrude Cut (mitcad#4673, GitHub mitcad/Mitcad#1625): the
+      // block's own rectangle 5 mm up into it, its walls leaned in by
+      // 0.1 rad; the tapered tool's call is given up on the cancel (not at
+      // the time limit, below), the untapered extrusions' run on the
+      // evaluation's thread as before.
+      {"Extrude2", R"({"cmd": "add_feature", "def": {"type": "extrude", "profiles": [{"sketch": "F1", "region": ")" +
+                       kRectangle +
+                       R"("}], "extent": {"type": "distance", "distance": 5, "taper": -0.1}, "operation": "cut",)"
+                       R"( "participants": ["F2.b0"]}})",
        ""},
   };
   const double limit = mitcad::kernel_time_limit();
@@ -1331,11 +1342,21 @@ void test_kernel_calls_given_up_by_family() {
     }
     const double took =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - timed).count();
-    std::printf("test_bridge: the hanging %s failed after %.0f ms at the time limit\n", c.name, took);
-    CHECK(contains(result, std::string("\"name\":\"") + c.name + "\""));
-    CHECK(contains(result, "the geometry kernel did not finish within 1 s"));
-    CHECK(took < 2500);
-    CHECK(near(body_volume(*document), before));
+    if (std::string(c.name) == "Extrude2") {
+      // A tapered extrusion is given up on a cancel only, never at the
+      // time limit: valid ones of long outlines take minutes (mitcad#2881),
+      // so this one waits out the hang and computes.
+      std::printf("test_bridge: the hanging %s computed after %.0f ms past the time limit\n", c.name, took);
+      CHECK(contains(result, R"("error":null)"));
+      CHECK(took >= 2900);
+      CHECK(body_volume(*document) < before);
+    } else {
+      std::printf("test_bridge: the hanging %s failed after %.0f ms at the time limit\n", c.name, took);
+      CHECK(contains(result, std::string("\"name\":\"") + c.name + "\""));
+      CHECK(contains(result, "the geometry kernel did not finish within 1 s"));
+      CHECK(took < 2500);
+      CHECK(near(body_volume(*document), before));
+    }
     mitcad::set_test_kernel_hang(0.0);
     mitcad::set_kernel_time_limit(limit);
 
@@ -1941,6 +1962,27 @@ void test_segment_crossings() {
   // Within the material, and in the hole.
   CHECK(crossings({1, 1, 1, 1, 1, 9}).empty());
   CHECK(crossings({3, 7, 0, 3, 7, 10}).empty());
+}
+
+// A body meshed for display (as every body in the window is): a face's box
+// is its geometry's, not its mesh's, whose corners lie inside a curve. A
+// cylinder of radius 75.55 meshed coarsely, a probe straight down 0.05 mm
+// inside it at an angle between the mesh's corners still meets its top
+// (the contour side check on a customer's bend, 2026-12-12).
+void test_segment_crossings_of_a_meshed_body() {
+  TopoDS_Shape cylinder = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp::DZ()), 75.55, 7.5).Shape();
+  BRepMesh_IncrementalMesh(cylinder, 0.5, false, 0.5);
+  const mitcad::geometry::Shape body(cylinder);
+  int met = 0;
+  for (int k = 0; k < 360; ++k) {
+    const double a = k * M_PI / 180.0 + 0.0123;
+    const double r = 75.55 - 0.05;
+    std::array<double, 6> segment{r * std::cos(a), r * std::sin(a), 7.55, r * std::cos(a), r * std::sin(a), -1.0};
+    const rust::Vec<double> c =
+        mitcad::bridge::analysis_segment_crossings(body, rust::Slice<const double>(segment.data(), segment.size()));
+    met += !c.empty() && c[1] < 0.0 ? 1 : 0;
+  }
+  CHECK(met == 360);
 }
 
 void set_env(const char* name, const char* value) {
@@ -2743,6 +2785,22 @@ void test_join_apart_warns() {
   }
 }
 
+// The names of the body's faces that hold one starting with `prefix`, on
+// standard error: what a check of a missing name finds instead.
+void print_faces_named(const mitcad::geometry::Shape& body, const std::string& prefix) {
+  for (int i = 0; i < body.face_count(); ++i) {
+    const auto& names = body.face_names(i);
+    if (std::none_of(names.begin(), names.end(), [&](const std::string& name) { return name.rfind(prefix, 0) == 0; })) {
+      continue;
+    }
+    std::string line = "test_bridge: face";
+    for (const std::string& name : names) {
+      line += " " + name;
+    }
+    std::fprintf(stderr, "%s\n", line.c_str());
+  }
+}
+
 void test_thread_end_pieces_keep_their_names() {
   const std::string end = "E{" + kBore + "|F3:high_thread(" + kBore + ")#0}";
   const std::string chamfer_face = "F4:chamfer(" + end + ")#0";
@@ -2768,6 +2826,11 @@ void test_thread_end_pieces_keep_their_names() {
       CHECK(body->find_edges(end).empty());
       CHECK(!body->find_faces(chamfer_face).empty());
       CHECK(!body->find_faces("F5:fillet(E{" + kBore + "|" + chamfer_face + "})").empty());
+      if (body->find_faces("F5:fillet(E{" + kBore + "|" + chamfer_face + "})").empty()) {
+        print_faces_named(*body, "F4:");
+        print_faces_named(*body, "F5:");
+        print_faces_named(*body, kBore);
+      }
       const double volume = body_volume(*document);
       CHECK(std::abs(volume - previous) > 1.0);
       previous = volume;
@@ -4136,6 +4199,7 @@ MITCAD_BUNDLED_TEST_ARGS(bridge) {
   test_panic_note();
   test_reader_panic_is_an_error();
   test_segment_crossings();
+  test_segment_crossings_of_a_meshed_body();
   test_out_of_memory_in_an_operation();
   test_memory_guard_in_a_shared_slice();
   test_live_hub();

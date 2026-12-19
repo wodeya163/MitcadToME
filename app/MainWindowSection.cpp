@@ -18,6 +18,15 @@
 // shown as the drag's frame, and the newest plane is cut next, so the cut
 // keeps up with the handle at the rounds' own pace; the measurement waits
 // until the view has caught up.
+//
+// On a large assembly (mitcad#4530) the view never meshes a round's clips
+// on the UI thread: a round marks its new clips as meshed for display
+// (markMeshedForView) once its meshing has run to its end. When the drag
+// ends, a round of a plane it passed gives way to the plane dragged to
+// (MainWindow::showSection) and its result is never drawn. The drag ends
+// when the handle is let go (endSectionDrag, mitcad#5028), before the
+// panel's answer for the plane dragged to: a round landing in between is
+// not drawn either.
 #include "MainWindow.hpp"
 
 #include <algorithm>
@@ -181,6 +190,9 @@ struct MainWindow::SectionRound {
   QStringList errors;
   bool withCaps = false;
   std::vector<TopLoc_Location> placements;
+  // The section's one hatch spacing (mitcad#5023), from every body shown,
+  // also those the kept clips have already: the same for every body's caps.
+  double hatchSpacing = 0.0;
   std::vector<std::shared_ptr<const SectionCaps>> caps;
   LatencyMarks latency; // a View round's for its plane's change (mitcad#3408)
 };
@@ -221,6 +233,7 @@ void clipForView(Round& round, const QJsonValue& plane, const geometry::CancelSo
   }
   round.prepared.reset();
   std::vector<TopoDS_Shape> fresh;
+  std::vector<std::shared_ptr<geometry::Shape>> freshShapes;
   for (std::size_t i = 0; i < round.sources.size(); ++i) {
     const QString uid = round.uids.value(static_cast<qsizetype>(i));
     std::shared_ptr<geometry::Shape> shape = i < results->count() ? results->shape(i) : nullptr;
@@ -236,6 +249,7 @@ void clipForView(Round& round, const QJsonValue& plane, const geometry::CancelSo
     round.errors << error;
     if (shape && round.sources[i] && !shape->occt().IsSame(round.sources[i]->occt())) {
       fresh.push_back(shape->occt());
+      freshShapes.push_back(shape);
     }
   }
   timing.setDetail(QStringLiteral("%1 bodies, %2 new").arg(round.sources.size()).arg(fresh.size()));
@@ -244,13 +258,20 @@ void clipForView(Round& round, const QJsonValue& plane, const geometry::CancelSo
     return;
   }
   std::size_t meshed = 0;
+  bool complete = false;
   const occ::handle<StopBreak> progress = new StopBreak(stop);
   try {
     meshed = io::mesh_all_in_place(fresh, viewMeshOptions(), progress->Start());
+    complete = !stop.cancel_requested();
   } catch (const Standard_Failure&) {
-    // The view meshes them when it draws them.
+    // The view meshes those left without a triangulation when it draws them.
   } catch (const std::exception&) {
   }
+  // Meshed for the view to the end, as a job's bodies are (mitcad#4530):
+  // the view draws the clips from these meshes and never runs the mesher
+  // over them again on the UI thread, also not over a face the mesher
+  // failed on or gave up on here.
+  markMeshedForView(freshShapes, complete);
   qDebug().noquote() << QStringLiteral("%1 at %2 %3: %4 bodies, %5 new, %6 meshed in %7 ms")
                             .arg(what, QString::fromUtf8(compactJson(QJsonObject{{QStringLiteral("plane"), plane}})),
                                  threadOfWork())
@@ -283,7 +304,8 @@ void clipForView(Round& round, const QJsonValue& plane, const geometry::CancelSo
         }
         try {
           geometry::run_operation("section caps", [&] {
-            round.caps[i] = sectionCapsOf(round.clipped[i]->occt(), inputs[i]->occt(), round.placements[i], axes);
+            round.caps[i] = sectionCapsOf(round.clipped[i]->occt(), inputs[i]->occt(), round.placements[i], axes,
+                                          round.hatchSpacing);
           });
         } catch (const Standard_Failure&) {
         } catch (const std::exception&) {
@@ -404,6 +426,7 @@ bool MainWindow::startSectionRound() {
   // The bodies the clips kept for this plane do not have.
   const bool samePlane = m_sectionState.plane == cut.plane;
   round->withCaps = true;
+  round->hatchSpacing = sectionHatchSpacingOf(bodies);
   QJsonArray targets;
   for (std::size_t i = 0; i < cut.which.size(); ++i) {
     const BodyDisplay& body = bodies[cut.which[i]];
@@ -484,6 +507,34 @@ void MainWindow::showSectionRound(const SectionRound& round, const QJsonValue& p
     measureIfWaiting();
     return;
   }
+  // Nor once the drag has ended (mitcad#4530): the frame would be replaced
+  // by the final plane's round at once, and drawing it held the UI thread
+  // with the bodies' clips, caps and hatch of three planes in memory (the
+  // shown frame's, this one's and the final round's). Its result goes now;
+  // the view keeps the frame it shows until the final plane's round lands.
+  // The drag ends when the handle is let go (endSectionDrag, mitcad#5028),
+  // not when the panel's answer for the plane dragged to comes: a round
+  // landing in between is not drawn either. A model job that runs then
+  // holds the final plane's round back until the model is idle, not this
+  // frame.
+  if (passed && !m_sectionState.following && m_sectionWorker != nullptr) {
+    const QString notDrawn =
+        QStringLiteral("Section round view at %1 not drawn: the drag ended at a newer plane")
+            .arg(QString::fromUtf8(compactJson(QJsonObject{{QStringLiteral("plane"), plane}})));
+    if (m_sectionWorker->busyWith(SectionWorker::Kind::View)) {
+      qDebug().noquote() << notDrawn;
+      return;
+    }
+    if (modelBusy()) {
+      qDebug().noquote() << notDrawn;
+      m_documentSession->whenIdle(this, [this] { cutDraggedToPlane(); });
+      return;
+    }
+    if (startSectionRound()) {
+      qDebug().noquote() << notDrawn;
+      return;
+    }
+  }
   const qint64 landed = round.latency.mark();
   if (!error.isEmpty() || round.clipped.size() != round.sources.size()) {
     const QString why = error.isEmpty() ? QStringLiteral("no clips") : error;
@@ -537,11 +588,18 @@ void MainWindow::showSectionRound(const SectionRound& round, const QJsonValue& p
   // moved on from, the newest plane's round first (mitcad#3662): the worker
   // clips it while this frame is drawn; one that cannot start (nothing to
   // clip) leaves it to the bodies shown.
-  const auto draw = [this, shown, passed] {
+  const auto draw = [this, shown, passed, plane] {
     if (passed && m_sectionWorker != nullptr && !m_sectionWorker->busyWith(SectionWorker::Kind::View)) {
       startSectionRound();
     }
+    // The faces the view had to mesh itself, on the UI thread, while it drew
+    // the round's bodies and caps: none, as the round meshed them
+    // (mitcad#4530; for the UI tests and a session's log).
+    const std::size_t meshedBefore = io::presentation_faces_meshed();
     showBodies();
+    qDebug().noquote() << QStringLiteral("Section round view drawn at %1: %2 faces meshed on the UI thread")
+                              .arg(planeText(plane))
+                              .arg(static_cast<qulonglong>(io::presentation_faces_meshed() - meshedBefore));
     shown();
   };
   // A model job that does not stop the round (mitcad#3086) may still run:
@@ -552,6 +610,35 @@ void MainWindow::showSectionRound(const SectionRound& round, const QJsonValue& p
     return;
   }
   draw();
+}
+
+void MainWindow::cutDraggedToPlane() {
+  // Once the model is idle after a drag's passed round was not drawn
+  // (mitcad#5028): the plane the section has now, unless a round of it runs
+  // or waits already (the panel's answer for the plane dragged to started
+  // one), the panel closed, or the view shows that plane's clips.
+  if (m_sectionWorker == nullptr || m_section.isNull() || cutPlane() != m_section ||
+      m_sectionWorker->busyWith(SectionWorker::Kind::View) || m_sectionState.plane == m_section) {
+    return;
+  }
+  if (modelBusy()) {
+    m_documentSession->whenIdle(this, [this] { cutDraggedToPlane(); });
+    return;
+  }
+  if (!startSectionRound()) {
+    showBodies();
+  }
+}
+
+void MainWindow::endSectionDrag() {
+  // The handle let go (mitcad#5028): from here a round of a plane the drag
+  // passed is not drawn (showSectionRound), and the panel's answer for the
+  // plane dragged to, which comes after its own round of the model, is
+  // shown as where the drag ended (showSection).
+  if (m_sectionState.following) {
+    m_sectionState.following = false;
+    m_sectionState.dragEnded = true;
+  }
 }
 
 void MainWindow::catchUpSection() {

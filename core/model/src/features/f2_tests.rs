@@ -78,6 +78,11 @@ fn fillet_sets_and_unsupported_options() {
                    "tangency_weight": 2.0, "section": "two_span"}),
             "1,G2 weight 2 two-span",
         ),
+        // A tangent set's weight, its conic's (mitcad#4862).
+        (
+            json!({"size": {"type": "constant", "radius": 1.0}, "tangency_weight": 2.0}),
+            "1,weight 2",
+        ),
         (
             json!({"size": {"type": "asymmetric", "distance1": 1.0, "distance2": 2.0, "flip": true},
                    "reference_face": side(b.extrude, 1, 1)}),
@@ -711,6 +716,13 @@ fn a_split_previews_its_extended_tool_past_the_bodies() {
                              "tool": {"type": "body", "body": BodyUid::new(other, 0)}}));
     b.doc.preview_add(&by_body, None).unwrap();
     assert!(b.doc.preview_tool().is_none());
+    // Open sketch curves (mitcad#4509): swept through the body as Extend
+    // Splitting Tool lengthens them, clipped as a face's.
+    let (lines, ids) = line_sketch(&mut b, &[([-5.0, 20.0], [65.0, 20.0])], false);
+    let by_line = def(json!({"type": "split_body", "bodies": [b.body],
+                             "tool": {"sketch": lines, "curves": [ids[0].curve_name()]}}));
+    b.doc.preview_add(&by_line, None).unwrap();
+    assert_eq!(reaches(&b), "extended_tool(body,true)");
     // A kernel that cannot extend a tool still splits.
     b.doc.kernel().fail.borrow_mut().insert("extended_tool");
     let split = def(json!({"type": "split_body", "bodies": [b.body], "tool": face}));
@@ -1144,6 +1156,151 @@ fn drafts_about_fixed_edges_take_one_edge_per_face() {
     assert_eq!(loaded.to_json(), json);
 }
 
+/// What the mock kernel was asked to draft for `feature` (mitcad#4619).
+fn drafts_of(b: &Block, feature: FeatureUid) -> Vec<String> {
+    b.doc
+        .kernel()
+        .drafts
+        .borrow()
+        .iter()
+        .filter(|d| d.starts_with(&format!("{feature}: ")))
+        .cloned()
+        .collect()
+}
+
+/// A pull direction apart from the plane (mitcad#4619): a straight edge's
+/// direction, a cylinder's axis, a planar face's normal into its material
+/// and an origin plane's normal reach the kernel with the plane as the
+/// hinge; with fixed edges the plane may be left out, the pull direction
+/// then giving the direction. A draft without `pull` asks the kernel as
+/// before.
+#[test]
+fn drafts_pull_along_an_edge_an_axis_or_a_plane_apart_from_the_hinge() {
+    use crate::datum::{CurveGeometry, SurfaceGeometry};
+    let mut b = block();
+    let bottom = FaceName::start(b.extrude, b.region.clone());
+    let plane = json!({"body": b.body, "face": bottom});
+    // A corner of the block runs along +Z; the top's outward normal is +Z;
+    // side 2 stands in for a cylinder about +Z.
+    let edge = corner(b.extrude, 1, 0);
+    b.doc.kernel().edge_curves.borrow_mut().insert(
+        edge.to_string(),
+        CurveGeometry::Line {
+            start: [0.0, 0.0, 0.0],
+            end: [0.0, 0.0, 20.0],
+        },
+    );
+    b.doc.kernel().surfaces.borrow_mut().insert(
+        top(&b).to_string(),
+        SurfaceGeometry::Plane {
+            origin: [0.0, 0.0, 20.0],
+            normal: [0.0, 0.0, 1.0],
+        },
+    );
+    let round = side(b.extrude, 1, 2);
+    b.doc.kernel().surfaces.borrow_mut().insert(
+        round.to_string(),
+        SurfaceGeometry::Cylinder {
+            origin: [30.0, 20.0, 0.0],
+            axis: [0.0, 0.0, 1.0],
+            radius: 5.0,
+        },
+    );
+    let face = side(b.extrude, 1, 0);
+    for (pull, expected) in [
+        (json!(null), String::new()),
+        (
+            json!({"body": b.body, "edge": edge}),
+            ", pull (0, 0, 1)".to_owned(),
+        ),
+        (
+            json!({"body": b.body, "face": round}),
+            ", pull (0, 0, 1)".to_owned(),
+        ),
+        (
+            json!({"body": b.body, "face": top(&b)}),
+            ", pull (0, 0, -1)".to_owned(),
+        ),
+        (json!("yz"), ", pull (1, 0, 0)".to_owned()),
+    ] {
+        let mut value = json!({"type": "draft", "body": b.body, "faces": [face],
+                               "plane": plane, "angle": 0.1});
+        if !pull.is_null() {
+            value["pull"] = pull.clone();
+        }
+        let draft = add!(b, value).unwrap();
+        assert_eq!(status(&b, draft), FeatureStatus::Ok, "{pull}");
+        assert_eq!(
+            drafts_of(&b, draft),
+            [format!("{draft}: {face} about face {bottom}{expected}")],
+            "{pull}"
+        );
+        b.doc.delete_feature(draft, false).unwrap();
+    }
+
+    // About fixed edges without a plane: the pull direction gives the
+    // direction, and the kernel gets the plane square to it. On a block of
+    // its own, so that the file read back numbers its parameters as the
+    // document does (the drafts deleted above used up parameter ids).
+    let mut b = block();
+    b.doc.kernel().edge_curves.borrow_mut().insert(
+        edge.to_string(),
+        CurveGeometry::Line {
+            start: [0.0, 0.0, 0.0],
+            end: [0.0, 0.0, 20.0],
+        },
+    );
+    let fixed = json!([top_edge(b.extrude, 1, &b.region, 0)]);
+    let draft = add!(
+        b,
+        json!({"type": "draft", "body": b.body, "faces": [face], "angle": 0.1,
+               "fixed_edges": fixed, "pull": {"body": b.body, "edge": edge}}),
+    )
+    .unwrap();
+    assert_eq!(status(&b, draft), FeatureStatus::Ok);
+    assert_eq!(
+        drafts_of(&b, draft),
+        [format!(
+            "{draft}: {face} about (0, 0, 0) (0, 0, 1), pull (0, 0, 1)"
+        )]
+    );
+    assert!(
+        history(&b, b.body).ends_with(",0.1,fixed 1)"),
+        "{}",
+        history(&b, b.body)
+    );
+    // Written without a plane, read back the same.
+    let json = b.doc.to_json();
+    let text = json.to_string();
+    assert!(text.contains("\"pull\""), "{text}");
+    let loaded = crate::Document::from_json(&json, crate::testing::MockKernel::default()).unwrap();
+    assert_eq!(loaded.state(), b.doc.state());
+    assert_eq!(loaded.to_json(), json);
+    b.doc.delete_feature(draft, false).unwrap();
+
+    // One of the plane and the pull direction is needed; the pull direction
+    // is a plane or a line.
+    for (value, expected) in [
+        (
+            json!({"type": "draft", "body": b.body, "faces": [face], "angle": 0.1}),
+            "needs the fixed plane its faces turn about",
+        ),
+        (
+            json!({"type": "draft", "body": b.body, "faces": [face], "angle": 0.1,
+                   "fixed_edges": fixed}),
+            "needs a fixed plane or a pull direction",
+        ),
+        (
+            json!({"type": "draft", "body": b.body, "faces": [face], "angle": 0.1,
+                   "plane": plane, "pull": {"type": "body", "body": b.body}}),
+            "the pull direction: ",
+        ),
+    ] {
+        let error = add!(b, value).unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
 #[test]
 fn variable_fillet_tapers_to_zero_at_its_ends() {
     // mitcad#3798: 0 at the start and the end, 1 half way, reaches the
@@ -1223,4 +1380,405 @@ fn variable_fillet_tapers_to_zero_at_its_ends() {
         .to_string();
         assert!(message.contains(expected), "{message}");
     }
+}
+
+/// A sketch on the xy plane of the lines `(a, b)`, each starting where the
+/// one before ended when they meet there; `construction` lines are
+/// construction geometry. Returns the sketch and the lines.
+fn line_sketch(
+    b: &mut Block,
+    lines: &[([f64; 2], [f64; 2])],
+    construction: bool,
+) -> (FeatureUid, Vec<crate::ids::EntityUid>) {
+    use crate::sketch::EntityKind;
+    use crate::sketch::edit::PointInput;
+    let sketch = b.doc.add_sketch(SketchPlane::Xy).unwrap().uid;
+    let lines = lines.to_vec();
+    let (ids, _) = b
+        .doc
+        .edit_sketch(sketch, "Add Line", |e| {
+            let mut ids = Vec::new();
+            let mut last: Option<([f64; 2], crate::ids::EntityUid)> = None;
+            for (start, end) in &lines {
+                let from = match last {
+                    Some((at, point)) if at == *start => PointInput::Existing(point),
+                    _ => PointInput::At(*start),
+                };
+                let id = e.add_line(from, PointInput::At(*end), construction, false)?;
+                let point = match e.def.entity(id).map(|x| &x.kind) {
+                    Some(EntityKind::Line { end, .. }) => *end,
+                    _ => return Err("a line".to_owned()),
+                };
+                last = Some((*end, point));
+                ids.push(id);
+            }
+            Ok(ids)
+        })
+        .unwrap();
+    (sketch, ids)
+}
+
+/// The last surface extrusion the mock kernel made for `feature`.
+fn sheet_spec(b: &Block, feature: FeatureUid) -> Option<String> {
+    let start = format!("extrude_sheet({feature}: ");
+    b.doc
+        .kernel()
+        .specs
+        .borrow()
+        .iter()
+        .rev()
+        .find(|s| s.starts_with(&start))
+        .cloned()
+}
+
+#[test]
+fn an_open_line_splits_the_body_and_its_face_swept_through_them() {
+    // GitHub mitcad/Mitcad#1450: a line across the 60 x 40 x 20 block bounds
+    // no region, and once failed with "has none of the curves".
+    let mut b = block();
+    let (sketch, lines) = line_sketch(&mut b, &[([-5.0, 20.0], [65.0, 20.0])], false);
+    let line = lines[0].curve_name();
+    let split = add!(
+        b,
+        json!({"type": "split_body", "bodies": [b.body],
+               "tool": {"sketch": sketch, "curves": [line]}}),
+    )
+    .unwrap();
+    assert_eq!(status(&b, split), FeatureStatus::Ok);
+    assert_eq!(b.doc.bodies().len(), 2);
+    // The line swept along the sketch normal both ways, past the block's
+    // top 20 mm up by a quarter and a millimetre.
+    assert_eq!(
+        sheet_spec(&b, split).as_deref(),
+        Some(format!("extrude_sheet({split}: {line} along [0, 0, 1] 26 back 26)").as_str())
+    );
+    assert!(
+        b.doc
+            .body_shape(b.body)
+            .unwrap()
+            .faces
+            .contains(&FaceName::new(split, "split", None))
+    );
+    b.doc.undo();
+
+    // With no curves listed: every curve of the sketch, which has no region.
+    b.doc.kernel().specs.borrow_mut().clear();
+    let split = add!(
+        b,
+        json!({"type": "split_body", "bodies": [b.body], "tool": {"sketch": sketch}}),
+    )
+    .unwrap();
+    assert_eq!(status(&b, split), FeatureStatus::Ok);
+    assert!(sheet_spec(&b, split).is_some());
+    b.doc.undo();
+
+    // Split Face: the top in two along the line; a direction of its own
+    // sweeps it that way.
+    b.doc.kernel().specs.borrow_mut().clear();
+    let split = add!(
+        b,
+        json!({"type": "split_face", "body": b.body, "faces": [top(&b)],
+               "tool": {"sketch": sketch, "curves": [line]}, "direction": [0.0, 0.0, -2.0]}),
+    )
+    .unwrap();
+    assert_eq!(status(&b, split), FeatureStatus::Ok);
+    let shape = b.doc.body_shape(b.body).unwrap();
+    assert!(shape.faces.contains(&top(&b).piece(0)));
+    assert!(shape.faces.contains(&top(&b).piece(1)));
+    assert_eq!(
+        sheet_spec(&b, split).as_deref(),
+        Some(format!("extrude_sheet({split}: {line} along [0, 0, -1] 26 back 26)").as_str())
+    );
+}
+
+#[test]
+fn an_open_chain_splits_the_body_as_one_sheet() {
+    // Two lines cutting a corner off the block.
+    let mut b = block();
+    let (sketch, lines) = line_sketch(
+        &mut b,
+        &[([50.0, -5.0], [50.0, 10.0]), ([50.0, 10.0], [65.0, 10.0])],
+        false,
+    );
+    let names: Vec<String> = lines.iter().map(|l| l.curve_name()).collect();
+    let split = add!(
+        b,
+        json!({"type": "split_body", "bodies": [b.body],
+               "tool": {"sketch": sketch, "curves": names}}),
+    )
+    .unwrap();
+    assert_eq!(status(&b, split), FeatureStatus::Ok);
+    assert_eq!(b.doc.bodies().len(), 2);
+    let spec = sheet_spec(&b, split).expect("a sheet of the chain");
+    // One chain of both lines.
+    assert!(
+        spec.contains(&format!("{}>{}", names[0], names[1]))
+            || spec.contains(&format!("{}>{}", names[1], names[0])),
+        "{spec}"
+    );
+}
+
+#[test]
+fn closed_curves_split_by_their_regions_and_missing_curves_fail_in_words() {
+    let mut b = block();
+    // A closed rectangle inside the block: its region, no sheet.
+    let sketch = b.doc.add_sketch(SketchPlane::Xy).unwrap().uid;
+    b.doc
+        .add_rectangle(sketch, [10.0, 10.0], &num(20.0), &num(10.0))
+        .unwrap();
+    for tool in [
+        json!({"sketch": sketch}),
+        json!({"sketch": sketch, "curves": ["c1", "c2", "c3", "c4"]}),
+    ] {
+        let split = add!(
+            b,
+            json!({"type": "split_body", "bodies": [b.body], "tool": tool}),
+        )
+        .unwrap();
+        assert_eq!(status(&b, split), FeatureStatus::Ok);
+        assert_eq!(sheet_spec(&b, split), None);
+        b.doc.undo();
+    }
+    // An open line beside the rectangle: the whole sketch still splits by
+    // its region; the line chosen with the rectangle sweeps them all.
+    let (line, _) = b
+        .doc
+        .edit_sketch(sketch, "Add Line", |e| {
+            e.add_line(
+                crate::sketch::edit::PointInput::At([-5.0, 30.0]),
+                crate::sketch::edit::PointInput::At([65.0, 30.0]),
+                false,
+                false,
+            )
+        })
+        .unwrap();
+    let split = add!(
+        b,
+        json!({"type": "split_body", "bodies": [b.body], "tool": {"sketch": sketch}}),
+    )
+    .unwrap();
+    assert_eq!(status(&b, split), FeatureStatus::Ok);
+    assert_eq!(sheet_spec(&b, split), None);
+    b.doc.undo();
+    let split = add!(
+        b,
+        json!({"type": "split_body", "bodies": [b.body],
+               "tool": {"sketch": sketch, "curves": ["c1", "c2", "c3", "c4", line.curve_name()]}}),
+    )
+    .unwrap();
+    assert_eq!(status(&b, split), FeatureStatus::Ok);
+    let spec = sheet_spec(&b, split).expect("a sheet of the curves");
+    assert!(spec.contains(&line.curve_name()), "{spec}");
+    b.doc.undo();
+
+    // A sketch of construction lines only has none of the curves.
+    let (construction, lines) = line_sketch(&mut b, &[([-5.0, 20.0], [65.0, 20.0])], true);
+    let split = add!(
+        b,
+        json!({"type": "split_body", "bodies": [b.body], "tool": {"sketch": construction}}),
+    )
+    .unwrap();
+    let FeatureStatus::Failed(error) = status(&b, split) else {
+        panic!("the split builds");
+    };
+    let error = crate::notice::FeatureError::from_text(&error)
+        .agent_text()
+        .to_owned();
+    assert!(error.contains("has none of the curves"), "{error}");
+    b.doc.undo();
+    // A construction line chosen, or a curve the sketch lacks: no such curve.
+    for curve in [lines[0].curve_name(), "c99".to_owned()] {
+        let error = crate::notice::FeatureError::from_text(
+            &add!(
+                b,
+                json!({"type": "split_face", "body": b.body, "faces": [top(&b)],
+                       "tool": {"sketch": construction, "curves": [curve]}}),
+            )
+            .unwrap_err()
+            .to_string(),
+        )
+        .agent_text()
+        .to_owned();
+        assert!(error.contains(&format!("has no curve {curve}")), "{error}");
+    }
+}
+
+#[test]
+fn offset_face_carrying_its_tangent_chain_reaches_the_kernel_and_stays_out_of_old_files() {
+    // mitcad#4531: Offset Face with `carry_tangent` (the `.f3d` import's
+    // reading) goes to the kernel's offset that carries the chain, before
+    // `tangent_chain`; a definition without it is written back without it.
+    let mut b = block();
+    let carried = add!(
+        b,
+        json!({"type": "offset_face", "body": b.body, "faces": [top(&b)], "distance": -0.1,
+               "carry_tangent": true, "tangent_chain": true}),
+    )
+    .unwrap();
+    assert_eq!(status(&b, carried), FeatureStatus::Ok);
+    assert!(
+        history(&b, b.body).ends_with(",-0.1,carry_tangent)"),
+        "{}",
+        history(&b, b.body)
+    );
+    let alone = add!(
+        b,
+        json!({"type": "offset_face", "body": b.body, "faces": [top(&b)], "distance": 1.0}),
+    )
+    .unwrap();
+    assert_eq!(status(&b, alone), FeatureStatus::Ok);
+    let carries = |uid| {
+        let crate::features::FeatureDef::OffsetFace(def) = &b.doc.feature(uid).unwrap().def else {
+            panic!("an offset face");
+        };
+        def.carry_tangent
+    };
+    assert!(carries(carried));
+    assert!(!carries(alone));
+    let json = b.doc.to_json();
+    assert_eq!(json.to_string().matches("carry_tangent").count(), 1);
+    let loaded = crate::Document::from_json(&json, crate::testing::MockKernel::default()).unwrap();
+    assert_eq!(loaded.state(), b.doc.state());
+    assert_eq!(loaded.to_json(), json);
+}
+
+/// A draft from a parting line (mitcad#4618): no faces needed (the kernel
+/// takes those beside the line on the drafted side), the pull direction a
+/// plane, an axis or `pull` without a plane, Other Side passed on; no
+/// offset, no fixed edges beside it; Other Side only with a parting line
+/// and one side of it (mitcad#4819). The definition keeps the edges and
+/// the side, and reads back as it was.
+#[test]
+fn drafts_from_a_parting_line_take_edges_and_a_pull_direction() {
+    let mut b = block();
+    let parting = json!([top_edge(b.extrude, 1, &b.region, 0)]);
+    for (extra, expected) in [
+        (
+            json!({"fixed_edges": parting.clone()}),
+            "about fixed edges or drafts them from a parting line",
+        ),
+        (json!({"offset": 1.0}), "takes no offset"),
+        (
+            json!({"symmetric": true, "angle2": 0.2}),
+            "a symmetric draft has one angle",
+        ),
+        (
+            json!({"angle2": 0.2, "other_side": true}),
+            "on both sides of it has no other side",
+        ),
+        (
+            json!({"parting_edges": [], "other_side": true, "faces": [side(b.extrude, 1, 0)]}),
+            "faces on the other side",
+        ),
+        (json!({"parting_edges": []}), "no faces to draft selected"),
+    ] {
+        let mut value = json!({"type": "draft", "body": b.body, "plane": "xy", "angle": 0.1,
+                               "parting_edges": parting.clone()});
+        for (k, v) in extra.as_object().unwrap() {
+            value[k] = v.clone();
+        }
+        let error = add!(b, value).unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+    let draft = add!(
+        b,
+        json!({"type": "draft", "body": b.body, "plane": "xy", "angle": 0.1,
+               "parting_edges": parting.clone(), "other_side": true}),
+    )
+    .unwrap();
+    assert_eq!(status(&b, draft), FeatureStatus::Ok);
+    assert!(
+        history(&b, b.body).ends_with(",0.1,parting 1,other_side)"),
+        "{}",
+        history(&b, b.body)
+    );
+    // An axis gives the pull direction too.
+    let along_axis = add!(
+        b,
+        json!({"type": "draft", "body": b.body, "plane": "z", "angle": 0.05,
+               "parting_edges": parting, "faces": [side(b.extrude, 1, 0)]}),
+    )
+    .unwrap();
+    assert_eq!(status(&b, along_axis), FeatureStatus::Ok);
+    assert!(
+        history(&b, b.body).ends_with(",0.05,parting 1)"),
+        "{}",
+        history(&b, b.body)
+    );
+    // A pull direction of its own (mitcad#4619) in place of the plane, as
+    // the Draft command writes it; neither is refused.
+    let no_direction = add!(
+        b,
+        json!({"type": "draft", "body": b.body, "angle": 0.05, "parting_edges": parting.clone()}),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        no_direction.contains("a draft from a parting line needs a pull direction"),
+        "{no_direction}"
+    );
+    let along_pull = add!(
+        b,
+        json!({"type": "draft", "body": b.body, "pull": "z", "angle": 0.04,
+               "parting_edges": parting, "faces": [side(b.extrude, 1, 0)]}),
+    )
+    .unwrap();
+    assert_eq!(status(&b, along_pull), FeatureStatus::Ok);
+    assert!(
+        history(&b, b.body).ends_with(",0.04,parting 1)"),
+        "{}",
+        history(&b, b.body)
+    );
+    let json = b.doc.to_json();
+    assert_eq!(json.to_string().matches("parting_edges").count(), 3);
+    assert_eq!(json.to_string().matches("other_side").count(), 1);
+    let loaded = crate::Document::from_json(&json, crate::testing::MockKernel::default()).unwrap();
+    assert_eq!(loaded.state(), b.doc.state());
+    assert_eq!(loaded.to_json(), json);
+}
+
+/// A two-sided draft from a parting line (mitcad#4819): a second angle, or
+/// the same one on both sides (`symmetric`), reaches the kernel as the
+/// other side's angle; the definition keeps it and reads back as it was.
+#[test]
+fn drafts_from_a_parting_line_take_both_sides() {
+    let mut b = block();
+    let parting = json!([top_edge(b.extrude, 1, &b.region, 0)]);
+    let two = add!(
+        b,
+        json!({"type": "draft", "body": b.body, "pull": "z", "angle": 0.1, "angle2": 0.05,
+               "parting_edges": parting.clone()}),
+    )
+    .unwrap();
+    assert_eq!(status(&b, two), FeatureStatus::Ok);
+    assert!(
+        history(&b, b.body).ends_with(",0.1,parting 1,both sides 0.05)"),
+        "{}",
+        history(&b, b.body)
+    );
+    let symmetric = add!(
+        b,
+        json!({"type": "draft", "body": b.body, "pull": "z", "angle": 0.04, "symmetric": true,
+               "parting_edges": parting, "faces": [side(b.extrude, 1, 0)]}),
+    )
+    .unwrap();
+    assert_eq!(status(&b, symmetric), FeatureStatus::Ok);
+    assert!(
+        history(&b, b.body).ends_with(",0.04,parting 1,both sides 0.04)"),
+        "{}",
+        history(&b, b.body)
+    );
+    // The definitions keep the sides: the second angle, or `symmetric`.
+    let sides = |uid| {
+        let crate::features::FeatureDef::Draft(def) = &b.doc.feature(uid).unwrap().def else {
+            panic!("a draft");
+        };
+        (def.angle2.is_some(), def.symmetric)
+    };
+    assert_eq!(sides(two), (true, false));
+    assert_eq!(sides(symmetric), (false, true));
+    let json = b.doc.to_json();
+    let loaded = crate::Document::from_json(&json, crate::testing::MockKernel::default()).unwrap();
+    assert_eq!(loaded.state(), b.doc.state());
+    assert_eq!(loaded.to_json(), json);
 }

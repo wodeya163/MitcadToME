@@ -284,6 +284,56 @@ bool setComponentActivationAction(ComponentActivationAction action) {
   return changed;
 }
 
+// The History list rows' spacing (mitcad#4121).
+namespace {
+const char* const kHistoryRowSpacingSetting = "timeline/historyRowSpacing";
+} // namespace
+
+BrowserRowSpacing historyRowSpacing() {
+  return browserRowSpacingFromId(QSettings().value(QLatin1String(kHistoryRowSpacingSetting)).toString());
+}
+
+void setHistoryRowSpacing(BrowserRowSpacing spacing) {
+  const QString key = QLatin1String(kHistoryRowSpacingSetting);
+  if (QSettings().contains(key) && historyRowSpacing() == spacing) {
+    return;
+  }
+  const bool changed = historyRowSpacing() != spacing;
+  QSettings().setValue(key, browserRowSpacingId(spacing));
+  if (changed) {
+    emit BrowserPreferencesNotifier::instance().historyRowSpacingChanged();
+  }
+}
+
+// Where a sketch's work steps show (mitcad#5214).
+namespace {
+const char* const kSketchStepsSetting = "timeline/sketchSteps";
+} // namespace
+
+QString sketchStepsPlaceId(SketchStepsPlace place) {
+  return place == SketchStepsPlace::Above ? QStringLiteral("above") : QStringLiteral("in-place");
+}
+
+SketchStepsPlace sketchStepsPlaceFromId(const QString& id) {
+  return id == QLatin1String("above") ? SketchStepsPlace::Above : SketchStepsPlace::InPlace;
+}
+
+SketchStepsPlace sketchStepsPlace() {
+  return sketchStepsPlaceFromId(QSettings().value(QLatin1String(kSketchStepsSetting)).toString());
+}
+
+void setSketchStepsPlace(SketchStepsPlace place) {
+  const QString key = QLatin1String(kSketchStepsSetting);
+  if (QSettings().contains(key) && sketchStepsPlace() == place) {
+    return;
+  }
+  const bool changed = sketchStepsPlace() != place;
+  QSettings().setValue(key, sketchStepsPlaceId(place));
+  if (changed) {
+    emit BrowserPreferencesNotifier::instance().sketchStepsPlaceChanged();
+  }
+}
+
 BrowserPreferencesNotifier& BrowserPreferencesNotifier::instance() {
   static BrowserPreferencesNotifier notifier;
   return notifier;

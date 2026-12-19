@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: MIT
 #include "DocumentFrame.hpp"
 #include "MainWindow.hpp"
+#include "OpenDesignsPopup.hpp"
 #include "WindowManager.hpp"
+#include "framework/DesignSwitch.hpp"
 #include "framework/DesignTags.hpp"
+#include "framework/Diagnostics.hpp"
 #include "framework/Dialogs.hpp"
+#include "framework/DisplayPlatform.hpp"
 #include "framework/FitToScreen.hpp"
+#include "framework/GlassCard.hpp"
 #include "framework/Icons.hpp"
 #include "framework/InterfaceSize.hpp"
 #include "framework/MenuBarReveal.hpp"
 #include "framework/PlaceWatcher.hpp"
+#include "framework/KeyPosition.hpp"
 #include "framework/Theme.hpp"
 #include "framework/TitleBar.hpp"
 #include "framework/UiSizes.hpp"
@@ -25,14 +31,17 @@
 #include <QEvent>
 #include <QEnterEvent>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QIcon>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
+#include <QPlainTextEdit>
 #include <QPointF>
 #include <QPointer>
 #include <QSettings>
@@ -40,13 +49,81 @@
 #include <QStyle>
 #include <QStyleOptionTab>
 #include <QTabBar>
+#include <QTextCursor>
 #include <QTimer>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWindow>
 #include <algorithm>
 #include <memory>
 
 namespace mitcad {
+namespace {
+// A text field's text, caret and selection as they were before the shown
+// design changed (mitcad#4641; keptFieldText, restoreFieldText).
+struct KeptFieldText {
+  QPointer<QWidget> field;
+  QString text;
+  int anchor = -1;
+  int caret = -1;
+};
+
+// The field with the keyboard as it is now: a line edit or a text box of
+// several lines (the chat panel's message field); none for other widgets.
+KeptFieldText keptFieldText() {
+  KeptFieldText kept;
+  QWidget* focus = QApplication::focusWidget();
+  if (auto* edit = qobject_cast<QLineEdit*>(focus)) {
+    kept.field = edit;
+    kept.text = edit->text();
+    kept.caret = edit->cursorPosition();
+    kept.anchor = !edit->hasSelectedText()                  ? kept.caret
+                  : edit->selectionStart() == kept.caret ? edit->selectionEnd()
+                                                         : edit->selectionStart();
+  } else if (auto* lines = qobject_cast<QPlainTextEdit*>(focus)) {
+    kept.field = lines;
+    kept.text = lines->toPlainText();
+    kept.caret = lines->textCursor().position();
+    kept.anchor = lines->textCursor().anchor();
+  }
+  return kept;
+}
+
+// The field's caret and selection back where showing another design took
+// the keyboard from it: its design hidden, Qt moves the keyboard on, and a
+// line edit then drops its selection (QLineEdit::focusOutEvent) and a
+// command's value field goes to its start (leaveValueField). They stay as
+// when only the window loses the keyboard, so that the design shown again
+// has the field as it was, whether by Next Design's key or by its tab.
+// Not for a field that kept the keyboard, nor one whose text changed.
+void restoreFieldText(const KeptFieldText& kept) {
+  QWidget* field = kept.field.data();
+  if (field == nullptr || field->hasFocus()) return;
+  if (auto* edit = qobject_cast<QLineEdit*>(field)) {
+    if (edit->text() != kept.text) return;
+    const int caret = edit->cursorPosition();
+    const int anchor = !edit->hasSelectedText()             ? caret
+                       : edit->selectionStart() == caret ? edit->selectionEnd()
+                                                         : edit->selectionStart();
+    if (caret == kept.caret && anchor == kept.anchor) return;
+    if (kept.anchor == kept.caret) {
+      edit->deselect();
+      edit->setCursorPosition(kept.caret);
+    } else {
+      edit->setSelection(kept.anchor, kept.caret - kept.anchor);
+    }
+  } else if (auto* lines = qobject_cast<QPlainTextEdit*>(field)) {
+    if (lines->toPlainText() != kept.text) return;
+    QTextCursor cursor = lines->textCursor();
+    if (cursor.position() == kept.caret && cursor.anchor() == kept.anchor) return;
+    cursor.setPosition(kept.anchor);
+    cursor.setPosition(kept.caret, QTextCursor::KeepAnchor);
+    lines->setTextCursor(cursor);
+  }
+}
+} // namespace
+
 namespace {
 constexpr char kDocumentMime[] = "application/x-mitcad-document-window";
 
@@ -151,10 +228,11 @@ public:
       useStyleClose();
     }
     // In the row the tabs share its room with the other controls: when it
-    // is short they are narrowed to their names elided (minimumTabSizeHint),
-    // every design's tab in sight, rather than scrolled with arrows, which
-    // left the first tabs out of sight beside the shown one. The style's
-    // own choice again in the frame's row.
+    // is short they are narrowed to their names elided (minimumTabSizeHint)
+    // rather than scrolled with arrows. Where even that does not fit, the
+    // shown tab stays in sight and the first ones leave the bar; the ˅
+    // after it lists every design (mitcad#4515). The style's own choice
+    // again in the frame's row.
     if (row) {
       m_frameScrollButtons = usesScrollButtons();
     }
@@ -359,6 +437,32 @@ protected:
     return font;
   }
 public:
+  // In the row the bar may be narrower than its tabs at their least
+  // (mitcad#4515): QTabBar keeps the shown tab in sight, and the open
+  // designs' ˅ after the bar keeps its room. Asking for the tabs' least
+  // widths together (QTabBar's, allTabsLeastWidth) made that the row's
+  // least width, and with many designs the ˅ went out of the row with the
+  // first tabs. At least the shown tab narrowed.
+  QSize minimumSizeHint() const override {
+    const QSize all = QTabBar::minimumSizeHint();
+    if (!m_rowStyle || count() == 0) return all;
+    return QSize(std::min(all.width(), squeezedWidth(std::max(0, currentIndex()))), all.height());
+  }
+  int allTabsLeastWidth() const { return QTabBar::minimumSizeHint().width(); }
+  // The tabs wholly in sight in the bar, with their × (mitcad#4515):
+  // "Document tabs in sight: 3-20 of 20" ("none of 20").
+  QString tabsInSight() const {
+    int first = -1;
+    int last = -1;
+    for (int i = 0; i < count(); ++i) {
+      if (rect().contains(tabRect(i))) {
+        if (first < 0) first = i;
+        last = i;
+      }
+    }
+    if (first < 0) return QStringLiteral("Document tabs in sight: none of %1").arg(count());
+    return QStringLiteral("Document tabs in sight: %1-%2 of %3").arg(first + 1).arg(last + 1).arg(count());
+  }
   // The names as they are drawn, logged also where the bar is never
   // painted (Windows session 0, where paintEvent's line never came): from
   // DocumentFrame::logShownTab as the tabs change or move.
@@ -477,7 +581,7 @@ protected:
       if (!self || !frame) return;
       qApp->removeEventFilter(self);
       frame->setProperty("documentTabDragActive", false);
-      frame->setAttribute(Qt::WA_DeleteOnClose, true);
+      frame->setAttribute(Qt::WA_DeleteOnClose, !keptDocumentWindows());
       if (result == Qt::IgnoreAction && document && !self->m_dragCancelled && self->m_manager) {
         // Escape cancels; a release outside all tab bars detaches.
         if (!(QApplication::keyboardModifiers() & Qt::ControlModifier) &&
@@ -485,7 +589,7 @@ protected:
           frame->moveDocument(document);
         }
       }
-      if (frame && (!self || !self->m_manager || frame->documents().isEmpty())) frame->deleteLater();
+      if (frame && (!self || !self->m_manager || frame->documents().isEmpty())) frame->retire();
       return;
     }
     QTabBar::mouseMoveEvent(event);
@@ -529,10 +633,15 @@ DocumentFrame::DocumentFrame(WindowManager& manager)
     if (property("documentTabDragActive").toBool()) {
       QDrag::cancel();
       hide(); // the guarded drag continuation finishes deleting this frame
+    } else if (keptDocumentWindows()) {
+      // Hidden, not destroyed: the run ends before its native window would
+      // be (mitcad#4344, endWithKeptDocumentWindows).
+      retire();
     } else delete this;
   });
   setObjectName(QStringLiteral("documentFrame"));
-  setAttribute(Qt::WA_DeleteOnClose);
+  // A frame kept for reuse (mitcad#4344) is hidden by a close, not deleted.
+  setAttribute(Qt::WA_DeleteOnClose, !keptDocumentWindows());
   auto* root = new QWidget;
   auto* layout = new QVBoxLayout(root);
   layout->setContentsMargins(0, 0, 0, 0);
@@ -547,16 +656,20 @@ DocumentFrame::DocumentFrame(WindowManager& manager)
   MenuBarReveal::instance().watch(menuBar());
   // Within the screen at a larger Interface size (mitcad#1495).
   resize(startWindowSize());
-  connect(m_tabs, &QTabBar::currentChanged, this, [this](int index) {
+  connect(m_tabs.data(), &QTabBar::currentChanged, this, [this](int index) {
+    // A field of the design that goes keeps its text, caret and selection
+    // (mitcad#4641), for its tab, Next Design, the lists and the menus alike.
+    const KeptFieldText kept = keptFieldText();
     m_stack->setCurrentIndex(index);
     updateActiveDocument();
+    restoreFieldText(kept);
     logShownTab();
   });
   // A click on a design's tab leaves that design's Start page: in
   // DocumentTabs::mousePressEvent, once the tab is current (mitcad#3041).
   // Where the shown design's tab is, for the UI tests (ui_click_logged).
   new PlaceWatcher(m_tabs, [this] { logShownTab(); });
-  connect(m_tabs, &QTabBar::tabMoved, this, [this](int from, int to) {
+  connect(m_tabs.data(), &QTabBar::tabMoved, this, [this](int from, int to) {
     QWidget* page = m_stack->widget(from);
     m_stack->removeWidget(page);
     m_stack->insertWidget(to, page);
@@ -565,14 +678,14 @@ DocumentFrame::DocumentFrame(WindowManager& manager)
   });
   // A tab's × (or a middle click) closes its design: the last one to the
   // Start page or by quitting, as Preferences › General says (mitcad#2142).
-  connect(m_tabs, &QTabBar::tabCloseRequested, this, [this](int index) {
+  connect(m_tabs.data(), &QTabBar::tabCloseRequested, this, [this](int index) {
     if (auto* document = qobject_cast<MainWindow*>(m_stack->widget(index)); document && m_manager) {
       qInfo().noquote() << QStringLiteral("Document tab closed: %1").arg(m_tabs->tabText(index));
       m_manager->closeDesign(document);
     }
   });
   m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
-  connect(m_tabs, &QWidget::customContextMenuRequested, this, [this](const QPoint& point) {
+  connect(m_tabs.data(), &QWidget::customContextMenuRequested, this, [this](const QPoint& point) {
     showTabMenu(m_tabs->tabAt(point), m_tabs->mapToGlobal(point));
   });
   connect(&manager, &WindowManager::windowRemoved, this, [this](MainWindow* document) {
@@ -584,12 +697,114 @@ DocumentFrame::DocumentFrame(WindowManager& manager)
     if (m_pendingClose.contains(document)) m_pendingClose.clear();
   });
   qApp->installEventFilter(this);
+  // The open designs' ˅ after the tabs in the title row (mitcad#4515): the
+  // window's designs and the other windows', with a search
+  // (openDesignsList); hosted with the tabs (placeTabs), shown while two or
+  // more designs share the window. Its ˅ is the indicators' thin caret, not
+  // the font's character (mitcad#5008).
+  QToolButton* listButton = TitleBar::createRowCaretButton(root);
+  m_listButton = listButton;
+  listButton->setObjectName(QStringLiteral("documentTabsList"));
+  listButton->setToolTip(tr("Open designs: every open design in a list, with a search"));
+  listButton->setAccessibleName(tr("Open Designs"));
+  listButton->hide();
+  connect(listButton, &QToolButton::clicked, this, [this] { showOpenDesignsList(); });
+  // A design closed while the list is open leaves it at once.
+  connect(&manager, &WindowManager::windowRemoved, this, [this](MainWindow* document) {
+    if (m_openList) m_openList->removeDesign(document);
+  });
+  // The switch's list once its key is held a moment (switchDesign).
+  m_switchListTimer = new QTimer(this);
+  m_switchListTimer->setSingleShot(true);
+  connect(m_switchListTimer, &QTimer::timeout, this, [this] { showSwitchList(); });
+  // Another window, or another application, activated ends a switch
+  // without a change.
+  connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) {
+    if (!m_switching || now == nullptr) return;
+    if (now->window() == m_switchList.data() || GlassCard::keyboardHost(now) == this) return;
+    endSwitch(false);
+  });
+  connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+    if (state != Qt::ApplicationActive && m_switching) endSwitch(false);
+  });
+  // While the switch's list is shown, a popup, Qt leaves the widgets'
+  // active window as it was and focusChanged does not come: another MitCad
+  // window that takes the keyboard then is seen by its system window
+  // (mitcad#4641). This frame, its cards and the list keep the switch.
+  connect(qApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow* focus) {
+    if (!m_switching || focus == nullptr) return;
+    QWindow* top = focus;
+    while (top->parent() != nullptr) top = top->parent();
+    QWidget* activated = nullptr;
+    for (QWidget* candidate : QApplication::topLevelWidgets()) {
+      if (candidate->windowHandle() == top) {
+        activated = candidate;
+        break;
+      }
+    }
+    if (activated == nullptr || activated == this || activated == m_switchList.data() ||
+        GlassCard::keyboardHost(activated) == this) {
+      return;
+    }
+    endSwitch(false);
+  });
 }
 
 DocumentFrame::~DocumentFrame() {
   // The tab bar back from a design's title row (mitcad#1990), so that it
   // goes with the frame and not before it with that design.
   placeTabs(nullptr);
+}
+
+namespace {
+// The frames kept hidden for the next document window (mitcad#4344).
+QList<QPointer<DocumentFrame>>& keptFrames() {
+  static QList<QPointer<DocumentFrame>> frames;
+  return frames;
+}
+} // namespace
+
+DocumentFrame* DocumentFrame::make(WindowManager& manager) {
+  if (keptDocumentWindows()) {
+    QList<QPointer<DocumentFrame>>& kept = keptFrames();
+    kept.removeIf([](const QPointer<DocumentFrame>& frame) { return frame.isNull(); });
+    for (qsizetype index = 0; index < kept.size(); ++index) {
+      DocumentFrame* frame = kept.at(index).data();
+      if (frame->m_manager != &manager || !frame->documents().isEmpty() || frame->isVisible() ||
+          frame->property("documentTabDragActive").toBool()) {
+        continue;
+      }
+      kept.removeAt(index);
+      // As a new frame starts: not maximized, at the start size.
+      frame->setWindowState(Qt::WindowNoState);
+      frame->resize(startWindowSize());
+      qInfo().noquote() << QStringLiteral("Document frame: a kept window used again (%1 kept)").arg(keptCount());
+      return frame;
+    }
+  }
+  return new DocumentFrame(manager);
+}
+
+int DocumentFrame::keptCount() {
+  QList<QPointer<DocumentFrame>>& kept = keptFrames();
+  kept.removeIf([](const QPointer<DocumentFrame>& frame) { return frame.isNull(); });
+  return int(kept.size());
+}
+
+void DocumentFrame::retire() {
+  if (!keptDocumentWindows()) {
+    deleteLater();
+    return;
+  }
+  // Native Wayland with NVIDIA's EGL (mitcad#4344): destroying the frame's
+  // EGL window crashed in the driver, so the frame stays, hidden, for the
+  // next document window; the run ends without destroying it.
+  hide();
+  m_pendingClose.clear();
+  if (!keptFrames().contains(this)) keptFrames().append(this);
+  qInfo().noquote() << QStringLiteral("Document frame: kept hidden for reuse (%1 kept%2)")
+                           .arg(keptCount())
+                           .arg(m_manager ? QString() : QStringLiteral(", the run ends"));
 }
 
 void DocumentFrame::install(WindowManager& manager) {
@@ -609,7 +824,7 @@ void DocumentFrame::install(WindowManager& manager) {
     DocumentFrame* frame = !separate ? containing(source) : nullptr;
     const bool tabs = QSettings().value(QStringLiteral("documents/openDesignsIn"), QStringLiteral("tabs")).toString() != QStringLiteral("windows");
     if (!tabs || separate) frame = nullptr;
-    if (!frame) frame = new DocumentFrame(manager);
+    if (!frame) frame = make(manager);
     frame->addDocument(document);
   });
   connect(&manager, &WindowManager::windowRemoved, &manager, [](MainWindow* document) {
@@ -635,6 +850,9 @@ void DocumentFrame::install(WindowManager& manager) {
       if (!shownBefore) capNewWindowToScreen(frame);
       frame->raise();
       frame->activateWindow();
+      // The paint check and the screen check of the first show
+      // (mitcad#3502, mitcad#2874), as MainWindow::present() makes them.
+      if (!shownBefore) document->noteWindowShown();
     } else document->present();
   });
 }
@@ -680,12 +898,29 @@ void DocumentFrame::removeDocument(MainWindow* document) {
   disconnect(document, nullptr, this, nullptr);
   document->setDocumentVisible(false);
   m_stack->removeWidget(document);
+  // Out of the recently used order and of a switch's list at once
+  // (mitcad#4515).
+  m_recent.removeAll(QPointer<MainWindow>(document));
+  if (m_switching) {
+    const int at = int(m_switchOrder.indexOf(QPointer<MainWindow>(document)));
+    if (at >= 0) {
+      m_switchOrder.removeAt(at);
+      if (m_switchSelected > at || m_switchSelected >= m_switchOrder.size()) --m_switchSelected;
+    }
+  }
   m_tabs->removeTab(index);
   if (m_active == document) m_active.clear();
   updateActiveDocument();
+  if (m_switching) {
+    if (m_switchOrder.size() < 2) {
+      endSwitch(false);
+    } else if (m_switchList) {
+      m_switchList->setEntries(switchEntries(), m_switchSelected);
+    }
+  }
   if (!m_stack->count()) {
     hide();
-    if (!property("documentTabDragActive").toBool()) deleteLater();
+    if (!property("documentTabDragActive").toBool()) retire();
   }
 }
 void DocumentFrame::activateDocument(MainWindow* document) {
@@ -697,18 +932,31 @@ void DocumentFrame::activateDocument(MainWindow* document) {
   QWidget* focus = QApplication::focusWidget();
   if (!focus || (focus != document && !document->isAncestorOf(focus))) document->viewerWidget()->setFocus(Qt::OtherFocusReason);
 }
-void DocumentFrame::updateDocument(MainWindow* document) {
-  const int index = m_stack->indexOf(document);
-  if (index < 0) return;
+namespace {
+// A design's name as its tab shows it, without the • of its changes: its
+// file's name; a design without a file shows the name it was given (a
+// version opened as a design of its own, an import opened as a new design,
+// mitcad#2456), else "Untitled", as the window's title does; a Community
+// publication opened read-only says so (mitcad#2978). Also its line in the
+// open designs' list (mitcad#4515).
+QString tabTitleOf(const MainWindow* document) {
   const QString path = document->documentFilePath();
-  // A design without a file shows the name it was given (a version opened
-  // as a design of its own, an import opened as a new design, mitcad#2456),
-  // else "Untitled", as the window's title does.
   QString title = path.isEmpty() ? document->documentTitleName() : QFileInfo(path).completeBaseName();
-  // A Community publication opened read-only says so (mitcad#2978).
   if (const QString community = document->communityTabTitle(); !community.isEmpty()) {
     title = community;
   }
+  return title;
+}
+} // namespace
+
+void DocumentFrame::updateDocument(MainWindow* document) {
+  const int index = m_stack->indexOf(document);
+  if (index < 0) return;
+  // Timed (mitcad#4899): the design's modified mark comes here, inside its
+  // "Timing title" line; the window's title has a line of its own below.
+  ScopedTiming timing("frame tab");
+  const QString path = document->documentFilePath();
+  QString title = tabTitleOf(document);
   if (document->isWindowModified()) title += QStringLiteral(" •");
   m_tabs->setTabText(index, title);
   m_tabs->setTabToolTip(index, path);
@@ -717,21 +965,45 @@ void DocumentFrame::updateDocument(MainWindow* document) {
   const QColor dot = document->designDotColor(m_tabs->palette());
   m_tabs->setTabIcon(index, dot.isValid() ? QIcon(designDotPixmap(dot, uiIconSize(12), devicePixelRatioF())) : QIcon());
   logTabColors();
+  timing.finish();
   if (document == activeDocument()) {
-    setWindowTitle(document->windowTitle());
-    setWindowModified(document->isWindowModified());
+    followDocumentTitle(document);
   }
+}
+void DocumentFrame::followDocumentTitle(MainWindow* document) {
+  // Only what changed goes to the window system: Qt passes the title to the
+  // platform window again at every setWindowModified() call, which cost up
+  // to 50 ms on a native Wayland session (mitcad#4322). Timed with what
+  // went there (mitcad#4899): the part of the modified mark that the
+  // window system takes.
+  ScopedTiming timing("frame title");
+  QStringList changed;
+  if (windowTitle() != document->windowTitle()) {
+    setWindowTitle(document->windowTitle());
+    changed << QStringLiteral("title");
+  }
+  if (isWindowModified() != document->isWindowModified()) {
+    setWindowModified(document->isWindowModified());
+    changed << QStringLiteral("modified mark");
+  }
+  timing.setDetail(changed.isEmpty() ? QStringLiteral("unchanged") : changed.join(QStringLiteral(", ")));
 }
 void DocumentFrame::updateActiveDocument() {
   MainWindow* document = activeDocument();
   for (MainWindow* page : documents()) page->setDocumentVisible(page == document);
   m_active = document;
+  // The recently used order (mitcad#4515): the design shown first, by its
+  // tab, the Window menu, the list, a switch, an open or a move here.
+  if (document != nullptr && (m_recent.isEmpty() || m_recent.constFirst() != document)) {
+    m_recent.removeAll(QPointer<MainWindow>());
+    noteRecentlyShown(m_recent, QPointer<MainWindow>(document));
+    logRecent();
+  }
   menuBar()->clear();
   updateChrome();
   if (!document) return;
   for (QAction* action : document->menuBar()->actions()) menuBar()->addAction(action);
-  setWindowTitle(document->windowTitle());
-  setWindowModified(document->isWindowModified());
+  followDocumentTitle(document);
   if (m_manager) m_manager->setActiveWindow(document);
 }
 void DocumentFrame::logShownTab() {
@@ -746,20 +1018,29 @@ void DocumentFrame::logShownTab() {
     qDebug().noquote() << line;
   }
   // Every tab's place and its ×'s, as they change (mitcad#3411).
-  const QStringList places = static_cast<const DocumentTabs*>(m_tabs)->tabPlaces(m_tabs->window());
+  const QStringList places = static_cast<const DocumentTabs*>(m_tabs.data())->tabPlaces(m_tabs->window());
   if (places != m_loggedTabPlaces) {
     m_loggedTabPlaces = places;
     for (const QString& place : places) qDebug().noquote() << place;
   }
-  // The names and widths only once the row has given the bar the room it
-  // asks for at least: while the row is still laid out (the bar 0 wide in
-  // the Docked top bar) every tab is squeezed and its name elided only for
-  // that moment.
-  if (m_tabs->width() < m_tabs->minimumSizeHint().width()) {
+  // Which tabs are wholly in sight (mitcad#4515): with many designs the
+  // first ones leave the row's bar.
+  if (m_tabs->width() > 0) {
+    const QString inSight = static_cast<const DocumentTabs*>(m_tabs.data())->tabsInSight();
+    if (inSight != m_loggedInSight) {
+      m_loggedInSight = inSight;
+      qDebug().noquote() << inSight;
+    }
+  }
+  // The names and widths only once the row has given the bar the room its
+  // tabs ask for at least: while the row is still laid out (the bar 0 wide
+  // in the Docked top bar) every tab is squeezed and its name elided only
+  // for that moment.
+  if (m_tabs->width() < static_cast<const DocumentTabs*>(m_tabs.data())->allTabsLeastWidth()) {
     return;
   }
-  static_cast<DocumentTabs*>(m_tabs)->logNamesAsShown();
-  const QString widths = static_cast<const DocumentTabs*>(m_tabs)->rowWidths();
+  static_cast<DocumentTabs*>(m_tabs.data())->logNamesAsShown();
+  const QString widths = static_cast<const DocumentTabs*>(m_tabs.data())->rowWidths();
   if (!widths.isEmpty() && widths != m_loggedWidths) {
     m_loggedWidths = widths;
     qDebug().noquote() << widths;
@@ -803,19 +1084,27 @@ void DocumentFrame::logTabColors() {
   }
 }
 void DocumentFrame::placeTabs(MainWindow* host) {
-  auto* tabs = static_cast<DocumentTabs*>(m_tabs);
-  if (host) {
+  // Lent widgets the borrower deleted are skipped, never touched (the ˅
+  // deleted with a design's title row ended MitCad at every shutdown
+  // after a design window closed, mitcad#4584).
+  auto* tabs = static_cast<DocumentTabs*>(m_tabs.data());
+  if (host && tabs) {
     if (auto* row = host->findChild<TitleBar*>()) {
       tabs->setRowStyle(true);
-      row->hostDocumentTabs(m_tabs);
+      row->hostDocumentTabs(tabs, m_listButton.data());
       return;
     }
   }
-  tabs->setRowStyle(false);
-  if (m_root && m_tabs->parentWidget() != m_root) {
+  if (tabs) tabs->setRowStyle(false);
+  if (m_root && tabs && tabs->parentWidget() != m_root) {
     m_tabs->hide();
     m_tabs->setParent(m_root);
     m_rootLayout->insertWidget(0, m_tabs);
+  }
+  // The ˅ is the title row's only (mitcad#4515).
+  if (m_root && m_listButton != nullptr && m_listButton->parentWidget() != m_root) {
+    m_listButton->hide();
+    m_listButton->setParent(m_root);
   }
 }
 void DocumentFrame::updateChrome() {
@@ -829,6 +1118,11 @@ void DocumentFrame::updateChrome() {
   placeTabs(inRow ? shown : nullptr);
   const bool tabs = showsTabs();
   m_tabs->setVisible(tabs);
+  // The open designs' ˅ after the tabs while two or more designs share the
+  // window (mitcad#4515).
+  if (m_listButton != nullptr) {
+    m_listButton->setVisible(tabs && inRow && showsDocumentTabs(int(m_stack->count())));
+  }
   // A document whose menus are its top bar's (the Floating layout of
   // Windows and Linux, mitcad#1990) has no menu bar row, neither its own
   // nor the frame's copy.
@@ -870,7 +1164,7 @@ void DocumentFrame::moveDocument(MainWindow* document, DocumentFrame* destinatio
     return;
   }
   if (!destination) {
-    destination = new DocumentFrame(*m_manager);
+    destination = make(*m_manager);
     destination->resize(size());
     destination->move(QCursor::pos());
   }
@@ -963,7 +1257,11 @@ void DocumentFrame::showTabMenu(int index, const QPoint& point) {
   else if (chosen == detach) moveDocument(document);
 }
 void DocumentFrame::closeEvent(QCloseEvent* event) {
-  if (documents().isEmpty()) { event->accept(); return; }
+  if (documents().isEmpty()) {
+    event->accept();
+    if (keptDocumentWindows()) retire(); // hidden and kept, not deleted (mitcad#4344)
+    return;
+  }
   event->ignore();
   closeDocuments(documents());
 }
@@ -972,29 +1270,473 @@ bool DocumentFrame::eventFilter(QObject* watched, QEvent* event) {
     if (event->type() == QEvent::ModifiedChange) updateDocument(document);
   }
   if (m_manager && event->type() == QEvent::WindowActivate && watched == this && activeDocument()) m_manager->setActiveWindow(activeDocument());
-  // Ctrl+Tab and Ctrl+W act on the tabs only while they are shown: with one
-  // document Ctrl+W is File › Close. Either closes the design as its tab's
-  // × does (WindowManager::closeDesign, mitcad#2142).
-  if ((event->type() == QEvent::KeyPress || event->type() == QEvent::ShortcutOverride) &&
-      showsDocumentTabs(int(m_stack->count()))) {
+  const QEvent::Type type = event->type();
+  if (type == QEvent::KeyPress || type == QEvent::KeyRelease) noteModifierKey(*static_cast<QKeyEvent*>(event));
+  // A switch in progress takes its keys first, wherever they go: its list's,
+  // or the field's that had the keyboard (mitcad#4515).
+  if (m_switching && switchKey(event)) return true;
+  if (m_switching && type == QEvent::MouseButtonPress) {
+    // A click anywhere but on the switch's list ends it without a change;
+    // the click goes on.
+    auto* widget = qobject_cast<QWidget*>(watched);
+    if (widget == nullptr || widget->window() != m_switchList.data()) endSwitch(false);
+  }
+  if (type == QEvent::KeyPress || type == QEvent::ShortcutOverride) {
     auto* widget = qobject_cast<QWidget*>(watched);
     auto* key = static_cast<QKeyEvent*>(event);
     const auto modifiers = key->modifiers();
-    const bool tab = key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab;
-    const bool close = key->key() == Qt::Key_W;
-    if (widget && widget->window() == this && (modifiers & Qt::ControlModifier) &&
-        !(modifiers & (Qt::AltModifier | Qt::MetaModifier)) && (tab || close)) {
-      if (event->type() == QEvent::KeyPress) {
-        if (close) { if (auto* document = activeDocument(); document && m_manager) m_manager->closeDesign(document); }
-        else if (m_tabs->count()) {
-          const int delta = modifiers & Qt::ShiftModifier ? -1 : 1;
-          m_tabs->setCurrentIndex((m_tabs->currentIndex() + delta + m_tabs->count()) % m_tabs->count());
-        }
+    // Ctrl+W acts on the tabs only while they are shown: with one document
+    // it is File › Close. It closes the design as its tab's × does
+    // (WindowManager::closeDesign, mitcad#2142).
+    if (showsDocumentTabs(int(m_stack->count())) && widget && widget->window() == this &&
+        (modifiers & Qt::ControlModifier) && !(modifiers & (Qt::AltModifier | Qt::MetaModifier)) &&
+        // Or a non-Latin layout's key at W's place (mitcad#5001).
+        (key->key() == Qt::Key_W || keyAtPosition(*key) == Qt::Key_W)) {
+      if (type == QEvent::KeyPress) {
+        if (auto* document = activeDocument(); document && m_manager) m_manager->closeDesign(document);
       }
       event->accept();
       return true;
     }
+    // Open Designs…, Next and Previous Design, Next and Previous Tab by
+    // their keys (mitcad#4515): from the view, the Browser, panels and text
+    // fields (the ShortcutOverride taken, so that a field does not keep
+    // the key), and in a design lent to Edit in Place, whose commands are
+    // off. A modal dialog's keys are its own (another window).
+    if (widget != nullptr && GlassCard::keyboardHost(widget) == this) {
+      const QString command = switchCommandFor(*key);
+      if (!command.isEmpty()) {
+        if (type == QEvent::KeyPress) runSwitchCommand(command, modifiers, key->spontaneous());
+        event->accept();
+        return true;
+      }
+    }
   }
   return QMainWindow::eventFilter(watched, event);
+}
+
+namespace {
+const QString kOpenDesigns = QStringLiteral("window.open_designs");
+const QString kNextDesign = QStringLiteral("window.next_design");
+const QString kPreviousDesign = QStringLiteral("window.previous_design");
+const QString kNextTab = QStringLiteral("window.next_tab");
+const QString kPreviousTab = QStringLiteral("window.previous_tab");
+
+// Ctrl and Alt as held by the keys the application saw (mitcad#4515): a
+// switch started by a key of the UI tests' own events (not the system's)
+// holds only while such a press of Ctrl or Alt came before it, as a real
+// key's does; their "key ctrl+Tab" alone switches at once.
+Qt::KeyboardModifiers& heldModifierKeys() {
+  static Qt::KeyboardModifiers held;
+  return held;
+}
+
+Qt::KeyboardModifier modifierOfKey(int key) {
+  switch (key) {
+  case Qt::Key_Control:
+    return Qt::ControlModifier;
+  case Qt::Key_Alt:
+  case Qt::Key_AltGr:
+    return Qt::AltModifier;
+  case Qt::Key_Shift:
+    return Qt::ShiftModifier;
+  case Qt::Key_Meta:
+    return Qt::MetaModifier;
+  default:
+    return Qt::NoModifier;
+  }
+}
+
+QString designNames(const QList<QPointer<MainWindow>>& designs) {
+  QStringList names;
+  for (const QPointer<MainWindow>& design : designs) {
+    if (design) names << QStringLiteral("'%1'").arg(tabTitleOf(design));
+  }
+  return names.join(QLatin1Char(' '));
+}
+
+int switchListDelay() {
+  bool number = false;
+  const int test = qEnvironmentVariableIntValue("MITCAD_TEST_DESIGN_SWITCH_LIST_MS", &number);
+  return number && test >= 0 ? test : 150;
+}
+
+// The open designs' list's lines for `from`'s window (OpenDesignsPopup):
+// its designs in tab order (in a window without a frame, `from` alone),
+// then each other window's under its name; designs of the same name with
+// their folders.
+QList<OpenDesignEntry> openDesignsEntries(MainWindow* from) {
+  QList<OpenDesignEntry> entries;
+  DocumentFrame* frame = DocumentFrame::containing(from);
+  const QList<MainWindow*> own = frame != nullptr ? frame->documents() : QList<MainWindow*>{from};
+  const MainWindow* shown = frame != nullptr ? frame->activeDocument() : from;
+  const auto entryOf = [](MainWindow* design, bool isShown) {
+    OpenDesignEntry entry;
+    entry.design = design;
+    entry.name = tabTitleOf(design);
+    entry.modified = design->isWindowModified();
+    entry.shown = isShown;
+    entry.dot = design->designDotColor(design->palette());
+    return entry;
+  };
+  for (MainWindow* design : own) {
+    // A window on the Start page with no design open names none.
+    if (design != nullptr && design->hasDesign()) entries << entryOf(design, design == shown);
+  }
+  // The other windows, each under its name, in the order of their designs.
+  QList<QWidget*> windows;
+  QList<QList<MainWindow*>> groups;
+  WindowManager* manager = WindowManager::instance();
+  for (MainWindow* design : manager != nullptr ? manager->windows() : QList<MainWindow*>{}) {
+    if (design == nullptr || own.contains(design) || !design->hasDesign()) continue;
+    QWidget* window = DocumentFrame::containing(design);
+    if (window == nullptr) window = design->window();
+    qsizetype at = windows.indexOf(window);
+    if (at < 0) {
+      windows << window;
+      groups << QList<MainWindow*>{};
+      at = windows.size() - 1;
+    }
+    groups[at] << design;
+  }
+  for (qsizetype group = 0; group < windows.size(); ++group) {
+    if (group == 0) {
+      OpenDesignEntry separator;
+      separator.kind = OpenDesignEntry::Kind::Separator;
+      entries << separator;
+    }
+    OpenDesignEntry title;
+    title.kind = OpenDesignEntry::Kind::Window;
+    title.name = TitleBar::documentTitleOf(windows.at(group)->windowTitle());
+    entries << title;
+    auto* other = qobject_cast<DocumentFrame*>(windows.at(group));
+    for (MainWindow* design : groups.at(group)) {
+      entries << entryOf(design, other != nullptr ? other->activeDocument() == design : true);
+    }
+  }
+  QStringList names;
+  QStringList paths;
+  for (const OpenDesignEntry& entry : entries) {
+    names << (entry.kind == OpenDesignEntry::Kind::Design ? entry.name : QString());
+    paths << (entry.design ? entry.design->documentFilePath() : QString());
+  }
+  // The separator's and the windows' lines have neither name nor file
+  // here, and so no folder.
+  const QStringList folders = sameNameFolders(names, paths);
+  for (int index = 0; index < entries.size(); ++index) entries[index].folder = folders.value(index);
+  return entries;
+}
+} // namespace
+
+void DocumentFrame::noteModifierKey(const QKeyEvent& key) {
+  const Qt::KeyboardModifier modifier = modifierOfKey(key.key());
+  if (modifier == Qt::NoModifier || key.isAutoRepeat()) return;
+  if (key.type() == QEvent::KeyPress) {
+    heldModifierKeys() |= modifier;
+  } else {
+    heldModifierKeys() &= ~Qt::KeyboardModifiers(modifier);
+  }
+}
+
+QString DocumentFrame::switchCommandFor(const QKeyEvent& key) const {
+  const MainWindow* document = activeDocument();
+  if (document == nullptr || modifierOfKey(key.key()) != Qt::NoModifier) return {};
+  for (const QString& id : {kOpenDesigns, kNextDesign, kPreviousDesign, kNextTab, kPreviousTab}) {
+    for (const QKeySequence& binding : document->installedCommandKeys(id)) {
+      if (designSwitchKeyMatches(binding, key.key(), key.modifiers())) return id;
+    }
+  }
+  // A non-Latin layout's key that is none of them: the Latin key at its
+  // place (mitcad#5001).
+  if (const int placed = keyAtPosition(key); placed != 0) {
+    for (const QString& id : {kOpenDesigns, kNextDesign, kPreviousDesign, kNextTab, kPreviousTab}) {
+      for (const QKeySequence& binding : document->installedCommandKeys(id)) {
+        if (designSwitchKeyMatches(binding, placed, key.modifiers())) return id;
+      }
+    }
+  }
+  return {};
+}
+
+void DocumentFrame::runSwitchCommand(const QString& id, Qt::KeyboardModifiers modifiers, bool spontaneous) {
+  if (id == kOpenDesigns) {
+    showOpenDesignsList();
+    return;
+  }
+  if (id == kNextTab || id == kPreviousTab) {
+    stepTabs(id == kNextTab ? 1 : -1);
+    return;
+  }
+  const int direction = id == kPreviousDesign ? -1 : 1;
+  if (m_switching) {
+    // The key again while held: the selection on (or back).
+    moveSwitch(direction);
+    return;
+  }
+  if (!designSwitchInRecentOrder()) {
+    // In tab order (the 0.87 Ctrl+Tab): one tab on, wrapping, no list.
+    stepTabs(direction);
+    return;
+  }
+  Qt::Key hold = designSwitchHoldKey(modifiers);
+  // A key of the UI tests' own events holds only after their press of the
+  // modifier (heldModifierKeys).
+  if (hold != Qt::Key_unknown && !spontaneous && !(heldModifierKeys() & modifierOfKey(hold))) hold = Qt::Key_unknown;
+  startSwitch(direction, hold);
+}
+
+void DocumentFrame::stepTabs(int direction) {
+  if (!showsDocumentTabs(int(m_stack->count())) || m_tabs->count() == 0) return;
+  const int index = wrappedIndex(m_tabs->currentIndex(), direction, m_tabs->count());
+  m_tabs->setCurrentIndex(index);
+  if (const MainWindow* shown = activeDocument()) {
+    qInfo().noquote() << QStringLiteral("Document tab stepped to '%1'").arg(tabTitleOf(shown));
+  }
+}
+
+QList<MainWindow*> DocumentFrame::recentDocuments() const {
+  QList<MainWindow*> recent;
+  for (const QPointer<MainWindow>& design : m_recent) {
+    if (design) recent << design.data();
+  }
+  return completedRecentOrder(recent, documents());
+}
+
+void DocumentFrame::logRecent() {
+  QList<QPointer<MainWindow>> order;
+  for (MainWindow* design : recentDocuments()) order << design;
+  const QString line = QStringLiteral("Recently shown designs: %1").arg(designNames(order));
+  if (line == m_loggedRecent) return;
+  m_loggedRecent = line;
+  qDebug().noquote() << line;
+}
+
+void DocumentFrame::showAsTabClick(MainWindow* document) {
+  const int index = m_stack->indexOf(document);
+  if (index < 0) return;
+  // As DocumentTabs::mousePressEvent: the tab current (QTabBar brings it
+  // into sight), then the design's Start page left (mitcad#3041).
+  m_tabs->setCurrentIndex(index);
+  if (activeDocument() == document) document->leaveStartPageForDesign();
+}
+
+void DocumentFrame::startSwitch(int direction, Qt::Key hold) {
+  QList<MainWindow*> order = recentDocuments();
+  if (MainWindow* shown = activeDocument()) noteRecentlyShown(order, shown);
+  const int selected = switchStartIndex(int(order.size()), direction < 0);
+  if (selected < 0) return; // one design: nothing to switch to
+  if (hold == Qt::Key_unknown) {
+    MainWindow* target = order.at(selected);
+    qInfo().noquote() << QStringLiteral("Design switch at once: '%1'").arg(tabTitleOf(target));
+    showAsTabClick(target);
+    return;
+  }
+  m_switching = true;
+  m_switchOrder.clear();
+  for (MainWindow* design : order) m_switchOrder << design;
+  m_switchSelected = selected;
+  m_switchHold = hold;
+  m_switchFocus = QApplication::focusWidget();
+  qInfo().noquote() << QStringLiteral("Design switch started: %1; selected '%2'")
+                           .arg(designNames(m_switchOrder), tabTitleOf(order.at(selected)));
+  m_switchListTimer->start(switchListDelay());
+}
+
+void DocumentFrame::moveSwitch(int step) {
+  if (!m_switching || m_switchOrder.isEmpty()) return;
+  m_switchSelected = wrappedIndex(m_switchSelected, step, int(m_switchOrder.size()));
+  const QPointer<MainWindow> selected = m_switchOrder.value(m_switchSelected);
+  qInfo().noquote() << QStringLiteral("Design switch selected: '%1'").arg(selected ? tabTitleOf(selected) : QString());
+  if (m_switchList) m_switchList->selectEntry(m_switchSelected);
+}
+
+void DocumentFrame::endSwitch(bool commit) {
+  if (!m_switching) return;
+  m_switching = false;
+  m_switchListTimer->stop();
+  const QPointer<MainWindow> target = commit ? m_switchOrder.value(m_switchSelected) : QPointer<MainWindow>();
+  m_switchOrder.clear();
+  m_switchSelected = -1;
+  m_switchHold = Qt::Key_unknown;
+  const QPointer<QWidget> focus = m_switchFocus;
+  m_switchFocus.clear();
+  if (QPointer<OpenDesignsPopup> list = m_switchList) {
+    m_switchList.clear();
+    disconnect(list.data(), nullptr, this, nullptr);
+    list->close();
+  }
+  if (commit && target && m_stack->indexOf(target) >= 0) {
+    qInfo().noquote() << QStringLiteral("Design switch committed: '%1'").arg(tabTitleOf(target));
+    showAsTabClick(target);
+    return;
+  }
+  qInfo().noquote() << QStringLiteral("Design switch canceled");
+  // The keyboard back where it was, a field's text and selection kept.
+  if (focus && focus->isVisible() && QApplication::focusWidget() != focus) focus->setFocus(Qt::PopupFocusReason);
+}
+
+QList<OpenDesignEntry> DocumentFrame::switchEntries() const {
+  QList<OpenDesignEntry> entries;
+  const MainWindow* shown = activeDocument();
+  for (const QPointer<MainWindow>& design : m_switchOrder) {
+    OpenDesignEntry entry;
+    entry.design = design;
+    if (design) {
+      entry.name = tabTitleOf(design);
+      entry.modified = design->isWindowModified();
+      entry.shown = design == shown;
+      entry.dot = design->designDotColor(palette());
+    }
+    entries << entry;
+  }
+  return entries;
+}
+
+void DocumentFrame::showSwitchList() {
+  if (!m_switching || m_switchList) return;
+  auto* list = new OpenDesignsPopup(OpenDesignsPopup::Mode::Switch, this);
+  m_switchList = list;
+  list->setEntries(switchEntries(), m_switchSelected);
+  // A click on a line shows that design at once; the later release of the
+  // modifier does nothing.
+  connect(list, &OpenDesignsPopup::chosen, this, [this](MainWindow* design) {
+    if (!m_switching) return;
+    m_switchSelected = int(m_switchOrder.indexOf(QPointer<MainWindow>(design)));
+    m_switchList.clear();
+    endSwitch(m_switchSelected >= 0);
+  });
+  connect(list, &OpenDesignsPopup::dismissed, this, [this] {
+    m_switchList.clear();
+    endSwitch(false);
+  });
+  list->popUp(this, QRect());
+}
+
+bool DocumentFrame::switchKey(QEvent* event) {
+  const QEvent::Type type = event->type();
+  if (type != QEvent::KeyPress && type != QEvent::ShortcutOverride && type != QEvent::KeyRelease) return false;
+  auto* key = static_cast<QKeyEvent*>(event);
+  const Qt::KeyboardModifier held = modifierOfKey(m_switchHold);
+  if (type == QEvent::KeyRelease) {
+    // The modifier let go shows the selected design; Shift never ends it.
+    if (modifierOfKey(key->key()) == held && !key->isAutoRepeat()) endSwitch(true);
+    return false;
+  }
+  // A modifier pressed on its own changes nothing.
+  if (modifierOfKey(key->key()) != Qt::NoModifier) return false;
+  // A key of the system's without the modifier: its release was not seen
+  // (another window had the keyboard); the selection is shown and the key
+  // goes on.
+  if (type == QEvent::KeyPress && key->spontaneous() && !(key->modifiers() & held)) {
+    endSwitch(true);
+    return false;
+  }
+  int step = 0;
+  bool commit = false;
+  bool cancel = false;
+  const MainWindow* document = activeDocument();
+  const auto bound = [document, key](const QString& id) {
+    if (document == nullptr) return false;
+    for (const QKeySequence& binding : document->installedCommandKeys(id)) {
+      if (designSwitchKeyMatches(binding, key->key(), key->modifiers())) return true;
+    }
+    return false;
+  };
+  // The command's key again moves on in its direction; Tab forward and
+  // Shift+Tab back, the arrow keys too.
+  if (bound(kNextDesign)) {
+    step = 1;
+  } else if (bound(kPreviousDesign)) {
+    step = -1;
+  } else {
+    switch (key->key()) {
+    case Qt::Key_Tab:
+      step = key->modifiers() & Qt::ShiftModifier ? -1 : 1;
+      break;
+    case Qt::Key_Backtab:
+      step = -1;
+      break;
+    case Qt::Key_Down:
+    case Qt::Key_Right:
+      step = 1;
+      break;
+    case Qt::Key_Up:
+    case Qt::Key_Left:
+      step = -1;
+      break;
+    case Qt::Key_Escape:
+      cancel = true;
+      break;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+      commit = true;
+      break;
+    default:
+      break; // taken, without an effect, while the switch runs
+    }
+  }
+  if (type == QEvent::ShortcutOverride) {
+    event->accept();
+    return true;
+  }
+  if (cancel) {
+    endSwitch(false);
+  } else if (commit) {
+    endSwitch(true);
+  } else if (step != 0) {
+    moveSwitch(step);
+  }
+  return true;
+}
+
+void DocumentFrame::showOpenDesignsList() {
+  if (m_openList) {
+    m_openList->close();
+    return;
+  }
+  auto* list = new OpenDesignsPopup(OpenDesignsPopup::Mode::List, this);
+  m_openList = list;
+  list->setEntries(openDesignsEntries(activeDocument()));
+  connect(list, &OpenDesignsPopup::chosen, this, [this](MainWindow* design) { chooseFromList(design); });
+  QRect anchor;
+  if (m_listButton != nullptr && m_listButton->isVisible()) {
+    anchor = QRect(m_listButton->mapToGlobal(QPoint(0, 0)), m_listButton->size());
+  }
+  list->popUp(this, anchor);
+}
+
+void DocumentFrame::chooseFromList(MainWindow* design) {
+  if (design == nullptr) return;
+  if (m_stack->indexOf(design) >= 0) {
+    showAsTabClick(design);
+  } else if (m_manager) {
+    // Another window's design: that window forward with it shown.
+    m_manager->present(design);
+  }
+}
+
+void DocumentFrame::openDesignsList(MainWindow* from) {
+  if (from == nullptr) return;
+  if (DocumentFrame* frame = containing(from)) {
+    frame->showOpenDesignsList();
+    return;
+  }
+  // A window without a frame (macOS): its design and the other windows'.
+  auto* list = new OpenDesignsPopup(OpenDesignsPopup::Mode::List, from);
+  list->setEntries(openDesignsEntries(from));
+  connect(list, &OpenDesignsPopup::chosen, from, [](MainWindow* design) {
+    if (WindowManager* manager = WindowManager::instance()) manager->present(design);
+  });
+  list->popUp(from, QRect());
+}
+
+void DocumentFrame::switchDesign(MainWindow* from, int direction, Qt::KeyboardModifiers modifiers) {
+  if (DocumentFrame* frame = containing(from)) {
+    frame->runSwitchCommand(direction < 0 ? kPreviousDesign : kNextDesign, modifiers, true);
+  }
+}
+
+void DocumentFrame::stepTab(MainWindow* from, int direction) {
+  if (DocumentFrame* frame = containing(from)) frame->stepTabs(direction);
 }
 } // namespace mitcad

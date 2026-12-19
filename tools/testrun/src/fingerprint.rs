@@ -13,15 +13,22 @@
 //!   build folder's paths left out;
 //! - the files and folders of the source tree its command and environment
 //!   name;
+//! - the files and folders it declares it reads (ctest's `REQUIRED_FILES`:
+//!   a test that names one file and reads the others beside it, such as
+//!   `repo.translations`, mitcad#4815); unlike a named file, a declared one
+//!   still counts for the targets whose folder holds it;
 //! - for each program its command names (the test executable), the CMake
 //!   targets it is built from, through their dependencies (CMake's file
 //!   API, codemodel-v2): each target's folder (less the folders of other
 //!   CMake directories and Rust crates, and less the files tests name), its
-//!   listed sources, and for a crate Corrosion builds its Rust closure;
+//!   listed sources, and for a crate Corrosion builds its Rust closure (for
+//!   the bridge, which may link the Rust library by its file, the closure
+//!   of `mitcad_ffi`: `RUST_LINKED`);
 //!   with them the build files (`BUILD_FILES`: the top-level CMake files,
-//!   `cmake/`, `triplets/`, `third_party/` with the OCCT port and its
-//!   patches, `vcpkg.json`, `rust-toolchain.toml`), the compiler and its
-//!   version (the file API's toolchains-v1) and the build's options;
+//!   `cmake/` except UI test registrations, `triplets/`, `third_party/`
+//!   with the OCCT port and its patches, `vcpkg.json`,
+//!   `rust-toolchain.toml`), the compiler and its version (the file API's
+//!   toolchains-v1) and the build's options;
 //! - for a crate's tests the Rust closure of each package (`cargo
 //!   metadata`): the workspace crates' folders, the files they include, the
 //!   external crates with their versions and features;
@@ -67,6 +74,11 @@ pub const SKIPPED_TABLE: &str = "release-skipped.tsv";
 pub const KEEP: usize = 20;
 /// Tests that check the whole tree (every source file's licence header).
 const WHOLE_TREE: [&str; 1] = ["repo.spdx"];
+/// Files no folder walk counts (a script's files beside it, a target's
+/// folder, the whole tree): the test categories (mitcad#4909), so that
+/// moving a test between categories does not run it again; a test that
+/// names the file (`REQUIRED_FILES`: the tests that check it) still counts it.
+const NO_INPUT: [&str; 1] = ["tools/test-categories.tsv"];
 /// What every C++ build depends on beyond its targets' folders.
 pub const BUILD_FILES: [&str; 7] = [
     "CMakeLists.txt",
@@ -79,6 +91,11 @@ pub const BUILD_FILES: [&str; 7] = [
 ];
 /// What every Rust build depends on beyond its crates.
 const RUST_FILES: [&str; 3] = ["rust-toolchain.toml", "core/Cargo.toml", "core/.cargo"];
+/// The CMake targets that link a Rust library, with the library's crate.
+/// With mold the bridge links the library by its file
+/// (`MITCAD_RUST_LINK_ONLY`, `core/CMakeLists.txt`), and no target of its
+/// closure depends on `cargo-build_mitcad_ffi` (mitcad#4428).
+const RUST_LINKED: [(&str, &str); 1] = [("mitcad_bridge", "mitcad_ffi")];
 
 /// The SHA-256 of the data, in hex.
 pub fn digest(data: &[u8]) -> String {
@@ -405,6 +422,7 @@ impl Tree {
                 // A link to a folder is not followed; a link to a file counts.
                 let file = kind.is_file() || fs::metadata(entry.path()).is_ok_and(|m| m.is_file());
                 if !file
+                    || NO_INPUT.contains(&child.as_str())
                     || (!walk.docs && name.ends_with(".md"))
                     || (!walk.test_files && self.test_files.contains(&key(&child)))
                 {
@@ -815,6 +833,8 @@ struct Registration {
     command: Vec<String>,
     /// The command's words and the environment's values.
     words: Vec<String>,
+    /// The files and folders it declares it reads (`REQUIRED_FILES`).
+    reads: Vec<String>,
     setups: Vec<String>,
     required: Vec<String>,
     /// Its command and properties as JSON.
@@ -851,6 +871,7 @@ fn registrations(listing: &str) -> Result<Vec<Registration>, String> {
                 words.push(value.to_owned());
             }
         }
+        let reads = property("REQUIRED_FILES");
         let setups = property("FIXTURES_SETUP");
         let required = property("FIXTURES_REQUIRED");
         let registration = serde_json::json!({
@@ -860,6 +881,7 @@ fn registrations(listing: &str) -> Result<Vec<Registration>, String> {
         out.push(Registration {
             name: name.to_owned(),
             words,
+            reads,
             setups,
             required,
             command,
@@ -983,7 +1005,9 @@ impl Fingerprints {
         }
         let mut lines = Vec::new();
         for f in BUILD_FILES {
-            let files = self.tree.files(f, ALL);
+            let mut files = self.tree.files(f, ALL);
+            // Self-registering UI tests do not build any target.
+            files.retain(|path| !path.starts_with("cmake/ui-tests/"));
             lines.extend(self.tree.lines(&files));
         }
         self.build_lines = Some(lines.clone());
@@ -1030,7 +1054,11 @@ impl Fingerprints {
                 }
             }
             let name = t.name.strip_prefix('_').unwrap_or(&t.name);
-            if let Some(crate_name) = name.strip_prefix("cargo-build_") {
+            let linked = RUST_LINKED
+                .iter()
+                .find(|(target, _)| *target == t.name)
+                .map(|(_, crate_name)| *crate_name);
+            if let Some(crate_name) = name.strip_prefix("cargo-build_").or(linked) {
                 match self.crate_closure(crate_name, false) {
                     Some(crate_lines) => lines.extend(crate_lines),
                     None => {
@@ -1062,7 +1090,9 @@ impl Fingerprints {
             return lines.clone();
         }
         let command = self.tests[at].command.clone();
-        let words = self.tests[at].words.clone();
+        let mut words = self.tests[at].words.clone();
+        // What it declares it reads counts as what its command names.
+        words.extend(self.tests[at].reads.iter().cloned());
         let mut lines = vec![format!(
             "test {}",
             self.tree.strip_roots(&self.tests[at].text)
@@ -1581,6 +1611,11 @@ mod tests {
         write(&root.join("src/geometry/NOTES.md"), "other notes\n");
         write(&root.join("src/app/main.cpp"), "int main() { return 2; }\n");
         assert_eq!(sheet(&build, &listing), first);
+        write(
+            &root.join("src/cmake/ui-tests/macos/smoke.cmake"),
+            "add_test(NAME app.ui-macos-smoke COMMAND mitcad)\n",
+        );
+        assert_eq!(sheet(&build, &listing), first);
         // Nor does the release's version (release.sh version).
         write(
             &root.join("src/CMakeLists.txt"),
@@ -1684,6 +1719,66 @@ mod tests {
         };
         let first = sheet(&build, &listing("--a"));
         assert_ne!(sheet(&build, &listing("--b")), first);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_program_with_the_bridge_follows_the_rust_library() {
+        // mitcad-cli links the bridge, which links the Rust library by its
+        // file: no target depends on cargo-build_mitcad_ffi (mitcad#4428).
+        let root = scratch("fp-bridge");
+        let (build, _) = checkout(&root, "13.2.0");
+        let b = text(&build);
+        write(&root.join("src/core/CMakeLists.txt"), "add_library(b)\n");
+        write(
+            &root.join("src/core/cpp/kernel.cpp"),
+            "int k() { return 1; }\n",
+        );
+        write(&root.join("src/core/model/Cargo.toml"), "[package]\n");
+        write(&root.join("src/core/model/src/lib.rs"), "pub fn m() {}\n");
+        let reply = build.join(".cmake/api/v1/reply");
+        write(
+            &reply.join("codemodel-v2-1.json"),
+            r#"{ "configurations": [ {
+                "directories": [ { "source": "." }, { "source": "geometry" }, { "source": "app" },
+                                 { "source": "core" } ],
+                "targets": [
+                  { "jsonFile": "target-geometry.json", "directoryIndex": 1 },
+                  { "jsonFile": "target-test.json", "directoryIndex": 1 },
+                  { "jsonFile": "target-app.json", "directoryIndex": 2 },
+                  { "jsonFile": "target-bridge.json", "directoryIndex": 3 },
+                  { "jsonFile": "target-cli.json", "directoryIndex": 3 } ] } ] }"#,
+        );
+        write(
+            &reply.join("target-bridge.json"),
+            r#"{ "id": "mitcad_bridge::@3", "name": "mitcad_bridge", "type": "STATIC_LIBRARY",
+                 "sources": [ { "path": "core/cpp/kernel.cpp" } ],
+                 "artifacts": [ { "path": "core/libmitcad_bridge.a" } ] }"#,
+        );
+        write(
+            &reply.join("target-cli.json"),
+            r#"{ "id": "mitcad-cli::@3", "name": "mitcad-cli", "type": "EXECUTABLE",
+                 "dependencies": [ { "id": "mitcad_bridge::@3" } ],
+                 "artifacts": [ { "path": "core/mitcad-cli" } ] }"#,
+        );
+        let listing = format!(
+            r#"{{ "tests": [
+              {{ "name": "geometry.sheet", "command": [ "{b}/geometry/test_sheet" ] }},
+              {{ "name": "geometry.cli", "command": [ "{b}/core/mitcad-cli", "run" ] }} ] }}"#
+        );
+        let both = || {
+            let fingerprints = Fingerprints::load(&build, &listing).unwrap();
+            let mut fingerprints = fingerprints.with_cargo_metadata(None);
+            (
+                fingerprints.fingerprint("geometry.cli").unwrap(),
+                fingerprints.fingerprint("geometry.sheet").unwrap(),
+            )
+        };
+        let (cli, sheet) = both();
+        write(&root.join("src/core/model/src/lib.rs"), "pub fn m2() {}\n");
+        let (cli_after, sheet_after) = both();
+        assert_ne!(cli_after, cli);
+        assert_eq!(sheet_after, sheet);
         let _ = fs::remove_dir_all(root);
     }
 
@@ -1793,5 +1888,85 @@ mod tests {
         let mut setup = def("geometry.prepare");
         setup.fixtures_setup = vec!["g".to_owned()];
         assert!(!candidate(&setup));
+    }
+
+    #[test]
+    fn a_declared_folder_counts_for_the_test() {
+        // A test names one list and reads the catalogues beside it, as
+        // repo.translations does: it declares the folder with REQUIRED_FILES
+        // (mitcad#4815); its twin without the declaration counts only the list.
+        let root = scratch("fp-declared");
+        let (build, _) = checkout(&root, "13.2.0");
+        let (s, b) = (text(&root.join("src")), text(&build));
+        write(&root.join("src/data/languages.txt"), "de 10\n");
+        write(&root.join("src/data/mitcad_de.ts"), "<TS/>\n");
+        let listing = format!(
+            r#"{{ "tests": [
+              {{ "name": "geometry.catalogues",
+                 "command": [ "{b}/geometry/test_sheet", "check", "{s}/data/languages.txt" ],
+                 "properties": [ {{ "name": "REQUIRED_FILES", "value": [ "{s}/data" ] }} ] }},
+              {{ "name": "geometry.undeclared",
+                 "command": [ "{b}/geometry/test_sheet", "check", "{s}/data/languages.txt" ] }} ] }}"#
+        );
+        let fingerprint = |name: &str| {
+            let fingerprints = Fingerprints::load(&build, &listing).unwrap();
+            let mut fingerprints = fingerprints.with_cargo_metadata(None);
+            fingerprints.fingerprint(name).unwrap()
+        };
+        let declared = fingerprint("geometry.catalogues");
+        let undeclared = fingerprint("geometry.undeclared");
+        // A catalogue alone changed: only the test that declares it changes.
+        write(
+            &root.join("src/data/mitcad_de.ts"),
+            "<TS version=\"2.1\"/>\n",
+        );
+        let changed = fingerprint("geometry.catalogues");
+        assert_ne!(changed, declared);
+        assert_eq!(fingerprint("geometry.undeclared"), undeclared);
+        // A change elsewhere, in a folder it is not built from, does not count.
+        write(&root.join("src/app/main.cpp"), "int main() { return 2; }\n");
+        assert_eq!(fingerprint("geometry.catalogues"), changed);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_test_categories_count_only_where_named() {
+        // A script's files beside it count (mitcad#4909): the categories
+        // file in tools/ does not, so that moving a test does not rerun it,
+        // nor does it for a test that checks the whole tree; a test that
+        // names it (REQUIRED_FILES, the tests that check the file) counts it.
+        let root = scratch("fp-categories");
+        let (build, _) = checkout(&root, "13.2.0");
+        let s = text(&root.join("src"));
+        write(&root.join("src/tools/geometry-check.sh"), "exit 0\n");
+        write(&root.join("src/tools/notes.txt"), "a\n");
+        write(&root.join("src/tools/test-categories.tsv"), "x\tbundle\n");
+        let listing = format!(
+            r#"{{ "tests": [
+              {{ "name": "geometry.script", "command": [ "bash", "{s}/tools/geometry-check.sh" ] }},
+              {{ "name": "repo.spdx", "command": [ "bash", "{s}/tools/geometry-check.sh" ] }},
+              {{ "name": "geometry.checker", "command": [ "bash", "{s}/tools/geometry-check.sh" ],
+                 "properties": [ {{ "name": "REQUIRED_FILES",
+                                    "value": [ "{s}/tools/test-categories.tsv" ] }} ] }} ] }}"#
+        );
+        let fingerprint = |name: &str| {
+            let fingerprints = Fingerprints::load(&build, &listing).unwrap();
+            let mut fingerprints = fingerprints.with_cargo_metadata(None);
+            fingerprints.fingerprint(name).unwrap()
+        };
+        let before = (fingerprint("geometry.script"), fingerprint("repo.spdx"));
+        let checker = fingerprint("geometry.checker");
+        write(
+            &root.join("src/tools/test-categories.tsv"),
+            "x\ttwice-daily\n",
+        );
+        assert_eq!(
+            (fingerprint("geometry.script"), fingerprint("repo.spdx")),
+            before
+        );
+        assert_ne!(fingerprint("geometry.checker"), checker);
+        write(&root.join("src/tools/notes.txt"), "b\n");
+        assert_ne!(fingerprint("geometry.script"), before.0);
+        let _ = fs::remove_dir_all(root);
     }
 }

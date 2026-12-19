@@ -8,9 +8,10 @@ use crate::toolpath::Toolpath;
 
 /// Two operations: a circle cut with tool 1 and a hole with tool 2 under
 /// flood coolant.
-fn program() -> Program {
+pub(super) fn program() -> Program {
     let mut p = Program::new("Bracket", 15.0);
     p.operations.push(ProgramOp {
+        copy: None,
         name: "Contour 1".into(),
         tool: Tool::flat_end_mill(1, 6.0),
         spindle_rpm: 18000.0,
@@ -47,8 +48,10 @@ fn program() -> Program {
             ],
             ..Toolpath::default()
         },
+        notes: String::new(),
     });
     p.operations.push(ProgramOp {
+        copy: None,
         name: "Drill".into(),
         tool: Tool::flat_end_mill(2, 3.0),
         spindle_rpm: 10000.0,
@@ -72,6 +75,7 @@ fn program() -> Program {
             ],
             ..Toolpath::default()
         },
+        notes: String::new(),
     });
     p
 }
@@ -138,7 +142,8 @@ fn every_dialect_is_listed_once_by_its_id() {
             "carvera",
             "carvera_air",
             "estlcam",
-            "haas_pre_ngc"
+            "haas_pre_ngc",
+            "masso"
         ]
     );
     assert!(dialect("fanuc").is_none());
@@ -278,27 +283,33 @@ M0
     assert_eq!(run("millenniumos"), expected);
 }
 
+/// Up in machine coordinates before every tool change and at the end;
+/// after a change across first, then down (2026-12-13).
 fn mach_like(header: &str, footer: &str) -> String {
     format!(
         "\
 {header}
-G0 Z15
+G53 G0 Z0
 (Contour 1)
 T1 M6
 G43 H1
-G0 Z15
 S18000 M3
 {CIRCLE}
 (Drill)
 M5
+G53 G0 Z0
 T2 M6
 G43 H2
-G0 Z15
 S10000 M3
 M8
-{HOLE}
+G0 X5 Y5
+G0 Z15
+G0 Z2
+G1 Z-5 F200
+G0 Z15
 M5
 M9
+G53 G0 Z0
 {footer}
 "
     )
@@ -330,11 +341,12 @@ fn linuxcnc_is_between_percent_signs_and_blends_paths() {
 (Bracket)
 (T1 6 mm flat end mill, D6 mm)
 (T2 3 mm flat end mill, D3 mm)
-G17 G90 G94 G40 G49 G80
+G17 G90 G94 G40 G80
 G21
 G64 P0.01
 G54"
     );
+    // Up in machine coordinates, which no tool length offset changes.
     assert_eq!(run("linuxcnc"), mach_like(&header, "M2\n%"));
     assert_eq!(dialect("linuxcnc").unwrap().extension(), "ngc");
 }
@@ -517,6 +529,58 @@ fn arcs_become_lines_within_the_tolerance_when_turned_off() {
 }
 
 #[test]
+fn a_long_tool_only_moves_in_machine_coordinates_before_the_first_length_offset() {
+    let mut job = program();
+    job.operations[0].tool.length = 100.0;
+    for id in ["linuxcnc", "mach3", "mach4"] {
+        let postprocessor = dialect(id).unwrap();
+        let g = post(&job, postprocessor.as_ref(), &PostSettings::default(), None).unwrap();
+        let (start, _) = g.split_once("G43 H1").expect("first tool length offset");
+        let moves: Vec<_> = start
+            .lines()
+            .filter(|line| !line.starts_with('('))
+            .filter(|line| {
+                line.split_whitespace()
+                    .any(|word| word.starts_with(['X', 'Y', 'Z']))
+            })
+            .collect();
+        assert_eq!(moves, ["G53 G0 Z0"], "{id}: {g}");
+    }
+}
+
+#[test]
+fn linuxcnc_never_moves_z_in_the_work_offset_before_the_first_tool_offset() {
+    for units in [Units::Millimetres, Units::Inches] {
+        for tool_length_offset in [None, Some(true), Some(false)] {
+            let settings = PostSettings {
+                units,
+                tool_length_offset,
+                ..PostSettings::default()
+            };
+            let g = post(&program(), &LinuxCnc, &settings, None).unwrap();
+            let before: Vec<&str> = g.lines().take_while(|l| !l.ends_with("M6")).collect();
+            let moves: Vec<&&str> = before.iter().filter(|l| l.contains("G0")).collect();
+            assert_eq!(moves, [&"G53 G0 Z0"], "{g}");
+            // Written without offsets: the one left over is cancelled, once
+            // the spindle is up and before the change.
+            let cancels = tool_length_offset == Some(false);
+            assert_eq!(before.last() == Some(&"G49"), cancels, "{g}");
+            assert_eq!(g.matches("G49").count(), usize::from(cancels), "{g}");
+        }
+    }
+}
+
+#[test]
+fn mach_never_moves_z_in_the_work_offset_before_the_first_tool_offset() {
+    for id in ["mach3", "mach4"] {
+        let g = run(id);
+        let start: Vec<&str> = g.lines().take_while(|l| !l.starts_with("G43")).collect();
+        let moves: Vec<&&str> = start.iter().filter(|l| l.contains("G0")).collect();
+        assert_eq!(moves, [&"G53 G0 Z0"], "{g}");
+    }
+}
+
+#[test]
 fn line_numbers_skip_the_tape_marks_and_comments_can_be_left_out() {
     let settings = PostSettings {
         line_numbers: true,
@@ -529,7 +593,7 @@ fn line_numbers_skip_the_tape_marks_and_comments_can_be_left_out() {
     // The notice stays, unnumbered; every other comment is left out.
     let notice: Vec<&str> = NOTICE.lines().collect();
     assert_eq!(lines[1..=notice.len()], notice[..]);
-    assert_eq!(lines[notice.len() + 1], "N10 G17 G90 G94 G40 G49 G80");
+    assert_eq!(lines[notice.len() + 1], "N10 G17 G90 G94 G40 G80");
     assert_eq!(*lines.last().unwrap(), "%");
     assert_eq!(g.matches('(').count(), notice.len());
 }
@@ -606,7 +670,9 @@ fn machine(changer: ToolChanger) -> Machine {
         zones: vec![],
         tool_changer: changer,
         park: Some([5.0, 790.0, -2.0]),
+        table: None,
         lathe: None,
+        tool_change_z: None,
     }
 }
 
@@ -689,7 +755,7 @@ fn a_tool_without_a_rack_slot_is_changed_by_hand() {
     .unwrap();
     assert!(
         g.contains(
-            "(Drill)\nM5\nG53 G0 X20 Y780\n(Change to tool 2: 3 mm flat end mill)\nM0\nG43 H2\n"
+            "(Drill)\nM5\nG53 G0 Z0\nG53 G0 X20 Y780\n(Change to tool 2: 3 mm flat end mill)\nM0\nG43 H2\n"
         ),
         "{g}"
     );
@@ -852,6 +918,10 @@ fn golden(id: &str) -> (&'static str, &'static str) {
             include_str!("golden/haas_pre_ngc-inch.nc"),
             include_str!("golden/haas_pre_ngc-peck.nc"),
         ),
+        "masso" => (
+            include_str!("golden/masso-inch.nc"),
+            include_str!("golden/masso-peck.nc"),
+        ),
         _ => panic!("no golden files for {id}"),
     }
 }
@@ -888,6 +958,9 @@ fn drill_tool() -> Tool {
 /// chips), between a 10 mm clearance and a 2 mm retract height.
 fn holes(peck: bool, chip_break: bool) -> Program {
     let op = crate::ops::DrillOp {
+        dwell: 0.0,
+        min_peck: 0.0,
+        peck_reduction: 0.0,
         points: vec![[30.0, 10.0], [10.0, 10.0]],
         depths: crate::ops::Depths {
             top: 0.0,
@@ -897,6 +970,7 @@ fn holes(peck: bool, chip_break: bool) -> Program {
         heights: crate::ops::Heights {
             clearance: 10.0,
             retract: 2.0,
+            feed: None,
         },
         peck,
         chip_break,
@@ -906,15 +980,18 @@ fn holes(peck: bool, chip_break: bool) -> Program {
             feed: 200.0,
             plunge_feed: 150.0,
         },
+        order: Default::default(),
     };
     let mut p = Program::new("Holes", 15.0);
     p.operations.push(ProgramOp {
+        copy: None,
         name: "Drill".into(),
         tool: drill_tool(),
         spindle_rpm: 3000.0,
         spindle: SpindleDirection::Cw,
         coolant: Coolant::Off,
         toolpath: crate::ops::drill(&op, &drill_tool()).unwrap(),
+        notes: String::new(),
     });
     p
 }
@@ -1087,6 +1164,7 @@ fn short_arcs() -> Program {
     };
     let mut p = Program::new("Short arcs", 15.0);
     p.operations.push(ProgramOp {
+        copy: None,
         name: "Contour 1".into(),
         tool: Tool::flat_end_mill(1, 6.0),
         spindle_rpm: 18000.0,
@@ -1114,6 +1192,7 @@ fn short_arcs() -> Program {
             ],
             ..Toolpath::default()
         },
+        notes: String::new(),
     });
     p
 }
@@ -1396,6 +1475,9 @@ fn estlcam_cuts_a_whole_turn_as_two_half_turns() {
 /// deep.
 fn drilling(name: &str, points: Vec<[f64; 2]>, peck: bool, chip_break: bool) -> ProgramOp {
     let op = crate::ops::DrillOp {
+        dwell: 0.0,
+        min_peck: 0.0,
+        peck_reduction: 0.0,
         points,
         depths: crate::ops::Depths {
             top: 0.0,
@@ -1405,6 +1487,7 @@ fn drilling(name: &str, points: Vec<[f64; 2]>, peck: bool, chip_break: bool) -> 
         heights: crate::ops::Heights {
             clearance: 15.0,
             retract: 2.0,
+            feed: None,
         },
         peck,
         chip_break,
@@ -1414,14 +1497,17 @@ fn drilling(name: &str, points: Vec<[f64; 2]>, peck: bool, chip_break: bool) -> 
             feed: 200.0,
             plunge_feed: 150.0,
         },
+        order: Default::default(),
     };
     ProgramOp {
+        copy: None,
         name: name.into(),
         tool: drill_tool(),
         spindle_rpm: 3000.0,
         spindle: SpindleDirection::Cw,
         coolant: Coolant::Off,
         toolpath: crate::ops::drill(&op, &drill_tool()).unwrap(),
+        notes: String::new(),
     }
 }
 
@@ -1596,4 +1682,135 @@ fn millenniumos_cycle_lines_stand_for_their_moves() {
         plain.contains("\nG0 Z15\nG0 X40 Y10\nG0 Z2\nG1 Z-5"),
         "{plain}"
     );
+}
+
+#[test]
+fn a_program_written_anyway_lists_its_failed_checks_after_the_notice() {
+    let checks = vec![
+        "Pocket 1, move 12: a rapid move cuts 2.5 mm into the stock (at X10 Y5).".to_owned(),
+        "Contour 2; the holder touches the stock! 100% sure?".to_owned(),
+    ];
+    for d in dialects() {
+        for comments in [true, false] {
+            let settings = PostSettings {
+                comments,
+                ..PostSettings::default()
+            };
+            let clean = post(&program_for(d.id()), d.as_ref(), &settings, None).unwrap();
+            let mut program = program_for(d.id());
+            program.failed_checks = checks.clone();
+            let g = post(&program, d.as_ref(), &settings, None).unwrap();
+            let notice = match d.comment_style() {
+                CommentStyle::Parentheses => NOTICE,
+                CommentStyle::Semicolon => NOTICE_SEMICOLON,
+            };
+            let at = g.find(notice).unwrap() + notice.len() + 1;
+            let added: Vec<&str> = g[at..].lines().take(5).collect();
+            let wrap = |t: &str| match d.comment_style() {
+                CommentStyle::Parentheses => format!("({t})"),
+                CommentStyle::Semicolon => format!("; {t}"),
+            };
+            assert_eq!(
+                added,
+                [
+                    wrap("WARNING: written although these safety checks failed."),
+                    wrap("Find each in Simulate before running this program."),
+                    wrap("- Pocket 1, move 12: a rapid move cuts 2.5 mm into the stock"),
+                    wrap("  [at X10 Y5]."),
+                    wrap("- Contour 2 the holder touches the stock 100 sure"),
+                ],
+                "{} comments {comments}",
+                d.id()
+            );
+            // Nothing else changes: the same program without the lines.
+            let mut rest: Vec<&str> = g.lines().collect();
+            let start = rest
+                .iter()
+                .position(|l| l.contains("WARNING: written"))
+                .unwrap();
+            rest.drain(start..start + 5);
+            assert_eq!(rest.join("\n") + "\n", clean, "{}", d.id());
+        }
+    }
+}
+
+#[test]
+fn the_failed_checks_notice_is_short_and_safe() {
+    assert!(checks_notice(&[]).is_empty());
+    // Many checks: at most MAX_CHECK_LINES lines, the rest counted.
+    let many: Vec<String> = (1..=40)
+        .map(|k| format!("Pocket {k}, move 3: the holder touches the stock."))
+        .collect();
+    let lines = checks_notice(&many);
+    assert_eq!(lines.len(), MAX_CHECK_LINES);
+    assert_eq!(lines.last().unwrap(), "- and 19 more.");
+    // Exactly as many as fit: no count line.
+    let fit: Vec<String> = many[..MAX_CHECK_LINES - 2].to_vec();
+    let lines = checks_notice(&fit);
+    assert_eq!(lines.len(), MAX_CHECK_LINES);
+    assert!(lines.last().unwrap().starts_with("- Pocket 22"));
+    let out = Output::new(&PostSettings::default(), CommentStyle::Parentheses);
+    for line in checks_notice(&["MSG, (probe) ; 50% ~ ! ? é".to_owned(), "x".repeat(70)]) {
+        assert!(
+            !line.contains(['?', '~', '!', '(', ')', ';', '%']),
+            "{line}"
+        );
+        assert_eq!(out.clean(&line), line);
+        let upper = line.to_ascii_uppercase();
+        for word in ["MSG", "DEBUG", "PRINT", "LOG", "PROBE"] {
+            assert!(!upper.starts_with(word), "{line}");
+        }
+    }
+}
+
+/// The machine's Tool Change Height (2026-12-13): LinuxCNC and Mach go
+/// straight up to it in machine coordinates before every tool change and
+/// at the end; after a change the tool moves across at that height first,
+/// then down to the operation's clearance, never down at the change's
+/// place. A park at the end goes up by itself.
+#[test]
+fn every_change_and_the_end_go_up_to_the_machine_s_tool_change_height() {
+    for id in ["linuxcnc", "mach3", "mach4"] {
+        let mut m = machine(ToolChanger::Controller);
+        m.tool_change_z = Some(-2.0);
+        m.park = None;
+        let d = dialect(id).unwrap();
+        let g = post(&program(), d.as_ref(), &PostSettings::default(), Some(&m)).unwrap();
+        let lines: Vec<&str> = g.lines().collect();
+        assert_eq!(
+            lines.iter().filter(|l| **l == "G53 G0 Z-2").count(),
+            3,
+            "{id}: {g}"
+        );
+        assert!(g.contains("\nM5\nG53 G0 Z-2\nT2 M6\nG43 H2\n"), "{id}: {g}");
+        assert!(g.contains("\nG0 X5 Y5\nG0 Z15\nG0 Z2\n"), "{id}: {g}");
+        assert!(g.contains("\nM9\nG53 G0 Z-2\nM"), "{id}: {g}");
+        assert!(!g.contains("G53 G0 Z0"), "{id}: {g}");
+        // Never a Z move between a change and the first move across.
+        for (i, l) in lines.iter().enumerate() {
+            if l.ends_with(" M6") {
+                let next_move = lines[i + 1..]
+                    .iter()
+                    .find(|n| n.starts_with("G0") || n.starts_with("G1"))
+                    .unwrap();
+                assert!(next_move.contains('X'), "{id}: {next_move} after {l}");
+            }
+        }
+        // With a park, the park's own rise ends the program.
+        m.park = Some([5.0, 790.0, -2.0]);
+        let parked = post(&program(), d.as_ref(), &PostSettings::default(), Some(&m)).unwrap();
+        assert!(
+            parked.contains("\nM9\nG53 G0 Z-2\nG53 G0 X5 Y790\nM"),
+            "{id}: {parked}"
+        );
+    }
+    // The other controllers are as they were: up to the safe height.
+    let grbl = post(
+        &program(),
+        dialect("grbl").unwrap().as_ref(),
+        &PostSettings::default(),
+        None,
+    )
+    .unwrap();
+    assert!(!grbl.contains("G53"), "{grbl}");
 }

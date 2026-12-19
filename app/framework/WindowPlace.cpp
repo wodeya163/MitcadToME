@@ -2,6 +2,7 @@
 #include "framework/WindowPlace.hpp"
 
 #include "framework/InterfaceSize.hpp"
+#include "platform/PresentDiagnostics.hpp"
 #include "platform/WindowsFrame.hpp"
 
 #include <algorithm>
@@ -419,7 +420,17 @@ RestoredStates restoredStates(const WindowPlace& place, bool beforeShow) {
     state |= Qt::WindowFullScreen;
   }
   RestoredStates result;
-  if (beforeShow) {
+  if (beforeShow && place.maximized && place.fullScreen) {
+    // Full screen over a maximized window: maximized before the show, full
+    // screen over it once shown, as F11 gives it. Both before the show
+    // showed the window maximized (Qt's SW_SHOWMAXIMIZED), and with the
+    // border in full screen (mitcad#4097) Qt then took the zoomed window,
+    // its client area over the whole monitor and its border past it, for
+    // maximized only: the full screen was lost (0.93.0 Windows gate,
+    // app.ui-windows-window-place).
+    result.beforeShow = Qt::WindowMaximized;
+    result.afterShow = state;
+  } else if (beforeShow) {
     result.beforeShow = state;
   } else {
     result.afterShow = state;
@@ -457,7 +468,13 @@ void restoreWindowPlace(QWidget* window) {
       window->windowState() & ~(Qt::WindowMaximized | Qt::WindowFullScreen | Qt::WindowMinimized);
   // On Windows maximized and full screen before the show, at that place;
   // elsewhere once the window has shown there (restoredStates).
-  const RestoredStates states = restoredStates(saved, statesBeforeShow());
+  RestoredStates states = restoredStates(saved, statesBeforeShow());
+  if (present::diagSwitch("START_NORMAL") && (states.beforeShow | states.afterShow) != Qt::WindowStates()) {
+    // A diagnosis of the window's presentation (mitcad#2874): never
+    // maximized or full screen at the start.
+    states = RestoredStates{};
+    qInfo().noquote() << QStringLiteral("Window place: shown normal (MITCAD_DIAG_START_NORMAL)");
+  }
   window->setWindowState(others | states.beforeShow);
   if (states.beforeShow == Qt::WindowStates(Qt::WindowMaximized)) {
     new NormalPlaceUnderMaximized(window);

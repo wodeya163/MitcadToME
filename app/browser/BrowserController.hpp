@@ -8,6 +8,7 @@
 #include <QPoint>
 #include <QHash>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QPointer>
 #include <QRect>
 #include <QString>
@@ -19,7 +20,9 @@
 #include "BindingList.hpp"
 #include "BrowserPanel.hpp"
 #include "DocumentSnapshot.hpp"
+#include "EyeSwipe.hpp"
 #include "FindInDesign.hpp"
+#include "MountCard.hpp"
 #include "../print/MaterialsDialog.hpp"
 #include "../print/OwnSettingsDialog.hpp"
 #include "../print/ProfilesDialog.hpp"
@@ -45,6 +48,17 @@ class DocumentHost;
 class ParametersDialog;
 class TimelineWidget;
 struct MaterialTargets;
+
+// Material ▸ of several components chosen together (the selection card's
+// Component row, mitcad#4398): the local ones (uids) whose bodies a pick
+// assigns, and the linked ones (uids) left out because the Assembly policy
+// sets their materials in their linked designs (mitcad#3365). Empty: the
+// menu of one component or of some bodies.
+struct ComponentsMaterial {
+  QStringList components;
+  QStringList linked;
+  bool isEmpty() const { return components.isEmpty() && linked.isEmpty(); }
+};
 
 // What the browser, the timeline, the parameters dialog and the status
 // bar's list of failed features do (U3): their menus and the model commands
@@ -130,6 +144,9 @@ public:
   // Its window once opened, else null (mitcad#564: back to the edit when
   // it closes).
   ParametersDialog* parametersDialog() const;
+  // The design's name as its window's design cue shows it (mitcad#5185):
+  // the Parameters window's title names it, now and when opened later.
+  void setDesignName(const QString& design);
   // Configurations (mitcad#807): the configuration table's window
   // (Options, Rows, Rules); the window follows the model.
   void openConfigurations();
@@ -193,9 +210,12 @@ public:
   // Material tool with them, and Default Material… sets the component's
   // default. Under the Assembly policy a linked design's materials are
   // shown as its source gives them and edited there (Edit in Place, Open
-  // Linked Design).
+  // Linked Design). `several` (mitcad#4398): the components the bodies
+  // belong to when several are chosen together; a pick asks first as one
+  // component's does, once for all of them, and the menu says that the
+  // linked ones left out are set in their linked designs.
   QMenu* materialMenu(QWidget* owner, const QStringList& bodies, const QString& component = QString(),
-                      bool bound = false);
+                      bool bound = false, const ComponentsMaterial& several = ComponentsMaterial());
   // Color ▸ of a component's Browser menu (mitcad#3134, BrowserColorMenu.cpp):
   // a submenu of `owner` with the component palette's eight colors as
   // swatches (the one chosen checked) and Reset (back to the automatic
@@ -203,6 +223,14 @@ public:
   // (`set_component_color`, one undo step), its variants' family's first
   // component for a variant, so that every place shows it.
   QMenu* colorMenu(QWidget* owner, const QString& component);
+  // Appearance ▸ of the view's and the Browser's menus of bodies and faces
+  // (mitcad#4924, BrowserAppearanceMenu.cpp): a submenu of `owner` with the
+  // design's appearances (the one every target shows checked), the recent
+  // ones, the library's by class and More… (the Appearance tool with
+  // `targets`); filled when it opens. A pick gives the bodies among
+  // `targets` the appearance and the faces among them their own, in one
+  // undo step. `bound` marks it with fx as materialMenu does.
+  QMenu* appearanceMenu(QWidget* owner, const Selection& targets, bool bound = false);
   // The Printers or the Processes manager (mitcad#655, mitcad#1135;
   // Make › 3D Print › Printers… and Processes…, Edit… of 3D Print's and
   // Property Sets' Printer and Process rows): the manager of `kind`
@@ -251,6 +279,10 @@ public:
   // root's property set Summary) and statistics; OK sets the summary's
   // edited fields as one undo step (`set_design_summary`).
   void openDesignProperties();
+  // Optimize Design… (mitcad#5143): the design's unused resources with
+  // their sizes (OptimizeDesignDialog); Remove takes the checked ones out
+  // as one undo step (`remove_unused_resources`, Optimize Design).
+  void openOptimizeDesign();
   // The design's length unit (the browser rows' Change Active Units and
   // Manage › Design › Units…, mitcad#1982): the Units dialog's Design
   // length unit and Sketch length decimal places (mitcad#3401,
@@ -320,8 +352,10 @@ public:
   // once it applied ("... (during Extrude)" in a command; "Isolate ...
   // refused" when refused, the reason said where). False when the items
   // have none. unisolate shows everything again ("Unisolated"); false when
-  // nothing is isolated. The row menu's Isolate (its row alone) and
-  // Unisolate run the same.
+  // nothing is isolated. The row menu's Isolate (the body and component
+  // rows selected with the row, or the row alone; mitcad#4572), a selection
+  // set's Isolate (its bodies and placed components) and Unisolate run the
+  // same.
   bool isolateItems(const Selection& items);
   bool unisolate();
   // Whether isolateItems has a target among the items (the view's context
@@ -346,6 +380,13 @@ public:
   static bool offersTransparent(const Selection& items);
   bool allTransparent(const Selection& items) const;
   void setTransparent(const Selection& items, bool transparent);
+  // Keep Screen Size (mitcad#4634): whether the Browser's and the view's
+  // menus offer it for a feature (a construction plane or axis of an
+  // editable design), whether it is drawn at a size on the screen now, and
+  // switching it, one undo step, logged "Keep Screen Size of Plane1: on".
+  bool offersScreenSize(const QString& uid) const;
+  bool datumScreenSized(const QString& uid) const;
+  void setDatumScreenSize(const QString& uid, bool on);
   // Selectable in the view's context menu (mitcad#3292), the rows'
   // Selectable (mitcad#3244) for the selection: each body of the faces,
   // edges, vertices and bodies in the occurrence it was picked in, and the
@@ -359,6 +400,17 @@ public:
   static bool offersSelectable(const Selection& items) { return offersTransparent(items); }
   bool allSelectable(const Selection& items) const;
   void setSelectable(const Selection& items, bool selectable);
+  // The selection card's Component row (mitcad#4355) for the selected
+  // placed components, as their rows' entries: allGrounded while every one
+  // is grounded; groundOccurrences grounds (or ungrounds) those that differ,
+  // one undo step, logged "Ground Base:1, Lid:1"; componentMaterialMenu is
+  // Material ▸ of their bodies (one component's, placed once or more, as its
+  // row's Material ▸), a menu of `owner`. Several components (mitcad#4398):
+  // a pick asks first once for all of them, and a linked one whose
+  // material the Assembly policy sets in its linked design is left out.
+  bool allGrounded(const Selection& items) const;
+  void groundOccurrences(const Selection& items, bool grounded);
+  QMenu* componentMaterialMenu(QWidget* owner, const Selection& items);
   // The view's context menu Delete submenu (mitcad#494), each one undo
   // step: Delete Body takes the bodies out (a remove_body feature in each
   // body's component), Delete Component deletes the occurrences, and a
@@ -370,6 +422,21 @@ public:
   void deleteFeatures(const QStringList& uids);
   // An unhandled Delete in the view/window uses the same feature selection.
   void deleteSelection(const Selection& items);
+  // Copy and Paste of bodies between designs (mitcad#4094, reference/solid-features.md
+  // "copy_bodies" and "paste_bodies"). copyItems copies the
+  // bodies (each where it is shown) and the occurrences among the items
+  // (other kinds left out) with the model's `copy_bodies` onto the system
+  // clipboard, so that the Paste of any design window of the application
+  // takes them; one occurrence alone is also Paste's and Paste New's
+  // occurrence in this design, as before (mitcad#3658). offersCopy: the
+  // items have a body or an occurrence. offersPaste: Paste has something
+  // here (copied bodies, or an occurrence copied in this design);
+  // pasteHere pastes it into the active component (the view's menu over
+  // empty space), as the active component's Browser row's Paste does.
+  static bool offersCopy(const Selection& items);
+  void copyItems(const Selection& items);
+  bool offersPaste() const { return pasteKind() != PasteKind::None; }
+  void pasteHere();
   // Find in Design (mitcad#350): the window that finds components and
   // bodies by name and shows, hides, selects or gives them an appearance
   // all at once; opened by the magnifier button (on the browser's title
@@ -463,6 +530,11 @@ private:
   // Curves (the sketch's Project and Intersect) leaves other features,
   // whole sketches among them, to their rows' items, as before it took any.
   bool takenAsFeature(const QString& uid) const;
+  // The mounted component of the Build mount whose timeline cell is
+  // `joint`'s, as a Browser component row picks it (mitcad#4606: a pattern
+  // of components takes a mount's cell as its component); none when it
+  // has no occurrence.
+  SelectionItem mountCellComponent(const QString& joint) const;
   // The features of `uids` that are not taken as features: the browser
   // shows their rows as selected.
   QStringList notTakenAsFeatures(const QStringList& uids) const;
@@ -592,6 +664,9 @@ private:
   void restoreSearchSelection();
   // A slow second click on a browser row (mitcad#177).
   void renameClicked(const BrowserNode& node);
+  // A slow second click on a timeline feature (mitcad#4576): its rename in
+  // the timeline's presentation, as F2 there starts it.
+  void timelineRenameClicked(const QString& uid);
   // Timeline groups (P9): a group's menu, and grouping features.
   void groupMenu(const QString& name, const QPoint& at);
   void groupFeatures(const QStringList& uids);
@@ -600,10 +675,18 @@ private:
   // (one undo step), its summary logged and shown in the status bar.
   bool autoFixable(const QStringList& uids) const;
   void autoFix(const QStringList& uids);
+  // Bring the Holes Along (mitcad#4374): a mount's linked points and holes
+  // moved after the step that moved its component (`build_mount_refresh`);
+  // `name` is the one logged.
+  void bringHolesAlong(const QString& component, const QString& name);
   // Project Again (mitcad#1303): the sketch's linked projections that no
   // longer follow their sources made anew (one undo step), what stays on
   // the old curves shown in the status bar.
   void projectAgain(const QString& sketch);
+  // Project Sketch Again (mitcad#4678): the sketch opened, and the
+  // command's panel started in it (DocumentHost::startSketchCommand,
+  // mitcad#4799), its preview listing what changes before OK keeps it.
+  void projectSketchAgain(const QString& sketch);
   // Detach from Source and Link to Source (mitcad#3200): a Reference Faces
   // or Reference Edges keeps the shape it has now, or follows its sources
   // again (one undo step); a refusal (a source gone) shown in the status
@@ -640,6 +723,12 @@ private:
   // Its Delete (the menu's and the Delete key's) is deleteNodes'.
   void moveCamManualCode(const BrowserNode& node, const BrowserNode& target, BrowserDrop place);
   void toggleVisibility(const BrowserNode& node);
+  // The commands of a row's eye that set it to `show` (a body's, an
+  // occurrence's, a sketch's, a folder's, a joint's, a CAM row's ...), and
+  // the undo step's name when it is not the model's own; false for a row
+  // without one. toggleVisibility's after its rules for Isolate, the hidden
+  // occurrences above and the joint origins; the eye swipe's (mitcad#5167).
+  bool eyeCommands(const BrowserNode& node, bool show, QJsonArray& commands, QString& label);
   // Assembly Pose (mitcad#3494): a placed component's turned off or on for
   // the session (`set_assembly_pose`), from its row's marker or its menu;
   // logged "Assembly Pose on Arm:1" ("off"). No undo step.
@@ -678,6 +767,13 @@ private:
   // Show When condition are left to it (mitcad#863). One item: its own
   // row's eye.
   void toggleSetVisibility(const BrowserNode& set);
+  // The commands of a set's eye that set the light bulbs of its rows
+  // (BrowserPanel::setEyeRows) to `show`, as toggleSetVisibility runs them;
+  // the names of the rows they set, and those left to Show When. Rows left
+  // out by Isolate join it: their items added to `joining` when given (the
+  // eye swipe during a command's panel), else an isolation command.
+  void setEyeCommands(const QVector<BrowserNode>& rows, bool show, QJsonArray& commands, QStringList& names,
+                      QStringList& kept, Selection* joining = nullptr) const;
   // The Browser row's Hide/Show: the selected rows' items when the row is
   // one of several selected (Hide/Show on all of them), else the row's eye.
   void rowVisibility(const BrowserNode& node);
@@ -700,6 +796,11 @@ private:
   // model's set_folder_visible, display state that changes no light bulb in
   // the folder.
   static QJsonObject folderCommand(const BrowserNode& node, bool visible);
+  // The eye of a joint's row or of a Joints folder (mitcad#4351): the
+  // commands that show (`show`) or hide it, appended to `commands` to run
+  // as one undo step (JointEyes.hpp's jointEyeCommands); false for a row
+  // without that eye or when nothing changes.
+  bool jointEyeCommands(const BrowserNode& node, bool show, QJsonArray& commands) const;
   // A folder's Show All / Hide All: every light bulb in it set (the bodies
   // without a Show When condition, mitcad#863), Show All showing the folder
   // too, one undo step.
@@ -796,6 +897,27 @@ private:
   // row's component, `targetName` its text; the copy goes into the active
   // component, so another row is refused with guidance (mitcad#3658).
   void paste(bool asNew, const QString& target, const QString& targetName);
+  // Paste and Paste New of several copied occurrences (mitcad#4355): each
+  // placed again (or as a new component) where its original is, Move/Copy
+  // on all of them, one undo step.
+  void pasteOccurrences(bool asNew);
+  // What Paste takes (mitcad#4094): the occurrence copied in this design
+  // (m_clipboard, Paste and Paste New as before; several, mitcad#4355:
+  // m_clipboardOccurrences) while the clipboard holds this window's own
+  // copy of them, or nothing of ours (text copied since); copied bodies of
+  // this or another design otherwise.
+  enum class PasteKind { None, Occurrence, Bodies };
+  PasteKind pasteKind() const;
+  // The bodies on the system clipboard (`copy_bodies`' answer with the
+  // design and the copy it came from); empty when there are none.
+  static QJsonObject bodyClip();
+  // Paste of copied bodies into the active component as the bodies of one
+  // base feature (`paste_bodies`), then Move/Copy on them; one undo step,
+  // Cancel takes it back. `target` as paste's (empty: the active one).
+  void pasteBodies(const QString& target, const QString& targetName);
+  // The occurrence path the active component is shown through (empty for
+  // the root): where pasted bodies are selected for Move/Copy.
+  QString activeOccurrencePath() const;
   // Copy and Paste of a planar sketch as a sketch of its own (mitcad#2904):
   // Copy keeps the sketch, Paste adds its copy at the marker.
   void copySketch(const QString& uid);
@@ -805,8 +927,26 @@ private:
   bool reveal(const QString& uid, bool say = true);
   void updateFailures();
   bool canChange(bool visibilityOnly = false);
+  // What canChange shows when the model cannot change: the design's
+  // read-only reason, else the edit guard's changeBlockedReason.
+  QString changeRefusal() const;
   // Material ▸ (mitcad#1046): its entries when it opens, and a pick.
-  void fillMaterialMenu(QMenu* submenu, QAction* more, const QStringList& bodies, const QString& component);
+  void fillMaterialMenu(QMenu* submenu, QAction* more, const QStringList& bodies, const QString& component,
+                        const ComponentsMaterial& several);
+  // The linked components left out of a pick of several (mitcad#4398):
+  // a line saying that their materials are set in their linked designs,
+  // with Edit in Place and Open Linked Design for one; the entries' texts
+  // added to `entries`.
+  void addLinkedLeftOut(QMenu* submenu, const QStringList& linked, QStringList& entries);
+  // A linked design's Edit in Place and Open Linked Design (or why it
+  // cannot be opened) for a material change (mitcad#3365).
+  void addSourceActions(QMenu* submenu, const QString& link, QStringList& entries);
+  // A Material ▸ entry's pick (mitcad#4398): at once, or, in a menu that
+  // queueMaterialPicks marked (one deleted as it hides, as the selection
+  // card's), from the main loop after the menu has closed, so that a
+  // question's event loop never runs inside the menu's own slot.
+  void queueMaterialPicks(QMenu* menu);
+  void runMaterialPick(const QMenu* menu, const std::function<void()>& pick);
   // What a Material pick on the component (a uid; else the bodies) changes
   // (mitcad#3365, the `material_targets` query); an invalid answer when it
   // cannot be read. Under the Assembly policy, the entries of a linked
@@ -817,7 +957,11 @@ private:
   // `appearance`: one of the material's appearances (Material ▸ PLA ▸
   // Black, mitcad#1055); empty: as the Materials window's Assign.
   void assignMaterialFromMenu(const LibraryItem& item, const QStringList& bodies, const QString& component,
-                              const QString& appearance = QString());
+                              const QString& appearance = QString(),
+                              const ComponentsMaterial& several = ComponentsMaterial());
+  // Appearance ▸ (mitcad#4924): its entries when it opens, and a pick.
+  void fillAppearanceMenu(QMenu* submenu, QAction* more, const Selection& targets);
+  void assignAppearanceFromMenu(const Selection& targets, const QString& id);
   const DocumentSnapshot::Occurrence* occurrence(const QString& path) const;
   // Whether a component has joints or constraint sets of its own, which a
   // flexible occurrence of it moves in its parent (mitcad#1793).
@@ -832,6 +976,7 @@ private:
   QToolButton* m_warnings = nullptr;
   bool m_compactBadges = false;
   QPointer<ParametersDialog> m_parameters;
+  QString m_designName; // mitcad#5185: the Parameters window's title
   QPointer<ConfigurationsDialog> m_configurations; // mitcad#807
   ConfigurationBar* m_configurationBar = nullptr;   // mitcad#807
   FavoriteParametersCard* m_favoriteParameters = nullptr; // mitcad#2203
@@ -845,6 +990,11 @@ private:
   QPointer<FindDialog> m_find;
   QToolButton* m_findButton = nullptr;
   QString m_loggedFindButton;
+  // Replaced by refresh() inside every model command the controller runs
+  // (m_host.runModelCommand, runVisibilityCommands): a pointer or reference
+  // into it (feature(), component(), occurrence()) is not read after one;
+  // copy what is needed first (mitcad#4110: a name read so ended 0.85.0
+  // with std::bad_alloc).
   DocumentSnapshot m_snapshot;
   bool m_shown = false;      // something was shown
   bool m_originShown = false; // as the browser shows it
@@ -853,9 +1003,15 @@ private:
   // component's row it went to.
   ActivationFollow m_activationFollow;
   QString m_clipboard;        // a copied occurrence's path
+  // The copied occurrences' paths when only occurrences were copied (one:
+  // m_clipboard's; several, mitcad#4355); m_clipboardName their names.
+  QStringList m_clipboardOccurrences;
   QString m_clipboardName;
   QString m_sketchClipboard; // a copied sketch's uid (mitcad#2904)
   QString m_sketchClipboardName;
+  // The id of this window's last Copy put on the system clipboard
+  // (mitcad#4094): its own copy there is told from another window's.
+  QString m_ownCopy;
   int m_markerDepth = -1; // undo depth when a marker drag began
   int m_markerStart = 0;
   // While a pick of features runs: the features whose browser rows show it.
@@ -902,6 +1058,19 @@ private:
   void selectBinding(const BindingEntry& entry);
   void showAllBindings();
   QPointer<BindingsCard> m_bindingsCard;
+
+  // A Build mount's timeline cell (mitcad#4578): the list of what it
+  // contains above the cell while the pointer rests on it (MountCard), its
+  // rows marking their items in the view. A click on a row edits the item:
+  // the component's row edits the mount; any other row asks first (a
+  // warning, every time), then dissolves the mount (build_mount_dissolve)
+  // and opens the item's own panel; OK merges the two into one undo step,
+  // Cancel takes the dissolve back.
+  void showMountList(const QString& joint, const QRect& anchor);
+  void mountHoverLeft();
+  void hoverMountRow(const MountCard::Row* row);
+  void editMountItem(const MountCard::Row& row);
+  QPointer<MountCard> m_mountCard;
 
   // A light bulb of the timeline's History list (mitcad#2427): a sketch's
   // or a construction feature's own (as its Browser row's), or the bodies
@@ -957,6 +1126,68 @@ public:
     m_invertedBefore.clear();
     m_invertedIsolation.clear();
   }
+  // Copy of CAM operations (idea C2): their ids, pasted into a setup of
+  // this design as copies (cam_operation_duplicate with setup and index).
+  void pasteCamOperations(int setup, int index);
+  void camClipboardKeyed(const BrowserNode& node, bool paste);
+  QList<int> camChosenOperations(const BrowserNode& node) const;
+  QList<int> m_camCopied;
+
+private:
+  // The eye swipe (mitcad#5167, GitHub mitcad/Mitcad#1700;
+  // BrowserEyeSwipe.cpp, the signals BrowserPanel::eyeSwipeStarted ...): a
+  // press on a row's eye toggles it as a click (eyePressed, the undo depth
+  // before it remembered); moved past the drag distance, every further row
+  // whose eye the pointer passes is set to the first row's new state, each
+  // through its own eye's commands. Left as they are: rows already so, rows
+  // dimmed by Isolate, rows hidden by an occurrence above, rows that follow
+  // Show When (eye_swipe::pass). Outside a command's panel each row changes
+  // at once (the view shows it) and the release makes them one undo step
+  // named as Hide/Show's (Hide Bodies, Show Components, Hide Selection),
+  // logged "Eye swipe Root/Bodies/Pin 1: hidden 3 (Pin 2, Pin 3, Pin 4)";
+  // Esc takes every row back, logged "Eye swipe ...: taken back 4". During
+  // a command's panel the rows' eyes show the change and their light bulbs
+  // change at the release, outside the command's undo range.
+  void eyePressed(const BrowserNode& node);
+  void eyeSwipeStarted(const BrowserNode& first, const QString& key);
+  void eyeSwipePassed(const QString& key);
+  void eyeSwipeEnded(bool cancelled);
+  // A row as the swipe reads it.
+  eye_swipe::Row swipeRow(const BrowserNode& node) const;
+  // The commands that set a passed row to `show` (BrowserController.cpp):
+  // its eye's (eyeCommands), a selection set's rows' (setEyeCommands), a
+  // joint origin's Show Origins; a hidden row left out by Isolate joins the
+  // isolation: its items added to `joining` when given (the swipe during a
+  // command's panel, one isolation command at its end), else a command of
+  // its own. False when the row has none.
+  bool swipeRowCommands(const BrowserNode& node, bool show, QJsonArray& commands, QString& label,
+                        Selection* joining);
+  // The command that isolates `items` (set_isolation).
+  static QJsonObject swipeIsolationCommand(const Selection& items);
+  struct EyeSwipe {
+    bool active = false;
+    bool show = false;
+    int mark = -1; // the undo depth before the first row's press; -1: at the release
+    BrowserNode first;
+    QString firstKey;
+    QVector<eye_swipe::Kind> kinds; // of the first row and the rows set
+    QStringList set;                // the names of the rows set after the first
+    QStringList left;               // those left for Isolate, a parent, Show When
+    QJsonArray deferred;            // the commands run at the release
+    Selection joining;              // the items joining the isolation then
+  };
+  EyeSwipe m_swipe;
+  // The undo depth before the last eye press, and its row's path.
+  int m_eyeMark = -1;
+  QString m_eyeMarkPath;
+  // The eye's signals (the press, the swipe's start, its rows and its end)
+  // connected as follow() connects, their calls run in the order they came
+  // also when the model is busy at the press (mitcad#5186, m_eyeCalls): the
+  // press's step is made before the swipe starts and joins its one step.
+  template <typename Sender, typename... Args>
+  void followInOrder(Sender* sender, void (Sender::*signal)(Args...), void (BrowserController::*slot)(Args...));
+  // The host's modelBusy and whenIdle (the constructor).
+  eye_swipe::InOrder m_eyeCalls;
 };
 
 } // namespace mitcad

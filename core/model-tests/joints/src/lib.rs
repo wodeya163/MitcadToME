@@ -132,3 +132,21 @@ mod pointer_ray_drag_4053_tests;
 // Rigid groups across levels act as one: Move features carry their levels, and
 // the holder question counts them by whole paths (mitcad#4036).
 mod rigid_group_across_levels_4036_tests;
+// A joint's X Offset and Y Offset beside Offset: a part slid along the
+// joint's x and y, flush on two faces (mitcad#4298).
+mod joint_side_offsets_4298_tests;
+// Deleting a joint keeps the body its part brings into an automatic-scope
+// cut: the cut leaves it whole and says so (mitcad#4329).
+mod joint_delete_keeps_body_4329_tests;
+// A constraint set moves only the parts on its own rows: one whose rows
+// already hold moves nothing (mitcad#4315).
+mod holding_set_not_solved_4315_tests;
+// Joints drawn in the view by their eyes: a joint's row and its Joints
+// folder (mitcad#4351).
+mod joint_eye_4351_tests;
+// Joints on two parts of a rigid placement that work against each other
+// point to Flexible (mitcad#4701).
+mod rigid_placement_conflict_4701_tests;
+// Movement levels of components: the design policy's movement and the
+// window's level limit kept moves (mitcad#5279).
+mod movement_levels_5279_tests;

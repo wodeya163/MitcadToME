@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Scale, Combine, Move/Copy and Align (commands.md, "move, align, scale",
+// Scale, Combine, Move/Copy and Align (reference/solid-features.md, "move", "align", "scale",
 // "combine"; Appearance is MaterialCommands.cpp's, mitcad#1059). Move/Copy's
 // free move has handles: arrows along X, Y and Z and rings about them, at
 // the middle of what moves.
@@ -35,6 +35,10 @@
     QT_TRANSLATE_NOOP("Choice", "Bodies"), // mitcad#3230
     // Move/Copy's frame to frame motion (mitcad#3223).
     QT_TRANSLATE_NOOP("Choice", "Coordinate System to Coordinate System"),
+    // Free Move's Pivot (mitcad#4926).
+    QT_TRANSLATE_NOOP("Choice", "Middle"),
+    QT_TRANSLATE_NOOP("Choice", "Component Origin"),
+    QT_TRANSLATE_NOOP("Choice", "Point"),
 };
 
 namespace mitcad::cmd {
@@ -90,9 +94,46 @@ QString movedKey(const CommandState& state) {
   return key.isEmpty() ? QStringLiteral("faces") : key;
 }
 
-// The middle the free move turns about: kept from an edit, else the middle
+// Free Move's Pivot (mitcad#4926, GitHub mitcad/Mitcad#1673): what its
+// angles turn about and its distances move from. Middle: the middle of
+// what moves, as before; Component Origin: the origin of the first picked
+// component where its occurrence places it, or of the component the
+// picked bodies are in; Point: a picked point (Pivot Point), which the
+// feature keeps and the model resolves, so that the move follows it.
+// Move Face has no Pivot: its free move turns about the middle.
+const QString kPivotKind = QStringLiteral("pivot_kind");
+const QString kPivotMiddle = QStringLiteral("middle");
+const QString kPivotOrigin = QStringLiteral("component_origin");
+const QString kPivotPoint = QStringLiteral("point");
+const QString kPivotPick = QStringLiteral("pivot_point");
+const Choices kPivotKinds = {{kPivotMiddle, QStringLiteral("Middle")},
+                             {kPivotOrigin, QStringLiteral("Component Origin")},
+                             {kPivotPoint, QStringLiteral("Point")}};
+
+// Pivot Point as the model resolved it for the shown preview (its report's
+// `motion`, `free_pivot`), with the pick it is of: the handles sit there.
+const QString kPivotResolved = QStringLiteral("pivot_resolved");
+
+// The Pivot chosen; Middle where the panel has none (Move Face).
+QString pivotKindOf(const CommandState& state) {
+  const QString kind = state.choice(kPivotKind);
+  return kind.isEmpty() ? kPivotMiddle : kind;
+}
+
+std::optional<gp_Pnt> componentOriginOf(const CommandState& state, const CommandContext& context);
+std::optional<gp_Pnt> pivotPointOf(const CommandState& state, const CommandContext& context);
+
+// What the free move turns about, in the design: by its Pivot
+// (mitcad#4926); for Middle the pivot kept from an edit, else the middle
 // of what moves.
 std::optional<gp_Pnt> pivotOf(const CommandState& state, const CommandContext& context) {
+  const QString kind = pivotKindOf(state);
+  if (kind == kPivotOrigin) {
+    return componentOriginOf(state, context);
+  }
+  if (kind == kPivotPoint) {
+    return pivotPointOf(state, context);
+  }
   const QStringList parts = state.text(QStringLiteral("pivot")).split(QLatin1Char(','));
   if (parts.size() == 3) {
     return gp_Pnt(parts[0].toDouble(), parts[1].toDouble(), parts[2].toDouble());
@@ -102,6 +143,8 @@ std::optional<gp_Pnt> pivotOf(const CommandState& state, const CommandContext& c
 
 gp_Trsf moveFrame(const CommandState& state, const CommandContext& context);
 QString moveFrameOccurrence(const CommandState& state, const CommandContext& context);
+SelectionItem pickedItemOf(const QJsonObject& transform, const QString& key, const CommandState& state,
+                           const CommandContext& context);
 
 // A point of the design (a free move's pivot) in the coordinates of the
 // component the move works in, which its matrix is in (mitcad#2302: a
@@ -114,8 +157,27 @@ gp_Pnt inMoveFrame(const gp_Pnt& point, const CommandState& state, const Command
 // An edited free move as it was loaded (mitcad#1583): the feature's
 // matrix (`rows`) and the texts of the inputs that hold it (`texts`). While
 // the texts are those, OK gives the model that matrix back as it was,
-// not the one their rounded values make.
+// not the one their rounded values make. A free move by values
+// (`free_values`, mitcad#4583) keeps its `pivot` (in the coordinates of
+// the move's component, as the definition has it) and its `axes` instead
+// of `rows`: while the Pivot text is the loaded one, OK gives that pivot
+// back as it was, and the axes always.
 const QString kFreeLoaded = QStringLiteral("free_loaded");
+
+// The model's free move by values (mitcad#4583): Free Move's distances
+// and angles as typed, expressions and parameters kept.
+const QString kFreeValues = QStringLiteral("free_values");
+
+// Free Move's inputs and the fields of `free_values` that hold them.
+struct FreeValueField {
+  const char* input;
+  const char* slot;
+};
+const FreeValueField kFreeValueFields[] = {{"tx", "x"},       {"ty", "y"},       {"tz", "z"},
+                                           {"rx", "x_angle"}, {"ry", "y_angle"}, {"rz", "z_angle"}};
+
+// A coordinate in full, for the hidden Pivot.
+QString fullText(double value) { return QString::number(value, 'g', 17); }
 
 // The texts of a free move's inputs, its hidden pivot's too.
 QJsonObject freeTexts(const CommandState& state) {
@@ -132,8 +194,8 @@ QJsonObject freeTexts(const CommandState& state) {
 void setFreeMove(const QJsonArray& rows, const gp_Pnt& pivot, CommandState& state, const CommandContext& context) {
   const FreeMove move = freeMoveOf(rows, inMoveFrame(pivot, state, context));
   // The pivot in full: the handles sit at it moved by the distances.
-  const auto full = [](double value) { return QString::number(value, 'g', 17); };
-  state.setText(QStringLiteral("pivot"), QStringLiteral("%1,%2,%3").arg(full(pivot.X()), full(pivot.Y()), full(pivot.Z())));
+  state.setText(QStringLiteral("pivot"),
+                QStringLiteral("%1,%2,%3").arg(fullText(pivot.X()), fullText(pivot.Y()), fullText(pivot.Z())));
   const auto deg = [](double radians) { return degrees(radians) + QStringLiteral(" deg"); };
   state.setText(QStringLiteral("tx"), lengthText(move.moved.X(), context));
   state.setText(QStringLiteral("ty"), lengthText(move.moved.Y(), context));
@@ -144,18 +206,90 @@ void setFreeMove(const QJsonArray& rows, const gp_Pnt& pivot, CommandState& stat
   state.setObject(kFreeLoaded, {{QStringLiteral("rows"), rows}, {QStringLiteral("texts"), freeTexts(state)}});
 }
 
+// A free move by values' pivot (mitcad#4583), in the coordinates of the
+// move's component as the definition keeps it, as the panel's hidden
+// Pivot: where it is in the design (returned too).
+gp_Pnt setFreeValuesPivot(const QJsonArray& pivot, CommandState& state, const CommandContext& context) {
+  const gp_Pnt local(pivot.at(0).toDouble(), pivot.at(1).toDouble(), pivot.at(2).toDouble());
+  const gp_Pnt design = local.Transformed(moveFrame(state, context));
+  state.setText(QStringLiteral("pivot"),
+                QStringLiteral("%1,%2,%3").arg(fullText(design.X()), fullText(design.Y()), fullText(design.Z())));
+  return design;
+}
+
+// The panel's free move from the model's free move by values
+// (mitcad#4583): each distance and angle as the feature has it (a
+// parameter's name, an expression; loadValue), about the feature's own
+// pivot, and kept as loaded.
+void setFreeValues(const QJsonObject& transform, CommandState& state, const QJsonObject& feature,
+                   const CommandContext& context) {
+  QJsonArray pivot = transform.value(QStringLiteral("pivot")).toArray();
+  if (pivot.size() != 3) {
+    pivot = QJsonArray{0.0, 0.0, 0.0};
+  }
+  // The Pivot it was made with (mitcad#4926): Middle keeps its pivot in
+  // the hidden Pivot as before; Component Origin and Point find theirs
+  // again (pivotOf), Point from its picked point.
+  const QString kind = str(transform, "pivot_kind");
+  if (!kind.isEmpty()) {
+    state.setChoice(kPivotKind, kind);
+  }
+  if (kind == kPivotPoint && transform.contains(kPivotPick)) {
+    state.setItems(kPivotPick, {pickedItemOf(transform, kPivotPick, state, context)});
+  }
+  if (kind.isEmpty() || kind == kPivotMiddle) {
+    setFreeValuesPivot(pivot, state, context);
+  } else {
+    state.setText(QStringLiteral("pivot"), QString());
+  }
+  for (const FreeValueField& field : kFreeValueFields) {
+    loadValue(state, QLatin1String(field.input), transform.value(QLatin1String(field.slot)), feature, context);
+  }
+  QJsonObject loaded{{QStringLiteral("pivot"), pivot},
+                     {QStringLiteral("texts"), freeTexts(state)},
+                     {kPivotKind, kind.isEmpty() ? kPivotMiddle : kind}};
+  if (transform.contains(QStringLiteral("axes"))) {
+    loaded.insert(QStringLiteral("axes"), transform.value(QStringLiteral("axes")));
+  }
+  state.setObject(kFreeLoaded, loaded);
+}
+
 // An edited free move split again once the timeline is rolled back to the
 // feature (CommandDef::rolledBack, mitcad#1583): `load` ran on the model
 // after the feature, where what moves is already moved, so the pivot it
 // took was the moved middle and the handles, at the pivot moved by the
 // distances, counted the move twice. Now the pivot is the middle of what
 // moves as the feature finds it, where the handles start; the matrix, and
-// so the preview and the result, stay the same.
+// so the preview and the result, stay the same. A free move by values
+// (mitcad#4583) keeps its own pivot and its distances and angles as
+// written: only where its pivot is in the design is found again, with
+// the placement of the move's component at the feature.
 void splitFreeMoveRolledBack(CommandState& state, const CommandContext& context) {
   if (state.choice(QStringLiteral("type")) != QStringLiteral("free")) {
     return;
   }
-  const QJsonArray rows = state.object(kFreeLoaded).value(QStringLiteral("rows")).toArray();
+  QJsonObject loaded = state.object(kFreeLoaded);
+  if (loaded.contains(QStringLiteral("pivot"))) {
+    // Component Origin and Point are found again where the feature is
+    // (pivotOf, mitcad#4926): nothing to split.
+    if (loaded.value(kPivotKind).toString(kPivotMiddle) != kPivotMiddle) {
+      return;
+    }
+    QJsonObject texts = loaded.value(QStringLiteral("texts")).toObject();
+    const bool pivotAsLoaded = texts.value(QStringLiteral("pivot")).toString() == state.text(QStringLiteral("pivot"));
+    if (pivotAsLoaded) {
+      const gp_Pnt placed = setFreeValuesPivot(loaded.value(QStringLiteral("pivot")).toArray(), state, context);
+      texts.insert(QStringLiteral("pivot"), state.text(QStringLiteral("pivot")));
+      loaded.insert(QStringLiteral("texts"), texts);
+      state.setObject(kFreeLoaded, loaded);
+      qDebug().noquote() << QStringLiteral("Free move pivot as the feature keeps it, where the feature finds it: %1,%2,%3")
+                                .arg(placed.X(), 0, 'f', 6)
+                                .arg(placed.Y(), 0, 'f', 6)
+                                .arg(placed.Z(), 0, 'f', 6);
+    }
+    return;
+  }
+  const QJsonArray rows = loaded.value(QStringLiteral("rows")).toArray();
   if (rows.size() != 3) {
     return;
   }
@@ -577,7 +711,8 @@ void takeComponentsOf(const Selection& selection, CommandState& state, const Com
 // A move's point or axis picked in an occurrence of another component than
 // the move's (a vertex of another part): `<key>_occurrence` beside it, the
 // occurrence's path, so that the model takes it where that occurrence
-// places it (commands.md, "move, align, scale", mitcad#699). Geometry of
+// places it (reference/solid-features.md, "Points and axes picked in other components",
+// mitcad#699). Geometry of
 // the move's own component goes as before. A root-level pick (an empty
 // path) of a move that works in a deeper component (one picked inside a
 // sub-assembly moves in its parent, mitcad#2302) goes with the root path
@@ -614,6 +749,67 @@ SelectionItem pickedItemOf(const QJsonObject& transform, const QString& key, con
     item.occurrence = moveFrameOccurrence(state, context);
   }
   return item;
+}
+
+// Component Origin's pivot in the design (mitcad#4926): the origin of the
+// first picked component where its occurrence places it; for bodies the
+// origin of the component they are in, the one the move works in (a body
+// has no origin of its own). None while nothing is picked.
+std::optional<gp_Pnt> componentOriginOf(const CommandState& state, const CommandContext& context) {
+  const Selection& moved = state.items(movedKey(state));
+  if (moved.isEmpty()) {
+    return std::nullopt;
+  }
+  if (movesComponents(state)) {
+    const QJsonObject node = occurrenceNodeAt(occurrenceTree(context), moved.first().occurrence);
+    const QJsonArray world = node.value(QStringLiteral("world")).toArray();
+    if (world.isEmpty()) {
+      return std::nullopt;
+    }
+    return gp_Pnt(0, 0, 0).Transformed(trsfOf(world));
+  }
+  return gp_Pnt(0, 0, 0).Transformed(moveFrame(state, context));
+}
+
+// Pivot Point's pivot in the design (mitcad#4926): where the model
+// resolved the picked point for the shown preview (kPivotResolved, of the
+// same pick), else the pick's own place (a vertex, a construction or
+// sketch point, a whole circle's center). None while nothing is picked.
+std::optional<gp_Pnt> pivotPointOf(const CommandState& state, const CommandContext& context) {
+  const Selection& picked = state.items(kPivotPick);
+  if (picked.isEmpty()) {
+    return std::nullopt;
+  }
+  const SelectionItem& item = picked.first();
+  const QJsonObject kept = state.object(kPivotResolved);
+  const QJsonArray at = kept.value(QStringLiteral("pivot")).toArray();
+  if (at.size() == 3 && kept.value(QStringLiteral("point")) == item.reference() &&
+      kept.value(QStringLiteral("occurrence")).toString() == item.occurrence) {
+    return gp_Pnt(at.at(0).toDouble(), at.at(1).toDouble(), at.at(2).toDouble())
+        .Transformed(moveFrame(state, context));
+  }
+  return centerOf(picked, context);
+}
+
+// A preview's report came (Move/Copy's previewReported): Pivot Point as
+// the model resolved it kept with its pick (mitcad#4926), and true when
+// it is new, so that the handles move there; the preview's motion stays
+// the same (Point's definition has no pivot of numbers).
+bool keepFreePivot(const QJsonObject& report, CommandState& state) {
+  const Selection& picked = state.items(kPivotPick);
+  const QJsonObject basis = report.value(QStringLiteral("motion")).toObject();
+  if (state.choice(QStringLiteral("type")) != QStringLiteral("free") || pivotKindOf(state) != kPivotPoint ||
+      picked.isEmpty() || basis.value(QStringLiteral("type")).toString() != QStringLiteral("free_pivot")) {
+    return false;
+  }
+  const QJsonObject kept{{QStringLiteral("point"), picked.first().reference()},
+                         {QStringLiteral("occurrence"), picked.first().occurrence},
+                         {QStringLiteral("pivot"), basis.value(QStringLiteral("pivot"))}};
+  if (kept == state.object(kPivotResolved)) {
+    return false;
+  }
+  state.setObject(kPivotResolved, kept);
+  return true;
 }
 
 // The names of the occurrences by their paths ("O1/O4" → "Screw:1").
@@ -1019,26 +1215,72 @@ QJsonObject frameMotionOf(const CommandState& state, const CommandContext& conte
 QJsonObject transformOf(const CommandState& state, const CommandContext& context, Built& error) {
   const QString type = state.choice(QStringLiteral("type"));
   if (type == QStringLiteral("free")) {
+    const QString kind = pivotKindOf(state);
+    if (kind == kPivotPoint && state.items(kPivotPick).isEmpty()) {
+      error = Built::failure(QObject::tr("Select the pivot point: a vertex, a point or a circle's center."),
+                             kPivotPick);
+      return {};
+    }
     const auto pivot = pivotOf(state, context);
     if (!pivot) {
       error = Built::failure(QObject::tr("Select what moves."), movedKey(state));
       return {};
     }
     // An edit's inputs as loaded: the feature's own matrix, unchanged by
-    // the rounding of the values the panel shows (mitcad#1583).
+    // the rounding of the values the panel shows (mitcad#1583; a matrix
+    // of an earlier version or of an import), while the Pivot is the
+    // middle it was split about (mitcad#4926).
     const QJsonObject loaded = state.object(kFreeLoaded);
-    if (!loaded.isEmpty() && loaded.value(QStringLiteral("texts")).toObject() == freeTexts(state)) {
+    const QJsonObject loadedTexts = loaded.value(QStringLiteral("texts")).toObject();
+    const QString loadedKind = loaded.value(kPivotKind).toString(kPivotMiddle);
+    if (loaded.contains(QStringLiteral("rows")) && loadedTexts == freeTexts(state) && kind == kPivotMiddle) {
       return {{QStringLiteral("type"), type}, {QStringLiteral("matrix"), loaded.value(QStringLiteral("rows"))}};
     }
-    // Turn about the pivot, then move: p -> R (p - c) + c + t.
-    FreeMove move;
-    move.moved = gp_XYZ(state.value(QStringLiteral("tx")), state.value(QStringLiteral("ty")),
-                        state.value(QStringLiteral("tz")));
-    move.rx = state.value(QStringLiteral("rx"));
-    move.ry = state.value(QStringLiteral("ry"));
-    move.rz = state.value(QStringLiteral("rz"));
-    return {{QStringLiteral("type"), type},
-            {QStringLiteral("matrix"), freeMatrixOf(move, inMoveFrame(*pivot, state, context))}};
+    // The distances and angles as typed (mitcad#4583): a parameter or an
+    // expression stays in the feature, which a change of the parameter
+    // moves again. Turned about the pivot, then moved, along the axes of
+    // the move's component: p -> R (p - c) + c + t, R = Rz Ry Rx.
+    QJsonObject values{{QStringLiteral("type"), kFreeValues}};
+    for (const FreeValueField& field : kFreeValueFields) {
+      values.insert(QLatin1String(field.slot), state.expression(QLatin1String(field.input)));
+    }
+    if (kind == kPivotPoint) {
+      // Pivot Point (mitcad#4926): the picked point, in the occurrence it
+      // was picked in, which the model resolves where the feature finds
+      // it; no pivot of numbers.
+      const SelectionItem& point = state.items(kPivotPick).first();
+      values.insert(kPivotKind, kPivotPoint);
+      values.insert(kPivotPick, point.reference());
+      addPickedOccurrence(values, kPivotPick, point, state, context);
+    } else if (kind == kPivotOrigin) {
+      // Component Origin (mitcad#4926): the origin's numbers, in the
+      // coordinates of the move's component; an edit's own while the
+      // origin is where it was.
+      const gp_Pnt c = inMoveFrame(*pivot, state, context);
+      QJsonValue at = QJsonArray{c.X(), c.Y(), c.Z()};
+      const QJsonArray was = loaded.value(QStringLiteral("pivot")).toArray();
+      if (loadedKind == kPivotOrigin && was.size() == 3 &&
+          c.Distance(gp_Pnt(was.at(0).toDouble(), was.at(1).toDouble(), was.at(2).toDouble())) < 1e-7) {
+        at = was;
+      }
+      values.insert(kPivotKind, kPivotOrigin);
+      values.insert(QStringLiteral("pivot"), at);
+    } else if (loaded.contains(QStringLiteral("pivot")) && loadedKind == kPivotMiddle &&
+               loadedTexts.value(QStringLiteral("pivot")).toString() == state.text(QStringLiteral("pivot"))) {
+      // An edit's own pivot as it was while the Pivot is the loaded one;
+      // else the panel's, in the coordinates of the move's component.
+      values.insert(QStringLiteral("pivot"), loaded.value(QStringLiteral("pivot")));
+    } else {
+      const gp_Pnt c = inMoveFrame(*pivot, state, context);
+      values.insert(QStringLiteral("pivot"), QJsonArray{c.X(), c.Y(), c.Z()});
+    }
+    // Axes the design's coordinates were turned by under the feature
+    // (Reorient Design, a move into another component) stay, so that the
+    // values keep the motion they gave.
+    if (loaded.contains(QStringLiteral("axes"))) {
+      values.insert(QStringLiteral("axes"), loaded.value(QStringLiteral("axes")));
+    }
+    return values;
   }
   if (type == QStringLiteral("translate")) {
     return {{QStringLiteral("type"), QStringLiteral("translate_xyz")},
@@ -1109,6 +1351,13 @@ bool loadTransform(const QJsonObject& transform, CommandState& state, const QJso
                 context);
     return true;
   }
+  if (type == kFreeValues) {
+    // A free move by values (mitcad#4583): its distances and angles as
+    // written, about its own pivot.
+    state.setChoice(QStringLiteral("type"), QStringLiteral("free"));
+    setFreeValues(transform, state, feature, context);
+    return true;
+  }
   if (type == QStringLiteral("translate_xyz")) {
     state.setChoice(QStringLiteral("type"), QStringLiteral("translate"));
     for (const char* axis : {"x", "y", "z"}) {
@@ -1176,6 +1425,18 @@ bool loadTransform(const QJsonObject& transform, CommandState& state, const QJso
 // (Move Face, not Move/Copy).
 bool transformEditable(const QJsonObject& transform, const CommandContext& context, bool along = false) {
   const QString type = str(transform, "type");
+  if (type == kFreeValues) {
+    // Another Pivot than the middle (mitcad#4926): Move/Copy's alone, its
+    // picked point one the panel can show; Move Face has no Pivot.
+    const QString kind = str(transform, "pivot_kind");
+    if (kind.isEmpty() || kind == kPivotMiddle) {
+      return true;
+    }
+    if (along) {
+      return false;
+    }
+    return kind != kPivotPoint || isShowable(transform.value(kPivotPick), context);
+  }
   if (type == QStringLiteral("free") || type == QStringLiteral("translate_xyz")) {
     return true;
   }
@@ -1232,35 +1493,55 @@ SelectionItem alignItem(const QJsonObject& ref, const CommandContext& context) {
 // Direction and Distance (Move Face).
 QVector<InputDef> motionInputs(const Choices& types, bool along) {
   const auto type = [](const char* kind) { return choiceIs(QStringLiteral("type"), QString::fromLatin1(kind)); };
+  // A ring's drag turns about the ring as drawn (mitcad#4553).
+  const auto ringDrag = [](int axis) {
+    return [axis](int, const CommandState& atStart, CommandState& state, const CommandContext&) {
+      freeRingDragged(axis, atStart, state);
+    };
+  };
   QVector<InputDef> inputs;
   inputs << choiceInput(QStringLiteral("type"), QObject::tr("Move Type"), types, QStringLiteral("free"))
+                .withTooltip(QObject::tr("Free Move: distances and angles; Translate: distances; Rotate: about an "
+                                         "axis; others: by picks"))
          // Free Move
          << valueInput(QStringLiteral("tx"), QObject::tr("X Distance"), ValueKind::Length, QStringLiteral("0 mm"))
+                .withTooltip(QObject::tr("How far it moves along the X axis"))
                 .withVisible(type("free"))
                 .withManipulator(freeHandle(0, false))
          << valueInput(QStringLiteral("ty"), QObject::tr("Y Distance"), ValueKind::Length, QStringLiteral("0 mm"))
+                .withTooltip(QObject::tr("How far it moves along the Y axis"))
                 .withVisible(type("free"))
                 .withManipulator(freeHandle(1, false))
          << valueInput(QStringLiteral("tz"), QObject::tr("Z Distance"), ValueKind::Length, QStringLiteral("0 mm"))
+                .withTooltip(QObject::tr("How far it moves along the Z axis"))
                 .withVisible(type("free"))
                 .withManipulator(freeHandle(2, false))
          << valueInput(QStringLiteral("rx"), QObject::tr("X Angle"), ValueKind::Angle, QStringLiteral("0 deg"))
+                .withTooltip(QObject::tr("How far it turns about the X axis, before the Y and Z turns"))
                 .withVisible(type("free"))
                 .withManipulator(freeHandle(0, true))
+                .withHandleDrag(ringDrag(0))
          << valueInput(QStringLiteral("ry"), QObject::tr("Y Angle"), ValueKind::Angle, QStringLiteral("0 deg"))
+                .withTooltip(QObject::tr("How far it turns about the Y axis, after the X turn"))
                 .withVisible(type("free"))
                 .withManipulator(freeHandle(1, true))
+                .withHandleDrag(ringDrag(1))
          << valueInput(QStringLiteral("rz"), QObject::tr("Z Angle"), ValueKind::Angle, QStringLiteral("0 deg"))
+                .withTooltip(QObject::tr("How far it turns about the Z axis, after the X and Y turns"))
                 .withVisible(type("free"))
                 .withManipulator(freeHandle(2, true))
+                .withHandleDrag(ringDrag(2))
          // Translate
          << valueInput(QStringLiteral("x"), QObject::tr("X Distance"), ValueKind::Length, QStringLiteral("0 mm"))
+                .withTooltip(QObject::tr("How far it moves along the X axis"))
                 .withVisible(type("translate"))
                 .withManipulator(translateHandle(0))
          << valueInput(QStringLiteral("y"), QObject::tr("Y Distance"), ValueKind::Length, QStringLiteral("0 mm"))
+                .withTooltip(QObject::tr("How far it moves along the Y axis"))
                 .withVisible(type("translate"))
                 .withManipulator(translateHandle(1))
          << valueInput(QStringLiteral("z"), QObject::tr("Z Distance"), ValueKind::Length, QStringLiteral("0 mm"))
+                .withTooltip(QObject::tr("How far it moves along the Z axis"))
                 .withVisible(type("translate"))
                 .withManipulator(translateHandle(2));
   if (along) {
@@ -1269,8 +1550,11 @@ QVector<InputDef> motionInputs(const Choices& types, bool along) {
     // nothing moves until a distance is typed or the arrow dragged.
     inputs << selectionInput(QStringLiteral("along_axis"), QObject::tr("Direction"), kAxisKinds, 1, 1)
                   .withAccepts(isAxial)
+                  .withTooltip(QObject::tr("The axis to move along: an axis, an edge, a sketch line or a round "
+                                           "face's axis"))
                   .withVisible(type("along"))
            << valueInput(QStringLiteral("distance"), QObject::tr("Distance"), ValueKind::Length, QStringLiteral("0 mm"))
+                  .withTooltip(QObject::tr("How far the faces move along the Direction"))
                   .withVisible(type("along"))
                   .withManipulator([](const CommandState& state, const CommandContext& model) -> std::optional<Manipulator> {
                     const Selection& axis = state.items(QStringLiteral("along_axis"));
@@ -1289,6 +1573,7 @@ QVector<InputDef> motionInputs(const Choices& types, bool along) {
   inputs
       << selectionInput(QStringLiteral("axis"), QObject::tr("Axis"), kAxisKinds, 1, 1)
              .withAccepts(isAxial)
+             .withTooltip(QObject::tr("The axis to turn about: an axis, an edge, a sketch line or a round face's axis"))
              .withVisible(type("rotate"))
       << valueInput(QStringLiteral("angle"), QObject::tr("Angle"), ValueKind::Angle, QStringLiteral("90 deg"))
              .withTooltip(QObject::tr("Right-handed about the axis"))
@@ -1328,9 +1613,11 @@ QVector<InputDef> motionInputs(const Choices& types, bool along) {
       // Point to Point
       << selectionInput(QStringLiteral("from"), QObject::tr("Origin Point"), kMovePointKinds, 1, 1)
              .withAccepts(isMovePoint)
+             .withTooltip(QObject::tr("The point that moves: a point, a vertex or a circular edge's center"))
              .withVisible(type("point_to_point"))
       << selectionInput(QStringLiteral("to"), QObject::tr("Target Point"), kMovePointKinds, 1, 1)
              .withAccepts(isMovePoint)
+             .withTooltip(QObject::tr("Where the Origin Point moves to: a point, a vertex or a circular edge's center"))
              .withVisible(type("point_to_point"))
       // Only along one axis of the move's component (mitcad#2339): a body
       // brought level with a face, an edge or a point without moving
@@ -1342,14 +1629,19 @@ QVector<InputDef> motionInputs(const Choices& types, bool along) {
       // Point to Position
       << selectionInput(QStringLiteral("point"), QObject::tr("Point"), kMovePointKinds, 1, 1)
              .withAccepts(isMovePoint)
+             .withTooltip(QObject::tr("The point that moves to the position: a point, a vertex or a circular edge's "
+                                      "center"))
              .withVisible(type("point_to_position"))
       << valueInput(QStringLiteral("px"), QObject::tr("X"), ValueKind::Length, QStringLiteral("0 mm"))
+             .withTooltip(QObject::tr("The position's X: where the Point ends up along the X axis"))
              .withVisible(type("point_to_position"))
              .withManipulator(positionHandle(0))
       << valueInput(QStringLiteral("py"), QObject::tr("Y"), ValueKind::Length, QStringLiteral("0 mm"))
+             .withTooltip(QObject::tr("The position's Y: where the Point ends up along the Y axis"))
              .withVisible(type("point_to_position"))
              .withManipulator(positionHandle(1))
       << valueInput(QStringLiteral("pz"), QObject::tr("Z"), ValueKind::Length, QStringLiteral("0 mm"))
+             .withTooltip(QObject::tr("The position's Z: where the Point ends up along the Z axis"))
              .withVisible(type("point_to_position"))
              .withManipulator(positionHandle(2));
   // Coordinate System to Coordinate System (mitcad#3223): each frame a
@@ -1513,13 +1805,20 @@ CommandDef moveCommand(const CommandContext& context) {
   def.editsAlso = {QStringLiteral("move_occurrence")};
   const auto bodies = choiceIs(QStringLiteral("move_type"), QStringLiteral("bodies"));
   // A body of another component moves as its occurrence (mitcad#1196).
-  // At the top of the context menu for bodies (below): not for a curve.
-  // A mesh body's face, which a right click on its triangles selects, as
-  // its mesh body (mitcad#3543, meshFaceAsBody); the view still picks
-  // bodies only.
+  // At the top of the context menu for bodies (below). A mesh body's face,
+  // which a right click on its triangles selects, as its mesh body
+  // (mitcad#3543, meshFaceAsBody); the view still picks bodies only.
+  // No tooltip: not a row of the panel, only what the context menu offers.
   const InputDef bodyPicks = selectionInput(QStringLiteral("bodies"), QObject::tr("Objects"), SelectKind::Body, 1, 0)
                                  .withAlsoTakes(SelectKind::Face)
                                  .withConvert(meshFaceAsBody);
+  // And for curve features' curves (mitcad#4332: a Helix Curve in the view,
+  // the Browser's Construction folder or the timeline), not for another
+  // timeline feature.
+  // No tooltip: not a row of the panel, only what the context menu offers.
+  const InputDef curvePicks =
+      selectionInput(QStringLiteral("bodies"), QObject::tr("Objects"), SelectKind::Feature, 1, 0)
+          .withAccepts([](const SelectionItem& item) { return isFeatureCurve(item); });
   // The curves of curve features too (a Helix Curve, mitcad#3223): they
   // move as the move's own curve.
   const InputDef bodyObjects =
@@ -1564,16 +1863,44 @@ CommandDef moveCommand(const CommandContext& context) {
                   {{QStringLiteral("bodies"), QStringLiteral("Bodies")},
                    {QStringLiteral("components"), QStringLiteral("Components")}},
                   QStringLiteral("bodies"))
+          .withTooltip(QObject::tr("Bodies: moves or copies bodies and curves; Components: moves placed components"))
           .withOnChange(retargetMove),
       bodyObjects,
       componentObjects,
   };
   // At the top of the view's context menu and on the browser's rows
-  // (mitcad#735): for bodies, or for placed components (occurrences), which
-  // it starts with; not for a mix, which it would move as bodies only.
-  def.offeredAtTop = takenWholeByOneOf({bodyPicks, componentObjects});
+  // (mitcad#735): for bodies, for curve features' curves (mitcad#4332), or
+  // for placed components (occurrences), which it starts with; not for a
+  // mix, which it would move as bodies only.
+  def.offeredAtTop = takenWholeByOneOf({bodyPicks, curvePicks, componentObjects});
   // The motion, as Move Face's (mitcad#531).
   def.inputs << motionInputs(kMoveTypes, false);
+  // Free Move's Pivot below Move Type (mitcad#4926, GitHub
+  // mitcad/Mitcad#1673): Middle, Component Origin, or Point with its pick
+  // list for one point, as Point to Point's. Move/Copy's and Pose
+  // Component's; Move Face's free move keeps the middle.
+  {
+    const auto freeType = choiceIs(QStringLiteral("type"), QStringLiteral("free"));
+    const QVector<InputDef> pivotInputs = {
+        choiceInput(kPivotKind, QObject::tr("Pivot"), kPivotKinds, kPivotMiddle)
+            .withTooltip(QObject::tr("What the angles turn about and the distances move from"))
+            .withVisible(freeType),
+        selectionInput(kPivotPick, QObject::tr("Pivot Point"), kMovePointKinds, 1, 1)
+            .withAccepts(isMovePoint)
+            .withTooltip(QObject::tr("A vertex, a point or a circle's center"))
+            .withVisible([](const CommandState& state) {
+              return state.choice(QStringLiteral("type")) == QStringLiteral("free") &&
+                     pivotKindOf(state) == kPivotPoint;
+            })};
+    int at = 0;
+    while (at < def.inputs.size() && def.inputs.at(at).id != QLatin1String("type")) {
+      ++at;
+    }
+    at = at < def.inputs.size() ? at + 1 : def.inputs.size();
+    for (const InputDef& input : pivotInputs) {
+      def.inputs.insert(at++, input);
+    }
+  }
   // Point to Point's points made visible on dense geometry (mitcad#3544,
   // GitHub mitcad/Mitcad#1191): the point a click takes marked, and the
   // close-up beside the pick list. Move/Copy's alone, not Move Face's.
@@ -1589,7 +1916,9 @@ CommandDef moveCommand(const CommandContext& context) {
              << textInput(kMoveHome, QObject::tr("Active Component")).withVisible([](const CommandState&) {
                   return false;
                 });
-  def.enabled = [&context] { return hasBodies(context); };
+  // A curve feature alone too (mitcad#4332): a Helix Curve moved in a
+  // design that has no body.
+  def.enabled = [&context] { return hasBodies(context) || hasFeatureCurves(context); };
   // Bodies and faces of other components selected before (a placed BUILD
   // part clicked, mitcad#1196) move as their occurrences.
   def.preselected = [](const Selection& selection, CommandState& state, const CommandContext& context) {
@@ -1735,8 +2064,12 @@ CommandDef moveCommand(const CommandContext& context) {
   };
   // The bodies or components follow a handle's drag at once (mitcad#838).
   def.dragMotion = moveDragMotion;
-  // Rotate's ring about the axis the model turns about (mitcad#838).
-  def.previewReported = keepRotateBasis;
+  // Rotate's ring about the axis the model turns about (mitcad#838); Free
+  // Move's handles at the Pivot Point the model resolved (mitcad#4926).
+  def.previewReported = [](QJsonObject& report, CommandState& state) {
+    keepRotateBasis(report, state);
+    return keepFreePivot(report, state);
+  };
 
   def.describe = [](const CommandState& state, const CommandContext&) {
     return QStringLiteral("%1 %2 %3 (%4)")
@@ -1748,7 +2081,7 @@ CommandDef moveCommand(const CommandContext& context) {
 }
 
 // ---------------------------------------------------------------------------
-// Pose Component (mitcad#3494, GitHub mitcad/Mitcad#1184; commands.md,
+// Pose Component (mitcad#3494, GitHub mitcad/Mitcad#1184; reference/assemblies.md,
 // "Assembly Pose"): Move/Copy's panel, handles and preview on components,
 // and OK poses them for the session where the Move would put them
 // (`pose_by_move`, whose preview is the Move's): no timeline feature, no
@@ -1765,6 +2098,15 @@ CommandDef poseCommand(const CommandContext& context) {
   // It edits no feature: a Move is Move/Copy's.
   def.featureType.clear();
   def.editsAlso.clear();
+  // It poses bodies and components: not enabled by curve features alone,
+  // and not offered at the top of a curve feature's menu, as Move/Copy is
+  // (mitcad#4332).
+  def.enabled = [&context] { return hasBodies(context); };
+  def.offeredAtTop = [offered = def.offeredAtTop](const Selection& selection) {
+    return std::none_of(selection.begin(), selection.end(),
+                        [](const SelectionItem& item) { return isFeatureCurve(item); }) &&
+           offered && offered(selection);
+  };
   // The Move's command, sent as a pose: its preview, and OK.
   def.addOptions = [](QJsonObject& command, const CommandState& state) {
     moveAddOptions(command, state);
@@ -1779,7 +2121,7 @@ CommandDef poseCommand(const CommandContext& context) {
 }
 
 // ---------------------------------------------------------------------------
-// Move Face (mitcad#531; commands.md, "Move face")
+// Move Face (mitcad#531; reference/face-features.md, "move_face")
 
 namespace {
 
@@ -1841,6 +2183,11 @@ QJsonObject shownMotion(const CommandState& state, const CommandContext& context
     set("x", "x");
     set("y", "y");
     set("z", "z");
+  } else if (type == kFreeValues) {
+    // Free Move's distances and angles (mitcad#4583).
+    for (const FreeValueField& field : kFreeValueFields) {
+      set(field.slot, field.input);
+    }
   } else if (type == QStringLiteral("translate_along")) {
     set("distance", "distance");
   } else if (type == QStringLiteral("rotate")) {
@@ -1960,7 +2307,8 @@ CommandDef alignCommand(const CommandContext& context) {
   const SelectFilter kinds = kPointKinds | kAxisKinds | kPlaneKinds;
   const auto fits = [](const SelectionItem& item) { return isPointLike(item) || isAxial(item) || isPlanar(item); };
   def.inputs = {
-      selectionInput(QStringLiteral("bodies"), QObject::tr("Objects"), SelectKind::Body, 1, 0),
+      selectionInput(QStringLiteral("bodies"), QObject::tr("Objects"), SelectKind::Body, 1, 0)
+          .withTooltip(QObject::tr("The bodies that move")),
       selectionInput(QStringLiteral("from"), QObject::tr("From"), kinds, 1, 1)
           .withTooltip(QObject::tr("A point, an axis or a plane of what moves"))
           .withAccepts(fits),
@@ -2017,18 +2365,28 @@ CommandDef scaleCommand(const CommandContext& context) {
   const auto uniform = choiceIs(QStringLiteral("scale_type"), QStringLiteral("uniform"));
   const auto other = [uniform](const CommandState& s) { return !uniform(s); };
   def.inputs = {
-      selectionInput(QStringLiteral("bodies"), QObject::tr("Entities"), SelectKind::Body, 1, 0),
+      selectionInput(QStringLiteral("bodies"), QObject::tr("Entities"), SelectKind::Body, 1, 0)
+          .withTooltip(QObject::tr("The bodies to scale")),
       selectionInput(QStringLiteral("point"), QObject::tr("Point"), kPointKinds, 1, 1)
           .withTooltip(QObject::tr("The point that stays; the origin at first")),
       choiceInput(QStringLiteral("scale_type"), QObject::tr("Scale Type"),
                   {{QStringLiteral("uniform"), QStringLiteral("Uniform")},
                    {QStringLiteral("non_uniform"), QStringLiteral("Non Uniform")}},
-                  QStringLiteral("uniform")),
+                  QStringLiteral("uniform"))
+          .withTooltip(QObject::tr("Uniform: one factor in every direction; Non Uniform: a factor each along X, Y "
+                                   "and Z")),
       valueInput(QStringLiteral("factor"), QObject::tr("Scale Factor"), ValueKind::Unitless, QStringLiteral("2"))
+          .withTooltip(QObject::tr("Greater than 1 enlarges, less than 1 shrinks"))
           .withVisible(uniform),
-      valueInput(QStringLiteral("x"), QObject::tr("X Scale"), ValueKind::Unitless, QStringLiteral("1")).withVisible(other),
-      valueInput(QStringLiteral("y"), QObject::tr("Y Scale"), ValueKind::Unitless, QStringLiteral("1")).withVisible(other),
-      valueInput(QStringLiteral("z"), QObject::tr("Z Scale"), ValueKind::Unitless, QStringLiteral("1")).withVisible(other),
+      valueInput(QStringLiteral("x"), QObject::tr("X Scale"), ValueKind::Unitless, QStringLiteral("1"))
+          .withTooltip(QObject::tr("The factor along the X axis; 1: unchanged"))
+          .withVisible(other),
+      valueInput(QStringLiteral("y"), QObject::tr("Y Scale"), ValueKind::Unitless, QStringLiteral("1"))
+          .withTooltip(QObject::tr("The factor along the Y axis; 1: unchanged"))
+          .withVisible(other),
+      valueInput(QStringLiteral("z"), QObject::tr("Z Scale"), ValueKind::Unitless, QStringLiteral("1"))
+          .withTooltip(QObject::tr("The factor along the Z axis; 1: unchanged"))
+          .withVisible(other),
   };
   def.init = [](CommandState& state, const CommandContext&) {
     if (state.items(QStringLiteral("point")).isEmpty()) {
@@ -2239,6 +2597,7 @@ CommandDef combineCommand(const CommandContext& context) {
   // A pick per occurrence: two screws of one part are two tools, listed by
   // their occurrences (mitcad#544).
   InputDef toolsInput = selectionInput(QStringLiteral("tools"), QObject::tr("Tool Bodies"), SelectKind::Body, 1, 0);
+  toolsInput.tooltip = QObject::tr("The bodies joined to, cut from or intersected with the target");
   toolsInput.withoutMeshes();
   toolsInput.itemsText = combineToolsText;
   // A consumed tool leaves every occurrence of its component in the
@@ -2251,11 +2610,13 @@ CommandDef combineCommand(const CommandContext& context) {
   // their occurrences.
   InputDef targetBodies =
       selectionInput(QStringLiteral("target_bodies"), QObject::tr("Target Bodies"), SelectKind::Body, 1, 0);
+  targetBodies.tooltip = QObject::tr("The bodies the tools cut, picked one by one in any component");
   targetBodies.withoutMeshes().withVisible(combinePicksBodies);
   targetBodies.itemsText = combineTargetsText;
   def.inputs = {
       selectionInput(QStringLiteral("target"), QObject::tr("Target Body"), SelectKind::Body, 1, 1)
           .withoutMeshes()
+          .withTooltip(QObject::tr("The body that keeps the result"))
           .withVisible([](const CommandState& state) { return !combineScoped(state) && !combinePicksBodies(state); }),
       targetBodies,
       toolsInput,
@@ -2263,7 +2624,8 @@ CommandDef combineCommand(const CommandContext& context) {
                   {{QStringLiteral("join"), QStringLiteral("Join")},
                    {QStringLiteral("cut"), QStringLiteral("Cut")},
                    {QStringLiteral("intersect"), QStringLiteral("Intersect")}},
-                  QStringLiteral("join")),
+                  QStringLiteral("join"))
+          .withTooltip(QObject::tr("Join: adds the tools; Cut: removes them; Intersect: keeps only what they share")),
       // A cut across the components of an assembly (mitcad#3176).
       // Bodies (mitcad#3230) wherever the row is; Components in an
       // assembly. Bodies starts from the one Target Body picked.
@@ -2281,8 +2643,10 @@ CommandDef combineCommand(const CommandContext& context) {
             }
           }),
       checkInput(QStringLiteral("new_component"), QObject::tr("New Component"), false)
+          .withTooltip(QObject::tr("The result goes into a new component"))
           .withVisible([](const CommandState& state) { return !combineScoped(state) && !combinePicksBodies(state); }),
-      checkInput(QStringLiteral("keep_tools"), QObject::tr("Keep Tools"), false),
+      checkInput(QStringLiteral("keep_tools"), QObject::tr("Keep Tools"), false)
+          .withTooltip(QObject::tr("The tool bodies stay after the combine; off: they go")),
       // A cut's gap around the tools (mitcad#2928): grown copies of them
       // cut, the tools stay as they are; 0 cuts with the tools as they are.
       valueInput(QStringLiteral("clearance"), QObject::tr("Clearance"), ValueKind::Length, QStringLiteral("0 mm"))
@@ -2331,7 +2695,7 @@ CommandDef combineCommand(const CommandContext& context) {
     const QString target = targetItem.owner;
     // A tool picked in another occurrence than the target (a body of
     // another component) is read where it was picked: a body in that
-    // occurrence, once per occurrence (commands.md, "combine", mitcad#104,
+    // occurrence, once per occurrence (reference/solid-features.md, "combine", mitcad#104,
     // mitcad#544).
     QJsonArray tools;
     for (const SelectionItem& tool : state.items(QStringLiteral("tools"))) {
@@ -2468,8 +2832,8 @@ CommandDef combineCommand(const CommandContext& context) {
 }
 
 // ---------------------------------------------------------------------------
-// Clone Body (mitcad#3834, GitHub mitcad/Mitcad#1330; commands.md, "Clone
-// Body"): Move/Copy's copy that does not move, at the timeline marker,
+// Clone Body (mitcad#3834, GitHub mitcad/Mitcad#1330; reference/solid-features.md,
+// "clone_body"): Move/Copy's copy that does not move, at the timeline marker,
 // made into a component of its own inside the body's component (the
 // model's `clone_body`, one undo step). The clone follows the source's
 // steps before the copy; later steps change the body they work on only.

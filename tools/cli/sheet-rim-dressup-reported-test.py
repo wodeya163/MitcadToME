@@ -32,7 +32,9 @@ plane through the bend line and the side's edge across the thickness
 The rim edges are found by their geometry and faces, not by name: the
 bend caps' cylinder axis is the sheet's width direction; the picked edges
 are those on the + side between the wall's cap (and the upper bend's cap)
-on the bend's outer, larger-radius side and a side face. Each case is the
+on the bend's outer, larger-radius side and a side face; of the two such
+pieces each (the second Sheet Cut notches the side near the panel), the
+wall's longest and the bend's one meeting it. Each case is the
 panel's preview by `mitcad-cli run --preview`, then the same command
 committed, saved into the work folder and reopened:
 
@@ -49,16 +51,32 @@ committed, saved into the work folder and reopened:
   the body (the limiting edge or face).
 
 On a failure the test prints the rim's edges with their faces' surface
-types and the whole answer. Skipped when the folder or the design is not
+types and the whole answer; on a refused preview also the dressup's traces
+(the preview run once more with MITCAD_DEBUG_RUNOUT and
+MITCAD_TRACE_END_PLANES). Skipped when the folder or the design is not
 there.
 
+Each opening of the design recomputes the refolded sheet, so the rim's
+queries (faces, edges, tangent chains, the volume) are asked of one
+opening, and a reopened design's edges and volume of its reopening
+(mitcad#4858: 23 openings one after another took over five minutes).
+`--part chain|chamfer-picks|fillet-picks|too-big` (repeatable) runs only
+Tangent Chain on, the Chamfer or the Fillet with Tangent Chain off, or the
+refused rounding: each is a ctest of its own
+(cli.sheet_rim_dressup_reported.<part>; mitcad#4915: the Chamfer and the
+Fillet with Tangent Chain off, independent of each other, took up to 327 s
+as one). `--part picks` runs both of them. Each mitcad-cli run prints its
+time and the features that took a second or more.
+
   python3 sheet-rim-dressup-reported-test.py --cli <mitcad-cli> --work <folder>
+                                             [--part chain|picks|chamfer-picks|fillet-picks|too-big]...
 """
 
 import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 
 from reported_designs import check, find_design, load, run
@@ -72,6 +90,9 @@ WALL = "F3:sheet_{side}(3)"  # the sloping wall's caps
 BEND = "F3:sheet_bend_{side}(2)"  # the upper bend's caps
 SIZE = 0.5  # mm
 TOO_BIG = 10.0  # mm, on a 2 mm sheet
+# --part (mitcad#4858): Tangent Chain on, Tangent Chain off, the refusal;
+# Tangent Chain off's Chamfer and Fillet each alone (mitcad#4915).
+PARTS = ("chain", "picks", "too-big", "chamfer-picks", "fillet-picks")
 
 RIM = []  # lines describing the rim, printed on a failure
 
@@ -82,6 +103,25 @@ def explain(message):
     for line in RIM:
         print("  " + line)
     check(False, message)
+
+
+def traces(cli, work, case, design):
+    """The dressup's traces of the preview `case` (its script and request
+    as run() wrote them), run once more with MITCAD_DEBUG_RUNOUT and
+    MITCAD_TRACE_END_PLANES set: printed on a refused preview, so that the
+    log shows where the dressup gave up."""
+    script = os.path.join(work, f"{case}-script.json")
+    asked = os.path.join(work, f"{case}-preview.json")
+    answer = os.path.join(work, f"{case}-traced-answer.json")
+    env = dict(os.environ, MITCAD_DEBUG_RUNOUT="1", MITCAD_TRACE_END_PLANES="1")
+    done = subprocess.run([cli, "run", script, "--open", design, "--preview", asked, answer],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    lines = [line for line in done.stderr.splitlines() if line.startswith(("runout:", "end planes:"))]
+    print(f"The dressup's traces of {case} ({len(lines)} lines):")
+    for line in lines[:300]:
+        print("  " + line)
+    if len(lines) > 300:
+        print(f"  ... {len(lines) - 300} more")
 
 
 def split_edge(name):
@@ -113,17 +153,19 @@ def dot(a, b):
     return sum(a[i] * b[i] for i in range(3))
 
 
-def query(cli, work, case, design, request):
-    _, answer = run(cli, work, case, design, [], query=request)
-    return answer
+VOLUMES = {"query": "bodies", "volumes": True}
 
 
 def rim_of(cli, work, design):
     """The picked edges (the wall's and the upper bend's outer rim on the +
-    side) and the tangent chain they lie in."""
-    faces = query(cli, work, "faces", design, {"query": "faces", "body": BODY, "geometry": True})
-    edges = query(cli, work, "edges", design, {"query": "edges", "body": BODY, "geometry": True})
-    chains = query(cli, work, "chains", design, {"query": "tangent_chains", "body": BODY})
+    side), the tangent chain they lie in and the body's volume, asked of
+    one opening of the design (mitcad#4858: each opening recomputes the
+    refolded sheet)."""
+    _, (faces, edges, chains, bodies) = run(cli, work, "rim", design, [], query=[
+        {"query": "faces", "body": BODY, "geometry": True},
+        {"query": "edges", "body": BODY, "geometry": True},
+        {"query": "tangent_chains", "body": BODY},
+        VOLUMES])
     surface = {}
     for f in faces:
         kind = f.get("surface", "?")
@@ -147,6 +189,7 @@ def rim_of(cli, work, design):
     check(axis is not None and outer is not None,
           f"the upper bend's caps are no cylinders: {[f for f in faces if any('sheet_bend_' in n for n in f.get('names', []))]}")
     picked = {"wall": [], "bend": []}
+    ends = {}
     for e in edges:
         name = e.get("name", "")
         pair = split_edge(name)
@@ -161,16 +204,29 @@ def rim_of(cli, work, design):
             others = [p for p in pair if base_name(p) != cap]
             if caps and others and not is_cap(others[0]):
                 picked[key].append(name)
-    if len(picked["wall"]) != 1 or len(picked["bend"]) != 1:
-        explain(f"not one outer rim edge each of the wall and the upper bend on the {outer} side: {picked}")
-    chosen = [picked["wall"][0], picked["bend"][0]]
+                ends[name] = (e["start"], e["end"], e.get("length", 0.0))
+    # The second Sheet Cut notches the side near the panel, so the wall's
+    # and the bend's rim on that side come in two pieces each: the long
+    # slanted one of the first cut (the reported rim, its bend side faces
+    # free-form) and a short one past the notch. The wall's is the longest;
+    # the bend's is the one meeting it at the bend line.
+    wall = max(picked["wall"], key=lambda n: ends[n][2], default=None)
+    bend = []
+    if wall is not None:
+        bend = [n for n in picked["bend"]
+                if any(dot([a[i] - b[i] for i in range(3)], [a[i] - b[i] for i in range(3)]) < 1e-6
+                       for a in ends[wall][:2] for b in ends[n][:2])]
+    if wall is None or len(bend) != 1:
+        explain(f"not the wall's longest outer rim edge on the {outer} side and one edge of the upper bend "
+                f"meeting it: {picked}")
+    chosen = [wall, bend[0]]
     chain = set(chosen)
     for group in chains.get("chains", []):
         if chosen[0] in group or chosen[1] in group:
             chain |= set(group)
     print(f"the picked edges: {chosen[0]} and {chosen[1]} (the {outer} side), "
           f"their tangent chain {len(chain)} edges")
-    return chosen, chain
+    return chosen, chain, volume_of(bodies)
 
 
 def chamfer(edges, size, chain):
@@ -184,45 +240,47 @@ def fillet(edges, size, chain):
         {"edges": edges, "size": {"type": "constant", "radius": size}, "tangent_chain": chain}]}
 
 
-def volume(cli, work, case, design):
-    bodies = query(cli, work, case, design, {"query": "bodies", "volumes": True})
+def volume_of(bodies):
+    """The body's volume in the answer of the bodies query."""
     for b in bodies if isinstance(bodies, list) else bodies.get("bodies", []):
         if b.get("uid") == BODY:
             return b.get("volume")
     return None
 
 
-def edge_names(cli, work, case, design):
-    return {e.get("name") for e in query(cli, work, case, design, {"query": "edges", "body": BODY})}
-
-
 def builds(cli, work, design, case, definition, name, gone, kept):
     """The preview of `definition` ok, then committed (`name` ok), saved and
     reopened ok: the edges `gone` are no longer in the body, those `kept`
-    still are."""
+    still are. The reopened design's edges and the body's volume are asked
+    of that reopening (one run, mitcad#4858); the volume is returned."""
     command = {"cmd": "add_feature", "def": definition}
     preview, _ = run(cli, work, case, design, [], preview=command)
     if preview.get("status") != "ok":
+        traces(cli, work, case, design)
         explain(f"{case}: the preview is {preview.get('status')}: "
                 f"{json.dumps({k: preview.get(k) for k in ('error', 'error_notice', 'warnings')})}")
     saved = os.path.join(work, f"{case}.mitcad")
     run(cli, work, f"{case}-commit", design, [command, {"expect": {"feature": name, "status": "ok"}}], save=saved)
-    run(cli, work, f"{case}-reopen", saved, [{"expect": {"feature": name, "status": "ok"}}])
-    after = edge_names(cli, work, f"{case}-edges", saved)
+    _, (edges, bodies) = run(cli, work, f"{case}-reopen", saved, [{"expect": {"feature": name, "status": "ok"}}],
+                             query=[{"query": "edges", "body": BODY}, VOLUMES])
+    after = {e.get("name") for e in edges}
     left = sorted(e for e in gone if e in after)
     if left:
         explain(f"{case}: edges not dressed: {left}")
     lost = sorted(e for e in kept if e not in after)
     if lost:
         explain(f"{case}: edges dressed that were not picked (Tangent Chain off): {lost}")
-    return saved
+    return volume_of(bodies)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cli", required=True)
     parser.add_argument("--work", required=True)
+    parser.add_argument("--part", choices=PARTS, action="append",
+                        help="only these parts (each a ctest of its own, mitcad#4858); all without it")
     options = parser.parse_args()
+    parts = options.part or list(PARTS)
     cli = options.cli
     work = os.path.abspath(options.work)
     design = find_design(work, FOLDER, SKIP, ids=(ARCHIVE, DESIGN))
@@ -231,32 +289,39 @@ def main():
     stored = load(design)
     names = [f.get("name") for f in stored.get("features", [])]
     check("SheetRefold1" in names and "SheetCornerRound2" in names, f"the design's features are {names}")
-    picked, chain = rim_of(cli, work, design)
-    before = volume(cli, work, "volume", design)
+    picked, chain, before = rim_of(cli, work, design)
 
-    for case, make, name in (("chamfer-chain", chamfer, "Chamfer1"), ("fillet-chain", fillet, "Fillet1")):
-        saved = builds(cli, work, design, case, make(picked, SIZE, True), name, chain, set())
-        after = volume(cli, work, f"{case}-volume", saved)
-        if before is not None and after is not None:
-            check(after < before, f"{case}: the body's volume {after} is not below {before}")
-        print(f"ok   {name} {SIZE} mm with Tangent Chain on: the {len(chain)} rim edges dressed, "
-              f"previewed, committed, saved and reopened")
+    if "chain" in parts:
+        for case, make, name in (("chamfer-chain", chamfer, "Chamfer1"), ("fillet-chain", fillet, "Fillet1")):
+            after = builds(cli, work, design, case, make(picked, SIZE, True), name, chain, set())
+            if before is not None and after is not None:
+                check(after < before, f"{case}: the body's volume {after} is not below {before}")
+            print(f"ok   {name} {SIZE} mm with Tangent Chain on: the {len(chain)} rim edges dressed, "
+                  f"previewed, committed, saved and reopened")
     for case, make, name in (("chamfer-picks", chamfer, "Chamfer1"), ("fillet-picks", fillet, "Fillet1")):
-        builds(cli, work, design, case, make(picked, SIZE, False), name, set(picked), chain - set(picked))
-        print(f"ok   {name} {SIZE} mm with Tangent Chain off: the two picked edges dressed, "
-              f"the {len(chain) - 2} other edges of their chain kept")
+        # (`picks` both, each also a part of its own, mitcad#4915.)
+        if "picks" in parts or case in parts:
+            builds(cli, work, design, case, make(picked, SIZE, False), name, set(picked), chain - set(picked))
+            print(f"ok   {name} {SIZE} mm with Tangent Chain off: the two picked edges dressed, "
+                  f"the {len(chain) - 2} other edges of their chain kept")
+    if "too-big" not in parts:
+        return 0
 
     # Too big for the 2 mm sheet: refused in words, with its places.
     case = "fillet-too-big"
     preview, _ = run(cli, work, case, design, [],
                      preview={"cmd": "add_feature", "def": fillet(picked, TOO_BIG, True)})
     check(preview.get("status") != "ok", f"{case}: a {TOO_BIG} mm rounding of a 2 mm sheet's rim built")
-    notice = preview.get("error_notice") or {}
+    # (A preview's answer gives the refusal as an error among its
+    # "notices"; a command's result as its "error_notice".)
+    notice = preview.get("error_notice") or next(
+        (n for n in preview.get("notices") or [] if n.get("level") == "error"), {})
     message = notice.get("message") or ""
     check(message, f"{case}: no error notice: {json.dumps(preview)}")
     check(re.search(r"E\{|F\d+:|\d+\.\d{3}", message) is None,
           f"{case}: the message names items or coordinates: {message}")
-    places = [p for p in notice.get("places", []) if p.get("kind") in ("edge", "face") and p.get("body") == BODY]
+    places = [p for p in notice.get("places", [])
+              if p.get("kind") in ("edge", "face") and p.get("body", BODY) == BODY]
     check(places, f"{case}: the error places no edge or face of the body: {json.dumps(notice)}")
     print(f"ok   a {TOO_BIG} mm rounding refused in words, placed on {len(places)} edges and faces: {message}")
     return 0

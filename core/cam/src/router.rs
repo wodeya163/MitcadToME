@@ -100,6 +100,11 @@ pub struct RouterBit {
     /// A bead's step into the faces beside its round.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub quirk: f64,
+    /// The cutting diameter at the bottom of a chamfer or radius-sized
+    /// profile. On older bits the cutting edge starts at the bearing
+    /// (one quirk farther out on a bead).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip_diameter: Option<f64>,
     /// The bearing's diameter; zero: no bearing.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub bearing: f64,
@@ -319,13 +324,19 @@ pub fn reach_below(below: &[f32; BELOW_SAMPLES], radius: f64, h: f64) -> f64 {
         .map_or(0.0, |i| radius * i as f64 / (BELOW_SAMPLES - 1) as f64)
 }
 
-fn positive(value: f64, what: &str) -> Result<(), String> {
+/// `value` above zero, else `refusal`: a whole message per size, chosen by
+/// the caller (mitcad#4798).
+fn positive(value: f64, refusal: &str) -> Result<(), String> {
     if value.is_finite() && value > 0.0 {
         Ok(())
     } else {
-        Err(format!("The router bit's {what} must be above zero."))
+        Err(refusal.to_owned())
     }
 }
+
+const DIAMETER: &str = "The router bit's diameter must be above zero.";
+const CUTTING_LENGTH: &str = "The router bit's cutting length must be above zero.";
+const RADIUS: &str = "The router bit's radius must be above zero.";
 
 impl RouterBit {
     /// The bearing's radius (zero without one).
@@ -333,20 +344,42 @@ impl RouterBit {
         self.bearing.max(0.0) / 2.0
     }
 
+    /// The radius at which the bottom of the cutting edge starts for
+    /// chamfer and radius-sized profiles. The bearing only supplies the
+    /// default when the cutter has no separate tip dimension.
+    fn tip_radius(&self) -> f64 {
+        self.tip_diameter.map_or_else(
+            || {
+                let quirk = if self.profile == RouterProfile::Bead {
+                    self.quirk
+                } else {
+                    0.0
+                };
+                self.bearing_radius() + quirk
+            },
+            |d| d / 2.0,
+        )
+    }
+
     /// What is wrong with the bit, in words.
     pub fn check(&self) -> Result<(), String> {
         if !(self.bearing.is_finite() && self.bearing >= 0.0) {
             return Err("The router bit's bearing diameter must be zero or more.".into());
         }
+        if let Some(tip) = self.tip_diameter
+            && (!tip.is_finite() || tip < 0.0)
+        {
+            return Err("The router bit's tip diameter must be zero or more.".into());
+        }
         let b = self.bearing_radius();
         match self.profile {
             RouterProfile::Straight => {
-                positive(self.diameter, "diameter")?;
-                positive(self.length, "cutting length")?;
+                positive(self.diameter, DIAMETER)?;
+                positive(self.length, CUTTING_LENGTH)?;
             }
             RouterProfile::Dovetail => {
-                positive(self.diameter, "diameter")?;
-                positive(self.length, "cutting length")?;
+                positive(self.diameter, DIAMETER)?;
+                positive(self.length, CUTTING_LENGTH)?;
                 if !(self.angle > 0.0 && self.angle < 45.0) {
                     return Err("A dovetail bit's angle must be between 0 and 45 degrees.".into());
                 }
@@ -360,16 +393,21 @@ impl RouterBit {
                 }
             }
             RouterProfile::Chamfer => {
-                positive(self.diameter, "diameter")?;
+                positive(self.diameter, DIAMETER)?;
+                if self.tip_diameter.is_some_and(|d| d >= self.diameter) {
+                    return Err(
+                        "The chamfer bit's tip must be narrower than its cutting diameter.".into(),
+                    );
+                }
                 if !(self.angle > 0.0 && self.angle < 90.0) {
                     return Err("A chamfer bit's angle must be between 0 and 90 degrees.".into());
                 }
             }
             RouterProfile::Roundover | RouterProfile::Cove | RouterProfile::Ogee => {
-                positive(self.radius, "radius")?;
+                positive(self.radius, RADIUS)?;
             }
             RouterProfile::Bead => {
-                positive(self.radius, "radius")?;
+                positive(self.radius, RADIUS)?;
                 if !(self.quirk.is_finite() && self.quirk >= 0.0) {
                     return Err("A beading bit's quirk must be zero or more.".into());
                 }
@@ -431,7 +469,7 @@ impl RouterBit {
     /// How high the profile is: where it reaches its full diameter (a
     /// straight or dovetail bit's cutting length).
     pub fn profile_height(&self) -> f64 {
-        let b = self.bearing_radius();
+        let b = self.tip_radius();
         match self.profile {
             RouterProfile::Straight | RouterProfile::Dovetail => self.length,
             RouterProfile::Chamfer => {
@@ -468,7 +506,7 @@ impl RouterBit {
     /// in order. Arcs are a quarter turn or less, and h never falls along
     /// it.
     pub fn envelope(&self) -> Vec<BitSegment> {
-        let b = self.bearing_radius();
+        let b = self.tip_radius();
         let rho = self.radius;
         let line = |start: [f64; 2], end: [f64; 2]| BitSegment::Line { start, end };
         let mut out = match self.profile {
@@ -514,13 +552,13 @@ impl RouterBit {
             RouterProfile::Bead => {
                 let q = self.quirk;
                 let mut pieces = vec![BitSegment::Arc {
-                    start: [b + q, 0.0],
-                    end: [b + q + rho, rho],
-                    center: [b + q + rho, 0.0],
+                    start: [b, 0.0],
+                    end: [b + rho, rho],
+                    center: [b + rho, 0.0],
                     ccw: false,
                 }];
                 if q > 0.0 {
-                    pieces.push(line([b + q + rho, rho], [b + q + rho, rho + q]));
+                    pieces.push(line([b + rho, rho], [b + rho, rho + q]));
                 }
                 pieces
             }
@@ -622,7 +660,7 @@ impl RouterBit {
         true
     }
 
-    /// Whether `other` cuts as this bit does: the same profile, bearing and
+    /// Whether `other` cuts as this bit does: the same profile and
     /// the sizes that profile has (within a micrometre, a thousandth of a
     /// degree); the cutting length may differ, as long as each reaches the
     /// depth of the cut.
@@ -646,7 +684,16 @@ impl RouterBit {
                         .all(|(a, b)| same(a[0], b[0]) && same(a[1], b[1]))
             }
         };
-        self.profile == other.profile && sizes && same(self.bearing, other.bearing)
+        self.profile == other.profile
+            && sizes
+            && (!(self.profile.sized_by_radius() || self.profile == RouterProfile::Chamfer)
+                || same(self.tip_radius() * 2.0, other.tip_radius() * 2.0))
+    }
+
+    /// Whether the tool can follow the modelled centre line: an equal
+    /// cutting profile and no bearing protruding beyond the modelled guide.
+    pub fn can_machine_with(&self, tool: &RouterBit) -> bool {
+        self.same_cutter(tool) && tool.bearing <= self.bearing + 1e-3
     }
 
     /// The cutter seen from below (mitcad#2604, step 7): at each of
@@ -685,6 +732,37 @@ mod tests {
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-9
+    }
+
+    #[test]
+    fn cnc_bits_match_the_modelled_cutting_edge_without_a_guide_bearing() {
+        for profile in [
+            RouterProfile::Chamfer,
+            RouterProfile::Roundover,
+            RouterProfile::Cove,
+            RouterProfile::Ogee,
+            RouterProfile::Bead,
+        ] {
+            let model = RouterBit {
+                profile,
+                diameter: 30.0,
+                radius: 5.0,
+                angle: 45.0,
+                quirk: 1.0,
+                bearing: 10.0,
+                ..RouterBit::default()
+            };
+            let cnc = RouterBit {
+                tip_diameter: Some(model.envelope()[0].start()[0] * 2.0),
+                bearing: 0.0,
+                ..model.clone()
+            };
+            cnc.check().unwrap();
+            assert!(model.can_machine_with(&cnc), "{profile:?}");
+            assert_eq!(cnc.envelope(), model.envelope());
+            assert_eq!(cnc.heights_below(), model.heights_below());
+            assert!(!cnc.can_machine_with(&model));
+        }
     }
 
     #[test]

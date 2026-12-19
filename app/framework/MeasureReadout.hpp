@@ -12,8 +12,10 @@
 //     kComponentTolerance is left out;
 //   - the marks "1" and "2" at the distance's first and second point;
 //   - callouts: a name tag and a value for each shown segment and the main
-//     distance on a thin leader to the segment's middle, and one for the
-//     last pick at its click.
+//     distance on a thin leader to the segment's middle, one for the Axis
+//     distance at its dashed segment's middle (mitcad#5213), and one for
+//     each pick at its click ("pick1", "pick2"; mitcad#5213: the first
+//     pick's stays after the second).
 //
 // Plain Qt Core and OCCT's points, without the view: InspectCommands
 // builds it, view/MeasureReadoutOverlay draws it and takes the mouse on it,
@@ -23,6 +25,7 @@
 #include <optional>
 #include <vector>
 
+#include <QFont>
 #include <QHash>
 #include <QPointF>
 #include <QRectF>
@@ -32,6 +35,7 @@
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 
+#include "AlignedValues.hpp"
 #include "LengthUnits.hpp"
 #include "Theme.hpp"
 
@@ -55,8 +59,9 @@ struct MeasureReadoutRow {
 };
 
 struct MeasureCallout {
-  // Which callout it is ("distance", "dx", "dy", "dz", "pick"): its place
-  // on the screen is kept by it while the measurement is shown.
+  // Which callout it is ("distance", "dx", "dy", "dz", "axis", "pick1",
+  // "pick2"): its place on the screen is kept by it while the measurement
+  // is shown.
   QString key;
   // Where its leader points, in the design.
   gp_Pnt anchor;
@@ -116,6 +121,13 @@ int retainedComponents(const std::array<MeasureComponent, 3>& components);
 void addDistanceReadout(MeasureReadout& readout, const gp_Pnt& p, const gp_Pnt& q, const MeasureReadoutRow& distance,
                         const std::array<MeasureComponent, 3>& components);
 
+// Adds the Axis distance's callout (mitcad#5213), keyed "axis": its row on
+// a leader to the middle of the dashed axis-distance segment from `p` to
+// `q`, at the one point where the axes coincide (0); never a component, so
+// Show Δx Δy Δz in the View does not hide it. Added beside the main
+// distance's callouts, which stay the main value.
+void addAxisReadout(MeasureReadout& readout, const gp_Pnt& p, const gp_Pnt& q, const MeasureReadoutRow& axis);
+
 // Placing the callouts on the screen (MeasureReadoutOverlay): each box
 // near its anchor, inside `view` and clear of the boxes placed before it,
 // preferably on the side away from `away` (the middle of the measured
@@ -134,5 +146,32 @@ std::vector<QRectF> placeCallouts(const std::vector<CalloutBox>& boxes, const QR
 // How far `at` is from the segment `a`–`b` (the lines' hover,
 // MeasureReadoutOverlay).
 double distanceToSegment(const QPointF& at, const QPointF& a, const QPointF& b);
+
+// A callout's rows laid out in a font (mitcad#4540, the callouts of
+// MeasureReadoutOverlay): the names in a column of tags, the values beside
+// them in one field on one decimal axis (AlignedValues: tabular digits,
+// the units in a column of their own, a sign left of its digits). Where
+// `room` (the view's width for it) is too narrow for both, each value goes
+// under its name and is drawn as plain text, the box as wide as the wider
+// of a tag and a value (the stacked fallback, as before).
+struct CalloutRowsLayout {
+  double tagWidth = 0.0;   // the tags' column, `pad` on both sides included
+  double valueWidth = 0.0; // the values' field, `pad` on both sides included
+  double line = 0.0;       // a row's height: the font's and `pad` above and below
+  AlignedBlock block;      // the values on their axis, from the field's left edge plus `pad`
+  bool stacked = false;
+  QSizeF size;             // the callout's box
+};
+CalloutRowsLayout layoutCalloutRows(const std::vector<MeasureReadoutRow>& rows, const QFont& font, double room,
+                                    double pad, double rowGap);
+
+// Measure's "Also show in inches" ("… in millimeters" in an imperial
+// design; mitcad#4288, the check in Measure's panel under Show Δx Δy Δz in
+// the View): off unless the user turned it on, kept in the local settings
+// ("measure/show_other_unit") across Measure's runs and the app's starts.
+// Measure's lengths, areas and volumes then read "25.4 mm (1.000 in)"
+// (LengthFormat::otherUnit), in the panel, in the view and in the history.
+bool measureOtherUnitSetting();
+void setMeasureOtherUnitSetting(bool shown);
 
 } // namespace mitcad

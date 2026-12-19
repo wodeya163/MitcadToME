@@ -3,6 +3,7 @@
 # check-all sources: app/sketch/SketchPalette.cpp app/sketch/SketchPalette.hpp app/sketch/PaletteFamilyButton.cpp
 # check-all sources: app/sketch/PaletteFamilyButton.hpp app/sketch/PaletteCreateTools.cpp app/framework/ToolVariants.cpp
 # check-all sources: app/framework/ToolVariants.hpp app/framework/Ribbon.cpp app/resources/layout/default.json
+# check-all sources: app/MainWindowSketchCycle.cpp
 # The Sketch Palette's tool families (mitcad#3202, GitHub
 # mitcad/Mitcad#750), in an empty design, in the Floating and the Docked
 # layout:
@@ -16,7 +17,9 @@
 #      Line and shows checked while it is on.
 #   4. Another tool started (R), the selection changed (Ctrl+A) and another
 #      family's variant chosen (3-Point Circle) keep Lines' choice; the
-#      toolbar keeps its configured Line while not shared.
+#      toolbar takes no choice while not shared: its Circles shows 3-Point
+#      Circle only while it runs (mitcad#4711), Center Diameter Circle again
+#      after it.
 #   5. Share variants with toolbar: the toolbar's Lines split button shows
 #      Midpoint Line at once; a variant chosen from the toolbar's Arcs
 #      submenu becomes the palette's too.
@@ -37,6 +40,13 @@ no_new_line() {
   echo "ok   $2"
 }
 
+# split_shown path: the variant the newest "Ribbon split <path> shows <id>"
+# line names, once the events are handled.
+split_shown() {
+  ui_sync
+  grep "^Ribbon split $1 shows " "$UI_LOG" | tail -1 | sed 's/.* shows //'
+}
+
 # section_y line title: the top of a section in a "Palette section places:
 # Create 380, Modify 466, …" line.
 section_y() {
@@ -46,14 +56,13 @@ section_y() {
 # reveal name button: the palette scrolled by the wheel (button 5 down, 4
 # up) over its scroll bar, at the right of its view (over the view the
 # wheel could turn the Dimension text drop-down), until "<name> at x,y" is
-# the newest place logged for it (the palette logs its places again as it
-# scrolls; a short Floating card shows only part of it).
+# the newest place logged for it and that point is inside the view. A family
+# button can be partly visible while its menu corner is below the view.
 reveal() {
-  local last view vxy vsize vx vy vw vh
+  local last point px py view vxy vsize vx vy vw vh
   for _ in $(seq 1 30); do
     ui_sync
     last=$(grep -F -e "$1 at " -e "$1 out of sight" "$UI_LOG" | tail -1)
-    [[ $last == *" at "* ]] && return 0
     view=$(grep -E '^Palette view at ' "$UI_LOG" | tail -1)
     [ -n "$view" ] || ui_fail "no Palette view line in the log"
     read -r _ _ _ vxy _ vsize <<< "$view"
@@ -61,6 +70,12 @@ reveal() {
     vy=${vxy#*,}
     vw=${vsize%x*}
     vh=${vsize#*x}
+    if [[ $last == *" at "* ]]; then
+      point=${last##* }
+      px=${point%,*}
+      py=${point#*,}
+      ((px >= vx && px < vx + vw && py >= vy && py < vy + vh)) && return 0
+    fi
     xdotool mousemove $((X + (vx + vw + 4) * UI_SCALE)) $((Y + (vy + vh / 2) * UI_SCALE)) click "$2"
     sleep 0.3
   done
@@ -85,6 +100,7 @@ menu_down() {
 # button's corner, the entry chosen with the keys.
 family_choose() {
   local before menu
+  reveal "Palette paletteFamily_$1 corner" 5
   before=$(grep -c "^Palette family menu $1 (click): " "$UI_LOG")
   ui_click_logged "Palette paletteFamily_$1 corner"
   for _ in $(seq 1 25); do
@@ -158,7 +174,7 @@ for layout in floating docked; do
   ui_expect_new "Palette family Lines: line" "the Lines button shows Line, the layout's default"
   ui_expect_new "Palette Modify: 4 buttons in 1 rows of 4" "Modify on one row"
   ui_expect_new "Palette buttons clipped: none" "no button is clipped"
-  ui_expect_new "Palette paletteFamily_Lines corner at" "the Lines button's corner is placed"
+  ui_expect_new "Palette view at " "the palette's scroll area is placed"
   # The sections' tops in the palette, whether the card's view shows them
   # or they lie below it, to be scrolled to.
   ui_expect_new "Palette section places: Create " "the sections' places are logged"
@@ -175,9 +191,7 @@ for layout in floating docked; do
   echo "ok   Modify sits between Create and Constraints, the options below the groups"
 
   echo "--- 2. The menu opens when the pointer rests on the corner"
-  # The corner where it is now: the palette logs it again whenever the button
-  # moves (mitcad#3403), and the sync waits for that log.
-  ui_sync
+  reveal "Palette paletteFamily_Lines corner" 5
   ui_mark
   ui_step "pointer on the Lines corner"    xdotool mousemove $(ui_logged_at "Palette paletteFamily_Lines corner")
   ui_expect_new "Palette family menu Lines (hover): Line | Midpoint Line" "the menu opened on the rest"
@@ -211,7 +225,13 @@ for layout in floating docked; do
   ui_expect_new "Palette family Circles: circle_3pt" "the Circles button shows 3-Point Circle"
   ui_step "end the tool (Esc)"             ui_key Escape
   no_new_line "Palette family Lines: " "Lines keeps Midpoint Line"
-  no_new_line "Ribbon split SKETCH/CREATE/" "the toolbar keeps its configured defaults"
+  no_new_line "Ribbon variant chosen " "the toolbar takes no choice while not shared"
+  # The toolbar's Circles showed 3-Point Circle only while it ran
+  # (mitcad#4711), its configured default again once it ended.
+  ui_expect_new "Ribbon split SKETCH/CREATE/Circles shows sketch.circle_3pt" "the toolbar's Circles showed the running tool"
+  [ "$(split_shown SKETCH/CREATE/Circles)" = sketch.circle ] ||
+    ui_fail "the toolbar's Circles shows $(split_shown SKETCH/CREATE/Circles), not its configured default, after the tool"
+  echo "ok   the toolbar's Circles shows its configured default again"
   place_current Lines
   ui_mark
   ui_step "the Lines button"               ui_click_logged "Palette paletteFamily_Lines"

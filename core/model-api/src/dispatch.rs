@@ -91,11 +91,11 @@ pub(super) trait DispatchOps<K: Kernel> {
     /// The families of commands besides the document's own (`Command`,
     /// which takes every other name, so that its error lists its commands
     /// for an unknown one). A new family is one row here.
-    fn command_families() -> [CommandFamily<K>; 60];
+    fn command_families() -> [CommandFamily<K>; 68];
 }
 
 impl<K: Kernel> DispatchOps<K> for Document<K> {
-    fn command_families() -> [CommandFamily<K>; 60] {
+    fn command_families() -> [CommandFamily<K>; 68] {
         [
             // Gears: the motion link of a mesh (mitcad#472, `gears.rs`),
             // run as the `add_motion_link` worked out from the gears. It has
@@ -632,6 +632,78 @@ impl<K: Kernel> DispatchOps<K> for Document<K> {
                     super::body_clone::run(doc, parse(value, "command")?)
                 },
             },
+            // The texture sets fetched for library appearances
+            // (mitcad#4092, `library_textures.rs`).
+            CommandFamily {
+                names: super::library_textures::LibraryTextureCommand::NAMES,
+                prefix: None,
+                run: |doc: &mut Self, value: Value| -> Result<Value, ApiError> {
+                    super::library_textures::run(doc, parse(value, "command")?)
+                },
+            },
+            // Copied bodies pasted into this design (mitcad#4094,
+            // `body_paste.rs`).
+            CommandFamily {
+                names: super::body_paste::BodyPasteCommand::NAMES,
+                prefix: None,
+                run: |doc: &mut Self, value: Value| -> Result<Value, ApiError> {
+                    super::body_paste::run(doc, parse(value, "command")?)
+                },
+            },
+            // Thread libraries of one's own (mitcad#4520,
+            // `thread_library.rs`): a namespace of their own.
+            CommandFamily {
+                names: super::thread_library::ThreadLibraryCommand::NAMES,
+                prefix: Some("thread_library."),
+                run: |doc: &mut Self, value: Value| -> Result<Value, ApiError> {
+                    super::thread_library::run(doc, parse(value, "thread library command")?)
+                },
+            },
+            // Where a sketch of a component placed several times was made
+            // (mitcad#4478, `sketch_places.rs`).
+            CommandFamily {
+                names: super::sketch_places::SketchPlaceCommand::NAMES,
+                prefix: None,
+                run: |doc: &mut Self, value: Value| -> Result<Value, ApiError> {
+                    super::sketch_places::run(doc, parse(value, "command")?)
+                },
+            },
+            // Move to User Parameters of any model parameter (mitcad#4788,
+            // `parameter_moves.rs`).
+            CommandFamily {
+                names: super::parameter_moves::ParameterMoveCommand::NAMES,
+                prefix: None,
+                run: |doc: &mut Self, value: Value| -> Result<Value, ApiError> {
+                    super::parameter_moves::run(doc, parse(value, "command")?)
+                },
+            },
+            // A project's design policy in an open design (mitcad#4973,
+            // `project_policy.rs`).
+            CommandFamily {
+                names: super::project_policy::ProjectPolicyCommand::NAMES,
+                prefix: None,
+                run: |doc: &mut Self, value: Value| -> Result<Value, ApiError> {
+                    super::project_policy::run(doc, parse(value, "command")?)
+                },
+            },
+            // Optimize Design: the removal of unused resources (mitcad#5143,
+            // `unused_resources.rs`).
+            CommandFamily {
+                names: super::unused_resources::UnusedResourcesCommand::NAMES,
+                prefix: None,
+                run: |doc: &mut Self, value: Value| -> Result<Value, ApiError> {
+                    super::unused_resources::run(doc, parse(value, "command")?)
+                },
+            },
+            // The window's movement level of components (mitcad#5279,
+            // `movement_levels.rs`).
+            CommandFamily {
+                names: super::movement_levels::MovementLevelCommand::NAMES,
+                prefix: None,
+                run: |doc: &mut Self, value: Value| -> Result<Value, ApiError> {
+                    super::movement_levels::run(doc, parse(value, "command")?)
+                },
+            },
         ]
     }
 }
@@ -773,7 +845,7 @@ mod tests {
             "{error}"
         );
         assert!(
-            error.ends_with("`set_print_orientation`, `set_bend_order`"),
+            error.ends_with("`set_bend_order`, `set_body_grain`"),
             "{error}"
         );
         let error = doc

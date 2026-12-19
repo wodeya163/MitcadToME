@@ -195,6 +195,43 @@ inline bool activationExpandsTarget(ComponentActivationAction action) {
 bool browserLinkedRowEditInPlace();
 void setBrowserLinkedRowEditInPlace(bool on);
 
+// The room of the History list's rows (mitcad#4121, GitHub
+// mitcad/Mitcad#1384, Preferences > Display > History list row spacing),
+// the same three heights as the Browser's rows (BrowserRowSpacing,
+// spacedBrowserRowHeight) and independent of them: Standard, the default,
+// the rows as they always were; Compact shows more rows in a short list;
+// Comfortable gives roomier rows. Every window's History list follows a
+// change at once (TimelineHistoryList::setRowSpacing). The settings value
+// is the Browser's word ("compact", "standard", "comfortable"); an unknown
+// value is Standard.
+// The saved choice (settings "timeline/historyRowSpacing"), Standard
+// without one.
+BrowserRowSpacing historyRowSpacing();
+// Saves the choice and tells every window's History list
+// (historyRowSpacingChanged) when it changed; Restore Defaults saves
+// Standard.
+void setHistoryRowSpacing(BrowserRowSpacing spacing);
+
+// Where a sketch's work steps show (mitcad#5214, GitHub mitcad/Mitcad#1705,
+// Preferences › Display › Sketch steps): InPlace, the default, shows them
+// in the timeline's place while a sketch is edited (the timeline out of
+// sight meanwhile, as it always was); Above keeps the timeline in its place,
+// the edited sketch marked in it, and shows the steps above it, and outside
+// sketch mode shows a sketch's steps above its cell or row while the
+// pointer rests on it or while it is the one sketch selected in the
+// timeline (MainWindowSketchSteps.cpp). Every window follows a change at
+// once.
+enum class SketchStepsPlace { InPlace, Above };
+// The choice's settings value ("in-place", "above") and back; an unknown
+// value is InPlace.
+QString sketchStepsPlaceId(SketchStepsPlace place);
+SketchStepsPlace sketchStepsPlaceFromId(const QString& id);
+// The saved choice (settings "timeline/sketchSteps"), InPlace without one.
+SketchStepsPlace sketchStepsPlace();
+// Saves the choice and tells every window (sketchStepsPlaceChanged) when it
+// changed; Restore Defaults saves InPlace.
+void setSketchStepsPlace(SketchStepsPlace place);
+
 // Tells the windows' Browsers that the preference changed.
 class BrowserPreferencesNotifier : public QObject {
   Q_OBJECT
@@ -226,6 +263,12 @@ signals:
   // Edit in Place from a linked component's row was turned on or off
   // (mitcad#3617), read again with browserLinkedRowEditInPlace().
   void linkedRowEditChanged();
+  // The History list rows' spacing changed (mitcad#4121), read again with
+  // historyRowSpacing().
+  void historyRowSpacingChanged();
+  // Where a sketch's work steps show changed (mitcad#5214), read again
+  // with sketchStepsPlace().
+  void sketchStepsPlaceChanged();
 };
 
 } // namespace mitcad

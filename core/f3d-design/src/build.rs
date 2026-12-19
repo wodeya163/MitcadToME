@@ -54,6 +54,8 @@ mod boards;
 mod mirror_component;
 // Side face names of extrusions and revolutions, items' operations (mitcad#3998).
 mod side_faces;
+// Fillets and chamfers without parameters, full rounds (mitcad#4375).
+mod fixed_dressups;
 
 /// Helpers for the decoder's tests.
 #[cfg(test)]
@@ -84,6 +86,67 @@ fn count_ref(value: u32) -> Reference {
         unit: Some(String::new()),
         ..ParameterRef::default()
     })
+}
+
+/// A factor that is no parameter (a scale's stored factor), as a unitless
+/// value.
+fn factor_ref(value: f64) -> Reference {
+    Reference::Parameter(ParameterRef {
+        expression: Some(value.to_string()),
+        value: Some(value),
+        unit: Some(String::new()),
+        ..ParameterRef::default()
+    })
+}
+
+/// The factors along X, Y and Z a scale ([`classes::SCALE`]) stores in its
+/// own record (mitcad#4376), for a scale whose factors are no parameters
+/// *(cadmpeg's format description)*: the matrix form's
+/// ([`scale_matrix_factors`]), else the positive `f64` uniform factor right
+/// after the root part (the legacy forms', the counted-group form's and the
+/// modern uniform form's; the root part's attribute flag and empty count
+/// are the modern form's factor kind word). `None` where neither reads.
+fn scale_stored_factors(seg: &Segment, id: u64) -> Option<[f64; 3]> {
+    let d = seg.data_of(id);
+    let root = seg.root_part(d)?;
+    scale_matrix_factors(seg, d, root.end).or_else(|| {
+        // (A matrix form that does not read leaves a subnormal here.)
+        let f = f64_at(d, root.end)?;
+        (f.is_normal() && f > 0.0).then_some([f; 3])
+    })
+}
+
+/// A matrix scale's factors, from `start` (after the root part): `u32
+/// word | u32 n` (n > 0) `| n refs` (the body groups) `| ref` (the
+/// centre) `|` four optional slots (uniform, X, Y, Z: `u8 0` or a
+/// reference) `| u8 0 | f64[16]` (row-major) and a null GUID (`u32 36`).
+/// The matrix's diagonal holds the factors, each positive and finite; its
+/// other basis entries are zero and its last row `(0, 0, 0, 1)`.
+fn scale_matrix_factors(seg: &Segment, d: &[u8], start: usize) -> Option<[f64; 3]> {
+    let n = u32_at(d, start + 4).filter(|&n| (1..=1000).contains(&n))?;
+    let mut p = start + 8;
+    for _ in 0..=n {
+        p = seg.ref_at(d, p)?.end;
+    }
+    for _ in 0..4 {
+        p = match *d.get(p)? {
+            0 => p + 1,
+            _ => seg.ref_at(d, p)?.end,
+        };
+    }
+    if *d.get(p)? != 0 {
+        return None;
+    }
+    let m = f64s_at(d, p + 1, 16)?;
+    if u32_at(d, p + 1 + 128) != Some(36) {
+        return None;
+    }
+    let diagonal = [m[0], m[5], m[10]];
+    let basis = [m[1], m[2], m[4], m[6], m[8], m[9]];
+    let ok = diagonal.iter().all(|s| s.is_finite() && *s > 0.0)
+        && basis.iter().all(|x| *x == 0.0)
+        && m[12..16] == [0.0, 0.0, 0.0, 1.0];
+    ok.then_some(diagonal)
 }
 
 /// `(slot, value)` of a feature's integer inputs ([`INT_HOLDER`]), by slot.
@@ -184,6 +247,11 @@ fn edge_input(seg: &Segment, input: u64) -> Option<Reference> {
             .map(|f| f.into_iter().map(|i| i as i64).collect())
             .collect()
     });
+    // A program that is not the standard structured tail, for the
+    // fallback proofs of its topology (mitcad#4386).
+    let program = mitcad_f3d_names::recipe_program::words(&details.tail)
+        .filter(|w| mitcad_f3d_names::recipe_program::standard(w).is_none())
+        .map(|w| w.into_iter().map(i64::from).collect());
     let recipe = details.recipe;
     Some(Reference::Edge(Box::new(Fingerprint {
         object_type: Some("BRepEdge".to_owned()),
@@ -192,6 +260,7 @@ fn edge_input(seg: &Segment, input: u64) -> Option<Reference> {
             recipe: Some(recipe.kind),
             entities: Some(recipe.entities),
             end_faces,
+            program,
             // The edge's curve as the input saw it (mitcad#306).
             curves: super::curve::of_input(seg, input).map(|c| {
                 c.iter()
@@ -204,6 +273,74 @@ fn edge_input(seg: &Segment, input: u64) -> Option<Reference> {
         }),
         ..Fingerprint::default()
     })))
+}
+
+/// A member of a fillet's or chamfer's group of edges or faces: its edge or
+/// face input, else (its recipe does not decode, or it has none: a compact
+/// persistent identity) an edge input marked `undecoded` with what the
+/// decoder reads of it (mitcad#4386): the program after its recipe's type,
+/// its lineage key and its document. Such a member keeps its group's other
+/// members; [`park_undecoded`] puts the set aside for the inputs' pass,
+/// which proves its edge or leaves the set without edges as before. Every
+/// member carries its lineage key (`_f3d.lineage`), which binds the item's
+/// history where several hold its state.
+fn member_input(seg: &Segment, input: u64) -> Reference {
+    let mut r = edge_input(seg, input)
+        .or_else(|| face_input(seg, input))
+        .unwrap_or_else(|| undecoded_member(seg, input));
+    if let Reference::Edge(fp) | Reference::Face(fp) = &mut r
+        && let Some(f) = fp.f3d.as_mut()
+        && f.lineage.is_none()
+    {
+        f.lineage = recipe::lineage_key(seg, input).map(Vec::from);
+    }
+    r
+}
+
+/// [`member_input`]'s marked edge input.
+fn undecoded_member(seg: &Segment, input: u64) -> Reference {
+    let program = recipe::edge_program_of_input(seg, input);
+    Reference::Edge(Box::new(Fingerprint {
+        object_type: Some("BRepEdge".to_owned()),
+        f3d: Some(FingerprintF3d {
+            object_id: Some(input),
+            recipe: program.is_some().then(|| "edge".to_owned()),
+            program: program.map(|w| w.into_iter().map(i64::from).collect()),
+            lineage: recipe::lineage_key(seg, input).map(Vec::from),
+            document: recipe::owner_guid(seg, input),
+            context: decode::slot_contexts(seg).get(&input).copied(),
+            undecoded: Some(true),
+            ..FingerprintF3d::default()
+        }),
+        ..Fingerprint::default()
+    }))
+}
+
+/// Whether an input is [`member_input`]'s marked one.
+pub(crate) fn is_undecoded(r: &Reference) -> bool {
+    matches!(r, Reference::Edge(fp)
+        if fp.f3d.as_ref().is_some_and(|f| f.undecoded == Some(true)))
+}
+
+/// The key under which a set keeps its members while one does not decode
+/// ([`park_undecoded`]).
+pub(crate) const PARKED_MEMBERS: &str = "_f3d_members";
+
+/// A fillet's or chamfer's sets with a member that does not decode
+/// ([`member_input`]) keep their members under [`PARKED_MEMBERS`] and have
+/// no edges, as a set with such a member had before (mitcad#4386): a dump
+/// read without the inputs' pass is as it was, and the pass
+/// (`inputs::unpark_members`) takes them back.
+fn park_undecoded(sets: &mut [EdgeSet]) {
+    for s in sets {
+        if s.edges.iter().flatten().any(is_undecoded) {
+            let members = s.edges.take().unwrap_or_default();
+            s.other.insert(
+                PARKED_MEMBERS.to_owned(),
+                serde_json::to_value(&members).expect("serializes"),
+            );
+        }
+    }
 }
 
 /// A construction plane's or point's definition code: after the root part a
@@ -294,6 +431,61 @@ fn extrude_extent_kinds(ex: &decode::ExtrudeFields, x: &mut ExtrudeDetail) {
             side.is_symmetric = Some(false);
         }
     }
+}
+
+/// The prologue of a replace face (mitcad#4376, [`classes::REPLACE_FACE`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ReplaceFacePrologue {
+    /// The faces tangent to those replaced are replaced too.
+    chain: bool,
+    /// The input slots of the replacement, in order.
+    replacement: Vec<u64>,
+    /// The input slots of the faces replaced, in order.
+    replaced: Vec<u64>,
+}
+
+/// Reads a replace face's prologue *(cadmpeg's format description; the
+/// reference models)*: after the header `u8 0` (no root references), a
+/// flag (`0`, or `1` and a `u32` word), `u8 tangent chain`, `u32 n | n
+/// refs` (the replacement's slots), `u32 m | m refs` (the replaced faces'
+/// slots) and a null GUID (`u32 36 | 36 UTF-16 units`). `None` where any
+/// of it does not read so.
+fn replace_face_prologue(seg: &Segment, id: u64) -> Option<ReplaceFacePrologue> {
+    let d = seg.data_of(id);
+    let he = header_end(d)?;
+    if *d.get(he)? != 0 {
+        return None;
+    }
+    let mut p = match *d.get(he + 1)? {
+        0 => he + 2,
+        1 => he + 6,
+        _ => return None,
+    };
+    let chain = match *d.get(p)? {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    p += 1;
+    let mut runs = [Vec::new(), Vec::new()];
+    for run in &mut runs {
+        let n = u32_at(d, p).filter(|&n| n <= 1000)?;
+        p += 4;
+        for _ in 0..n {
+            let r = seg.ref_at(d, p)?;
+            run.push(r.id);
+            p = r.end;
+        }
+    }
+    if u32_at(d, p) != Some(36) {
+        return None;
+    }
+    let [replacement, replaced] = runs;
+    Some(ReplaceFacePrologue {
+        chain,
+        replacement,
+        replaced,
+    })
 }
 
 /// A face input as a reference: a face fingerprint with the face's names
@@ -647,11 +839,23 @@ fn rigid_matrix(d: &[u8]) -> Option<Mat4> {
 /// that [`super::inputs`] turns into the face's edges), 9 a face that the
 /// next group's edges repeat (left out). A group without holders goes with
 /// the next group that has some (`B e.. B f.. H H`: edges and a face of one
-/// set; `H B f.. B f.. H`).
-fn edge_groups(seg: &Segment, inputs: &[Option<u64>]) -> Vec<(Option<Vec<Reference>>, Vec<u64>)> {
+/// set; `H B f.. B f.. H`). Holders before every group, where no group has
+/// holders after it (`H H B e.. B f..`, mitcad#3992), are the holders of
+/// all the groups as one set. With `face_groups` (a fillet's), a group of
+/// faces (16) without holders after the one group of edges (8) with them,
+/// the scope's only two groups, is the face group of the same selection set
+/// (`B e.. H B f..`, mitcad#4375): both take the set's size. A chamfer's
+/// face groups do not take its size and stay groups of their own.
+fn edge_groups(
+    seg: &Segment,
+    inputs: &[Option<u64>],
+    face_groups: bool,
+) -> Vec<(Option<Vec<Reference>>, Vec<u64>)> {
     // (Edges, holders, what the set input selects.)
     type Group = (Option<Vec<Reference>>, Vec<u64>, Option<u32>);
     let mut groups: Vec<Group> = Vec::new();
+    // Holders before the first set input (`H H B e.. B f..`, mitcad#3992).
+    let mut leading: Vec<u64> = Vec::new();
     for &i in inputs.iter().flatten() {
         match seg.guid_of(i) {
             Some(BODY_INPUT) => groups.push((Some(Vec::new()), Vec::new(), set_selects(seg, i))),
@@ -660,23 +864,50 @@ fn edge_groups(seg: &Segment, inputs: &[Option<u64>]) -> Vec<(Option<Vec<Referen
                     if g.2 == Some(9) {
                         continue;
                     }
-                    let entity = edge_input(seg, i).or_else(|| face_input(seg, i));
-                    g.0 = match (g.0.take(), entity) {
-                        (Some(mut v), Some(e)) => {
-                            v.push(e);
-                            Some(v)
-                        }
-                        _ => None,
-                    };
+                    // (A member that does not decode is kept, marked:
+                    // mitcad#4386.)
+                    let entity = member_input(seg, i);
+                    if let Some(v) = g.0.as_mut() {
+                        v.push(entity);
+                    }
                 }
             }
-            Some(PARAMETER_HOLDER) => {
-                if let Some(g) = groups.last_mut() {
-                    g.1.push(i);
-                }
-            }
+            Some(PARAMETER_HOLDER) => match groups.last_mut() {
+                Some(g) => g.1.push(i),
+                None => leading.push(i),
+            },
             _ => {}
         }
+    }
+    // Holders that come before every group, where no group has holders of
+    // its own: the holders of the groups' one set (the last group's, which
+    // the others join below).
+    if !leading.is_empty()
+        && groups.iter().all(|g| g.1.is_empty())
+        && let Some(last) = groups.last_mut()
+    {
+        last.1 = leading;
+    }
+    // A fillet's edge group with holders and its face group after it
+    // without (mitcad#4375): one set. (Groups of a face the next group
+    // repeats, 9, hold nothing.)
+    let selections: Vec<usize> = (0..groups.len())
+        .filter(|&k| groups[k].2 != Some(9))
+        .collect();
+    if face_groups
+        && let [a, b] = selections.as_slice()
+        && groups[*a].2 == Some(8)
+        && groups[*b].2 == Some(16)
+        && !groups[*a].1.is_empty()
+        && groups[*b].1.is_empty()
+        && groups[*b + 1..].iter().all(|g| g.1.is_empty())
+    {
+        let faces = groups[*b].0.take();
+        groups[*a].0 = groups[*a].0.take().zip(faces).map(|(mut x, y)| {
+            x.extend(y);
+            x
+        });
+        groups.remove(*b);
     }
     // Groups without holders joined to the next one with holders.
     let mut out: Vec<(Option<Vec<Reference>>, Vec<u64>)> = Vec::new();
@@ -934,6 +1165,46 @@ fn plane_light_bulb(seg: &Segment, feature: u64) -> Option<LightBulb> {
     found
 }
 
+/// A construction plane's geometry, from the plane objects (`8D424E29`)
+/// its data refers to: first those that refer back to the feature (its
+/// own plane object, as its light bulb is found, [`plane_light_bulb`]),
+/// the first of them whose geometry decodes; else the first plane object
+/// it refers to, as before (mitcad#5112: a plane whose data refers to
+/// another plane object before its own, the plane it is made from, came in
+/// without geometry). `position` (the item's place on the timeline) names
+/// the item in the import's trace, which lists the plane objects where
+/// none decodes.
+fn own_plane_geometry(seg: &Segment, feature: u64, position: usize) -> Option<Geometry> {
+    let planes = inputs_of(seg, feature, ORIGIN_PLANE);
+    let refers_back = |plane: u64| {
+        let d = seg.data_of(plane);
+        header_end(d).is_some_and(|start| {
+            seg.refs_in(d, start, d.len())
+                .iter()
+                .any(|(_, r)| r.id == feature)
+        })
+    };
+    let geometry = planes
+        .iter()
+        .filter(|&&p| refers_back(p))
+        .find_map(|&p| plane_geometry(seg, p))
+        .or_else(|| planes.first().and_then(|&p| plane_geometry(seg, p)));
+    if geometry.is_none() && std::env::var_os("MITCAD_IMPORT_TRACE").is_some() {
+        // (Object id, its bytes, whether it refers back to the item.)
+        let listed: Vec<(u64, usize, bool)> = planes
+            .iter()
+            .map(|&p| (p, seg.data_of(p).len(), refers_back(p)))
+            .collect();
+        eprintln!(
+            "decode: item {}: the construction plane's geometry was not found in its {} plane \
+             objects (object, bytes, refers back to the item): {listed:?}",
+            position + 1,
+            planes.len()
+        );
+    }
+    geometry
+}
+
 /// `XY`/`XZ`/`YZ`, `X`/`Y`/`Z` or `Origin` for origin geometry.
 fn origin_name(seg: &Segment, id: u64) -> Option<String> {
     let o = seg.object(id)?;
@@ -975,8 +1246,7 @@ fn plane_geometry(seg: &Segment, id: u64) -> Option<Geometry> {
             && (nv - 1.0).abs() < 1e-9
             && dot.abs() < 1e-9
             && d[q + 16] == 0
-            && umax > umin
-            && vmax > vmin
+            && plane_bounds(umin, vmin, umax, vmax)
         {
             let n = [
                 u[1] * w[2] - u[2] * w[1],
@@ -995,6 +1265,14 @@ fn plane_geometry(seg: &Segment, id: u64) -> Option<Geometry> {
         q += 1;
     }
     None
+}
+
+/// Whether `umin, vmin .. umax, vmax` are a plane object's bounds: neither
+/// decreasing, at least one increasing. A plane may keep no extent in one
+/// direction (mitcad#5112: a construction plane that splits a body keeps
+/// `v` from 0 to 0 and came in without geometry, the split with it).
+fn plane_bounds(umin: f64, vmin: f64, umax: f64, vmax: f64) -> bool {
+    umax >= umin && vmax >= vmin && (umax > umin || vmax > vmin)
 }
 
 /// The plane an entity reference kept after its target went away (the
@@ -1383,6 +1661,9 @@ struct Builder<'a> {
     point_feature: HashMap<u64, u64>,
     /// Sketch entities by the ids inputs name them with (mitcad#34).
     tags: sweeps::EntityTags,
+    /// The open curves of each sketch with their ends, for the profile
+    /// loop records whose ids no curve carries (mitcad#4210).
+    curve_ends: HashMap<u64, Vec<profiles::CurveEnds>>,
     /// Occurrences and components by their GUIDs (mitcad#66).
     guids: joints::Guids,
     /// Component names by object id.
@@ -1680,6 +1961,27 @@ impl Builder<'_> {
         }))
     }
 
+    /// A profile source whose sketch the file no longer has (mitcad#4227:
+    /// a sketch deleted after a mid plane was made between a face and the
+    /// plane of one of its profiles). The source keeps the sketch's object
+    /// id, which names no object of the stream: a profile of no sketch,
+    /// whose plane the import finds where the item's own stored plane puts
+    /// it.
+    fn deleted_profile_source(&self, src: u64) -> Option<Reference> {
+        let id: u64 = str16s(self.seg.data_of(src))
+            .into_iter()
+            .find(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()))?
+            .parse()
+            .ok()?;
+        self.seg.object(id).is_none().then(|| {
+            Reference::Profile(ProfileRef {
+                sketch: Some(None),
+                sketch_timeline_index: Some(None),
+                ..ProfileRef::default()
+            })
+        })
+    }
+
     /// The selected profiles of a sketch (see [`Self::profiles`]), less
     /// `faces` entries.
     fn sketch_profiles(&self, fid: u64, faces: usize) -> Option<Vec<Reference>> {
@@ -1741,11 +2043,7 @@ impl Builder<'_> {
         }
         inputs
             .into_iter()
-            .map(|input| {
-                (seg.guid_of(input) == Some(FACE_REF))
-                    .then(|| edge_input(seg, input).or_else(|| face_input(seg, input)))
-                    .flatten()
-            })
+            .map(|input| (seg.guid_of(input) == Some(FACE_REF)).then(|| member_input(seg, input)))
             .collect()
     }
 
@@ -1766,7 +2064,8 @@ impl Builder<'_> {
         }
         let tail = it.tail.as_ref()?;
         let inputs = tail_inputs(self.seg, self.seg.data_of(it.id), tail.start)?;
-        let groups = edge_groups(self.seg, &inputs);
+        let fillet = it.type_name == Some("FilletFeature");
+        let groups = edge_groups(self.seg, &inputs, fillet);
         if params.len() == 1 && groups.len() == 1 {
             return groups[0]
                 .0
@@ -1799,7 +2098,7 @@ impl Builder<'_> {
     ) -> Option<Vec<EdgeSet>> {
         let tail = it.tail.as_ref()?;
         let inputs = tail_inputs(self.seg, self.seg.data_of(it.id), tail.start)?;
-        let groups = edge_groups(self.seg, &inputs);
+        let groups = edge_groups(self.seg, &inputs, true);
         if groups.is_empty() {
             return None;
         }
@@ -1950,6 +2249,10 @@ impl Builder<'_> {
         let code = datum_code(self.seg, it.id);
         let mut refs = Vec::new();
         let mut undecoded = 0;
+        // (Object id and class of each input that did not decode, for the
+        // import's trace: mitcad#5112, a plane at an angle came in as a
+        // fixed plane with its inputs unknown.)
+        let mut unread: Vec<(u64, Option<&str>)> = Vec::new();
         for i in self.item_inputs(it) {
             let r = match self.seg.guid_of(i) {
                 Some(PARAMETER_HOLDER | FRAME_INPUT | INPUT_SLOT) => continue,
@@ -1958,14 +2261,28 @@ impl Builder<'_> {
                     .or_else(|| vertex_input(self.seg, i)),
                 Some(ENTITY_REF) => self.entity_target(i),
                 // A profile as the plane it lies in (API reference dumps:
-                // two planes offset from a profile).
-                Some(PROFILE_SOURCE) => self.profile_of_source(i),
+                // two planes offset from a profile), also of a sketch the
+                // file no longer has (mitcad#4227).
+                Some(PROFILE_SOURCE) => self
+                    .profile_of_source(i)
+                    .or_else(|| self.deleted_profile_source(i)),
                 _ => None,
             };
             match r {
                 Some(r) => refs.push(r),
-                None => undecoded += 1,
+                None => {
+                    undecoded += 1;
+                    unread.push((i, self.seg.guid_of(i)));
+                }
             }
+        }
+        if (undecoded > 0 || refs.is_empty()) && std::env::var_os("MITCAD_IMPORT_TRACE").is_some() {
+            eprintln!(
+                "decode: item {}: the construction plane's inputs: {} decoded, these not \
+                 (object, class): {unread:?}",
+                it.pos + 1,
+                refs.len()
+            );
         }
         if refs.is_empty() || undecoded > 0 {
             return;
@@ -2125,6 +2442,46 @@ impl Builder<'_> {
             }),
             ..ConstructionRef::default()
         })))
+    }
+
+    /// A replace face's detail (mitcad#4376, [`classes::REPLACE_FACE`]):
+    /// `isTangentChain` from the byte after the root part, the replacement
+    /// (`targetFaces`: faces, a body or a construction plane) from the
+    /// members of the slots of its first counted run, and the faces it
+    /// replaces (`sourceFaces`) from those of its second. A slot whose role
+    /// is not its run's (9 or 33 for the replacement, 16 for the faces
+    /// replaced), or a member that does not decode, leaves that list out.
+    fn replace_face(&self, it: &TimelineEntry) -> Detail {
+        let mut map = serde_json::Map::new();
+        let Some(prologue) = replace_face_prologue(self.seg, it.id) else {
+            return Detail::Other(map);
+        };
+        map.insert("isTangentChain".to_owned(), prologue.chain.into());
+        let slots = decode::extent_slots(self.seg, it.id);
+        let members = |run: &[u64], roles: &[u32]| -> Option<Vec<Reference>> {
+            let mut out = Vec::new();
+            for id in run {
+                let slot = slots
+                    .iter()
+                    .find(|s| s.id == *id && roles.contains(&s.role))?;
+                for &m in &slot.inputs {
+                    out.push(match self.seg.guid_of(m) {
+                        Some(FACE_REF) => face_input(self.seg, m)?,
+                        Some(BODY_REF) => self.body_input(m)?,
+                        Some(ENTITY_REF) => self.entity_target(m)?,
+                        _ => return None,
+                    });
+                }
+            }
+            (!out.is_empty()).then_some(out)
+        };
+        if let Some(r) = members(&prologue.replacement, &[9, 33]) {
+            map.insert("targetFaces".to_owned(), json_value(&r));
+        }
+        if let Some(f) = members(&prologue.replaced, &[16]) {
+            map.insert("sourceFaces".to_owned(), json_value(&f));
+        }
+        Detail::Other(map)
     }
 
     /// A construction point's detail (mitcad#186): its position from the
@@ -2443,8 +2800,20 @@ impl Builder<'_> {
                         }
                     }
                 }
-                if sd.reference_plane.is_none() && !inputs_of(seg, fid, FACE_REF).is_empty() {
-                    sd.reference_plane = Some(Reference::Face(Box::default()));
+                // A sketch on a face: the face by its names, found in the
+                // history ([`super::inputs`], mitcad#4081: of a face split
+                // in two, the one the sketch is drawn on); a face input
+                // whose recipe is not read stays a face without them.
+                if sd.reference_plane.is_none() {
+                    let faces = inputs_of(seg, fid, FACE_REF);
+                    if !faces.is_empty() {
+                        sd.reference_plane = Some(
+                            faces
+                                .into_iter()
+                                .find_map(|i| face_input(seg, i))
+                                .unwrap_or_else(|| Reference::Face(Box::default())),
+                        );
+                    }
                 }
                 Detail::Sketch(Box::new(sd))
             }
@@ -2687,8 +3056,16 @@ impl Builder<'_> {
             Some("FilletFeature") => {
                 let mut x = FilletDetail::default();
                 let options = fillet_options(seg, fid);
+                // The holders of each set's fixed lanes (mitcad#4375), for
+                // its options below.
+                let mut fixed_holders: Vec<Vec<u64>> = Vec::new();
                 if let Some(sets) = self.fillet_sets(it, &rl) {
                     x.edge_sets = Some(sets);
+                } else if rl.is_empty()
+                    && let Some(fixed) = self.fixed_fillet_sets(it)
+                {
+                    fixed_holders = fixed.iter().map(|(_, h)| h.clone()).collect();
+                    x.edge_sets = Some(fixed.into_iter().map(|(s, _)| s).collect());
                 } else if let Some(radii) = rl.get("Radius").filter(|r| !r.is_empty()) {
                     let mut edges = self.set_edges(it, radii).map(Vec::into_iter);
                     x.edge_sets = Some(
@@ -2722,8 +3099,10 @@ impl Builder<'_> {
                 }) = options
                 {
                     x.is_rolling_ball_corner = rolling;
+                    let fixed = !fixed_holders.is_empty();
                     if let Some(sets) = x.edge_sets.as_mut() {
-                        for s in sets.iter_mut() {
+                        let single = sets.len() == 1 && opts.len() == 1;
+                        for (k, s) in sets.iter_mut().enumerate() {
                             let chord: Option<Reference> = s
                                 .other
                                 .get("chordLength")
@@ -2744,14 +3123,33 @@ impl Builder<'_> {
                                         })
                                     })
                                     .and_then(|p| p.holder);
-                            let Some(holder) = holder else { continue };
-                            let matching: Vec<&FilletSetOptions> = opts
-                                .iter()
-                                .filter(|(id, _)| {
-                                    inputs_of(seg, *id, PARAMETER_HOLDER).contains(&holder)
-                                })
-                                .map(|(_, options)| options)
-                                .collect();
+                            // A fixed set's lanes (mitcad#4375), or the one
+                            // record of a fixed fillet's one set (a full
+                            // round has no lanes).
+                            let lanes: &[u64] = if holder.is_none() && fixed {
+                                fixed_holders.get(k).map_or(&[][..], Vec::as_slice)
+                            } else {
+                                &[]
+                            };
+                            let matching: Vec<&FilletSetOptions> =
+                                if holder.is_none() && fixed && single {
+                                    opts.iter().map(|(_, options)| options).collect()
+                                } else {
+                                    let wanted: Vec<u64> = match holder {
+                                        Some(h) => vec![h],
+                                        None => lanes.to_vec(),
+                                    };
+                                    if wanted.is_empty() {
+                                        continue;
+                                    }
+                                    opts.iter()
+                                        .filter(|(id, _)| {
+                                            let held = inputs_of(seg, *id, PARAMETER_HOLDER);
+                                            wanted.iter().any(|h| held.contains(h))
+                                        })
+                                        .map(|(_, options)| options)
+                                        .collect()
+                                };
                             let [o] = matching.as_slice() else { continue };
                             s.continuity = Some(
                                 if o.curvature {
@@ -2770,6 +3168,7 @@ impl Builder<'_> {
                 }
                 if let Some(sets) = x.edge_sets.as_mut() {
                     self.edge_set_bodies(sets);
+                    park_undecoded(sets);
                 }
                 Detail::Fillet(Box::new(x))
             }
@@ -2810,6 +3209,16 @@ impl Builder<'_> {
                             .collect(),
                     );
                 }
+                // No parameter: the sizes of its fixed lanes (mitcad#4375),
+                // with the lanes' holders for its options below.
+                let mut fixed_holders: Vec<u64> = Vec::new();
+                if rl.is_empty()
+                    && let Some((kind, set, holders)) = self.fixed_chamfer_set(it)
+                {
+                    x.chamfer_type = Some(kind.into());
+                    x.edge_sets = Some(vec![set]);
+                    fixed_holders = holders;
+                }
                 // The edges of each set, by a parameter of the set.
                 let set_params: Option<Vec<&ParameterEntry>> = match x.chamfer_type.as_deref() {
                     Some("TwoDistancesChamferType") => rl
@@ -2848,13 +3257,20 @@ impl Builder<'_> {
                                     .iter()
                                     .find(|p| p.owner_feature == Some(fid) && p.name == name)
                             })
-                            .and_then(|p| p.holder);
+                            .and_then(|p| p.holder)
+                            // A fixed set: its first lane (mitcad#4375).
+                            .or_else(|| fixed_holders.first().copied());
                         let Some(holder) = holder else { continue };
-                        let matching: Vec<u64> = records
+                        let mut matching: Vec<u64> = records
                             .iter()
                             .copied()
                             .filter(|&r| inputs_of(seg, r, PARAMETER_HOLDER).contains(&holder))
                             .collect();
+                        // A fixed chamfer's one set record need not list
+                        // its lanes.
+                        if matching.is_empty() && !fixed_holders.is_empty() && records.len() == 1 {
+                            matching = records.clone();
+                        }
                         if let [record] = matching.as_slice() {
                             s.is_tangent_chain = chamfer_set_tangent_chain(seg, *record);
                             if s.distance_one.is_some() || s.angle.is_some() {
@@ -2872,6 +3288,7 @@ impl Builder<'_> {
                 }
                 if let Some(sets) = x.edge_sets.as_mut() {
                     self.edge_set_bodies(sets);
+                    park_undecoded(sets);
                 }
                 Detail::Chamfer(Box::new(x))
             }
@@ -3106,7 +3523,27 @@ impl Builder<'_> {
                 let s = patterns::circular(seg, seg.data_of(it.id));
                 x.is_symmetric = s.symmetric;
                 x.pattern_compute_option = s.compute.map(str::to_owned);
-                x.suppressed_elements_ids = s.suppressed;
+                // Over a symmetric partial turn the stored numbers
+                // alternate on both sides of the original: read into the
+                // model's order with the quantity (mitcad#5014). The
+                // model's full turn runs one way, symmetric or not.
+                let value = |r: &Option<Reference>| {
+                    r.as_ref()
+                        .and_then(|r| r.parameter()?.value)
+                        .filter(|v| v.is_finite())
+                };
+                let full_turn = value(&x.total_angle)
+                    .is_some_and(|a| (a.abs() - std::f64::consts::TAU).abs() <= 1e-9);
+                let quantity = value(&x.quantity)
+                    .filter(|v| *v >= 1.0 && *v <= 10_000.0)
+                    .map(|v| v.round() as u32);
+                x.suppressed_elements_ids = s.suppressed.and_then(|ids| {
+                    patterns::circular_suppressed(
+                        ids,
+                        quantity,
+                        s.symmetric == Some(true) && !full_turn,
+                    )
+                });
                 Detail::CircularPattern(Box::new(x))
             }
             Some("RectangularPatternFeature") => {
@@ -3172,7 +3609,22 @@ impl Builder<'_> {
                         }
                         .to_owned()
                     });
-                    x.suppressed_elements_ids = s.suppressed;
+                    x.suppressed_elements_ids = s.suppressed.clone();
+                    // Suppressed elements: their stored numbers in the
+                    // model's order, read with the quantities (mitcad#2899).
+                    let count = |q: &Option<Reference>| {
+                        q.as_ref()
+                            .and_then(|r| r.parameter()?.value)
+                            .filter(|v| v.is_finite() && *v >= 1.0 && *v <= 10_000.0)
+                            .map(|v| v.round() as u32)
+                    };
+                    if x.suppressed_elements_ids.is_none()
+                        && let Some(one) = count(&x.quantity_one)
+                    {
+                        let rows = count(&x.quantity_two).unwrap_or(1);
+                        x.suppressed_elements_ids =
+                            patterns::rectangular_suppressed(&s, one, rows, two);
+                    }
                 }
                 Detail::RectangularPattern(Box::new(x))
             }
@@ -3591,13 +4043,7 @@ impl Builder<'_> {
                         p,
                     ));
                 }
-                if let Some(r) = seg
-                    .ref_ids(seg.data_of(fid))
-                    .into_iter()
-                    .find(|&r| seg.guid_of(r) == Some(ORIGIN_PLANE))
-                {
-                    x.geometry = plane_geometry(seg, r);
-                }
+                x.geometry = own_plane_geometry(seg, fid, it.pos);
                 self.plane_inputs(it, &mut x);
                 Detail::ConstructionPlane(Box::new(x))
             }
@@ -3660,10 +4106,27 @@ impl Builder<'_> {
                         map.insert("yScale".to_owned(), json_value(&y));
                         map.insert("zScale".to_owned(), json_value(&z));
                     }
+                    // No parameters: the factors the item stores
+                    // (mitcad#4376), as fixed values.
+                    (None, [None, None, None]) => match scale_stored_factors(seg, fid) {
+                        Some([x, y, z]) if x == y && y == z => {
+                            map.insert("isUniform".to_owned(), true.into());
+                            map.insert("scaleFactor".to_owned(), json_value(&factor_ref(x)));
+                        }
+                        Some([x, y, z]) => {
+                            map.insert("isUniform".to_owned(), false.into());
+                            map.insert("xScale".to_owned(), json_value(&factor_ref(x)));
+                            map.insert("yScale".to_owned(), json_value(&factor_ref(y)));
+                            map.insert("zScale".to_owned(), json_value(&factor_ref(z)));
+                        }
+                        None => {}
+                    },
                     _ => {}
                 }
                 Detail::Other(map)
             }
+            // Replaced faces (mitcad#4376).
+            _ if it.class == REPLACE_FACE => self.replace_face(it),
             _ => Detail::empty(),
         }
     }
@@ -3697,6 +4160,7 @@ pub fn build(seg: &Segment, dec: &Decoded, file: &str, segment_dir: &str) -> Dum
         axis_feature: HashMap::new(),
         point_feature: HashMap::new(),
         tags: sweeps::EntityTags::default(),
+        curve_ends: HashMap::new(),
         guids: joints::Guids::new(seg),
         component_names: dec
             .components
@@ -3793,6 +4257,7 @@ pub fn build(seg: &Segment, dec: &Decoded, file: &str, segment_dir: &str) -> Dum
     let (mut sketch_infos, local_ids) = sketch::sketch_details(seg);
     b.tags = sweeps::EntityTags::new(seg, &local_ids);
     b.local_ids = local_ids;
+    b.curve_ends = profiles::curve_ends(&sketch_infos);
     for s in &sketch_infos {
         for c in s.detail.curves.iter().flatten() {
             if let (Some(id), Some(t)) = (&c.id, &c.curve_type) {
@@ -4974,5 +5439,47 @@ mod frame_tests {
         assert_eq!(plane_light_bulb(&plane_segment(1, &[0], 1), 10), None);
         assert_eq!(plane_light_bulb(&plane_segment(0, &[0, 1], 1), 10), None);
         assert_eq!(plane_light_bulb(&plane_segment(0, &[0], 2), 10), None);
+    }
+
+    /// A plane object (id 11) whose data has `f64 umin, vmin | u8 0 | f64
+    /// origin[3] | u[3] | v[3] | f64 umax, vmax` with these bounds.
+    fn bounded_plane(umin: f64, vmin: f64, umax: f64, vmax: f64) -> Segment {
+        const ROOT: &str = "98542EB9-A4F2-4137-A808-DBB5B3CD6159";
+        let mut doc = crate::tests::Doc::default();
+        doc.class(ROOT, "", 0);
+        doc.class(ORIGIN_PLANE, ROOT, 1);
+        let mut plane = vec![0u8, 0, 0];
+        plane.extend(doubles(&[umin, vmin]));
+        plane.push(0);
+        plane.extend(doubles(&[0.0, 1.2125, 0.0]));
+        plane.extend(doubles(&[0.0, 1.0, 0.0, 0.0, 0.0, 1.0]));
+        plane.extend(doubles(&[umax, vmax]));
+        plane.extend([0u8; 8]);
+        doc.obj(11, ORIGIN_PLANE, plane);
+        doc.segment()
+    }
+
+    /// A plane object that keeps no extent in one direction is a plane all
+    /// the same (mitcad#5112: a construction plane kept `v` from 0 to 0, came
+    /// in without geometry, and the split by it fell back to the file's
+    /// bodies); bounds that decrease, or keep no extent at all, are no
+    /// plane's.
+    #[test]
+    fn a_plane_object_without_extent_in_one_direction_is_a_plane() {
+        for (umin, vmin, umax, vmax) in [(-1.245, -1.245, 1.245, 1.245), (-1.245, 0.0, 1.245, 0.0)]
+        {
+            let g = plane_geometry(&bounded_plane(umin, vmin, umax, vmax), 11)
+                .unwrap_or_else(|| panic!("bounds {umin} {vmin} {umax} {vmax}"));
+            assert_eq!(g.origin, Some([0.0, 1.2125, 0.0]));
+            assert_eq!(g.u_direction, Some([0.0, 1.0, 0.0]));
+            assert_eq!(g.v_direction, Some([0.0, 0.0, 1.0]));
+            assert_eq!(g.normal, Some([1.0, 0.0, 0.0]));
+        }
+        for (umin, vmin, umax, vmax) in [(1.245, 0.0, -1.245, 1.0), (0.0, 0.0, 0.0, 0.0)] {
+            assert!(
+                plane_geometry(&bounded_plane(umin, vmin, umax, vmax), 11).is_none(),
+                "bounds {umin} {vmin} {umax} {vmax}"
+            );
+        }
     }
 }

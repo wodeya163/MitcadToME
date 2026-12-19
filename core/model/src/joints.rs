@@ -10,12 +10,14 @@
 //! there to a frame and moved by the occurrences' placements into the
 //! joint's component. The joint holds when
 //!
-//! `frame_a = frame_b · motion(values) · Rz(angle) · Tz(offset) · flip`
+//! `frame_a = frame_b · motion(values) · Rz(angle) · T(x_offset, y_offset, offset) · flip`
 //!
 //! where `motion` is the kind's free motions at some values, along and
 //! about frame `b`'s axes (see [`JointKind::motions`],
-//! [`motion_transform`]), and `flip` turns frame `a` over (half a turn
-//! about its x axis): without it the frames' z axes point the same way.
+//! [`motion_transform`]), the offsets are along the axes as the angle
+//! turned them (X Offset and Y Offset, mitcad#4298; 0 unless given), and
+//! `flip` turns frame `a` over (half a turn about its x axis): without it
+//! the frames' z axes point the same way.
 //!
 //! Each free motion is driven to a value (held there) when the joint has a
 //! position for it, else its rest value; without either it is free. Free
@@ -47,7 +49,14 @@
 //! places it, as a pattern of bodies places copies that are the
 //! component's own geometry. Constraint rows a later Move or captured
 //! position moved off (mitcad#3727) are left out of the solve
-//! (mitcad#4006): that feature keeps its effect. The
+//! (mitcad#4006): that feature keeps its effect. Where every joint and
+//! row a set's solve takes holds where the occurrences are, new
+//! constraint rows that hold there too are not solved at all, and new
+//! ones that do not are first solved with only the units on their own
+//! sides free, the others held where they are (mitcad#4315,
+//! `solve_own_sides`): the solver's iteration on a loop of rows that
+//! agree only within the check's tolerance slid occurrences along what
+//! the rows leave free. The
 //! occurrences that moved get placement changes of the joint feature
 //! (`PlacementChange::Set`, applied as other features' are); their own
 //! transforms stay the starting placements. Joints that contradict each
@@ -303,8 +312,18 @@ pub fn motion_transform(
 /// offset along z and the flip (half a turn about x).
 #[doc(hidden)]
 pub fn alignment(angle: f64, offset: f64, flip: bool) -> Transform {
+    shifted_alignment(angle, [0.0, 0.0, offset], flip)
+}
+
+/// [`alignment`] with offsets along all three axes (mitcad#4298): the
+/// angle about z, then `shift` [x, y, z] along the joint's axes as the
+/// angle turned them, then the flip:
+/// `Rz(angle) · T(x_offset, y_offset, offset) · flip`. A joint's X Offset
+/// and Y Offset slide its origin across its z axis, Offset along it.
+#[doc(hidden)]
+pub fn shifted_alignment(angle: f64, shift: [f64; 3], flip: bool) -> Transform {
     let turn = Motion::Rz.transform(angle);
-    let lift = Motion::Tz.transform(offset);
+    let lift = Transform::translation(shift);
     let over = if flip {
         Motion::Rx.transform(std::f64::consts::PI)
     } else {
@@ -539,7 +558,10 @@ pub fn origin_frame(r: &mut impl Resolver, geometry: &GeomRef) -> Result<Transfo
         }
         GeomRef::Edge { body, edge } => {
             let shape = r.shape(*body)?;
-            let edge = &crate::features::renamed::edge_for(r, &shape, edge)?;
+            // A circular edge gives its circle alone: arcs of one circle
+            // that a sketch change made equally like the name are one
+            // frame (mitcad#4490).
+            let edge = &crate::features::renamed::edge_of_circle_for(r, &shape, edge)?;
             use crate::datum::CurveGeometry as C;
             match r.kernel().edge_geometry(&shape, edge).map_err(|e| {
                 crate::notice::about_place(
@@ -917,6 +939,18 @@ pub(crate) fn check_components(
             let [from, to] = b.origins();
             check_origin("from", &from).and_then(|()| check_origin("to", &to))
         }
+        // A Measured Parameter's picks (mitcad#4708).
+        FeatureDef::MeasuredParameter(m) => m.all_picks().try_for_each(|p| {
+            check_origin(
+                "picks",
+                &JointOrigin {
+                    occurrence: p.occurrence.clone(),
+                    geometry: p.geometry.clone(),
+                    direction: None,
+                    frame_override: None,
+                },
+            )
+        }),
         FeatureDef::ConstraintSet(set) => set.rows.iter().enumerate().try_for_each(|(i, row)| {
             row.origins().try_for_each(|(key, origin)| {
                 check_origin(&format!("{}: {key}", row_label(i, row.kind)), origin)
@@ -1034,6 +1068,11 @@ pub(crate) fn occurrences_used(def: &FeatureDef) -> Vec<OccurrenceUid> {
             .collect(),
         // BUILD's bound lengths (mitcad#375).
         FeatureDef::BoundLength(b) => [&b.from.occurrence.0[..], &b.to.occurrence.0[..]].concat(),
+        // A Measured Parameter's picks (mitcad#4708).
+        FeatureDef::MeasuredParameter(m) => m
+            .all_picks()
+            .flat_map(|p| p.occurrence.0.iter().copied())
+            .collect(),
         // An edge frame's edge and face (mitcad#1814).
         FeatureDef::EdgeFrame(e) => e.occurrence.0.clone(),
         // Motion links' picked geometry (mitcad#466) and the flexible
@@ -1122,8 +1161,9 @@ pub(crate) fn referenced_occurrences_but_profiles(def: &FeatureDef) -> Vec<Occur
         FeatureDef::IsoparametricCurve(i) => i.links.values().collect(),
         // A Blend Curve from another component's edge (mitcad#3118).
         FeatureDef::BlendCurve(b) => b.links.values().collect(),
-        // A Curve on Face on another component's face (mitcad#3532).
-        FeatureDef::CurveOnFace(c) => c.links.values().collect(),
+        // A Curve on Face on another component's face, and its ends at what
+        // other components hold (mitcad#3532, mitcad#4183).
+        FeatureDef::CurveOnFace(c) => c.links.values().chain(c.datum_links.values()).collect(),
         // A Shaft Spline mating another component's spline (mitcad#2708).
         FeatureDef::ShaftSpline(s) => s.mate_link.iter().collect(),
         // A wood joint's or a mortise and tenon's parts placed in other
@@ -1136,9 +1176,18 @@ pub(crate) fn referenced_occurrences_but_profiles(def: &FeatureDef) -> Vec<Occur
             out.extend(m.body_occurrence.0.iter().chain(&m.mortise_occurrence.0));
             Vec::new()
         }
-        _ => Vec::new(),
+        // A primitive on another component's face (mitcad#4306).
+        def => def
+            .primitive_links()
+            .map(|links| links.values().collect())
+            .unwrap_or_default(),
     };
-    for link in links {
+    // Curves of other components a path runs along (mitcad#5438).
+    let paths = def
+        .path_links()
+        .into_iter()
+        .flat_map(|links| links.values());
+    for link in links.into_iter().chain(paths) {
         out.extend(&link.source.0);
         out.extend(&link.target.0);
     }
@@ -1208,6 +1257,12 @@ pub(crate) fn remap_occurrences(
         FeatureDef::BoundLength(b) => {
             path(&mut b.from.occurrence.0);
             path(&mut b.to.occurrence.0);
+        }
+        // A Measured Parameter's picks (mitcad#4708).
+        FeatureDef::MeasuredParameter(m) => {
+            for p in m.all_picks_mut() {
+                path(&mut p.occurrence.0);
+            }
         }
         FeatureDef::EdgeFrame(e) => path(&mut e.occurrence.0),
         FeatureDef::ConstraintSet(set) => {
@@ -1286,6 +1341,7 @@ pub(crate) fn leads_through(def: &FeatureDef, through: OccurrenceUid) -> bool {
             | FeatureDef::MotionLink(_)
             | FeatureDef::Envelope(_)
             | FeatureDef::RigidGroup(_)
+            | FeatureDef::MeasuredParameter(_)
     ) {
         return false;
     }
@@ -1417,6 +1473,14 @@ fn follow(
                 f.origin(origin);
             }
         }
+        // A Measured Parameter's picks (mitcad#4708).
+        FeatureDef::MeasuredParameter(m) => {
+            for p in m.all_picks_mut() {
+                if f.path(&mut p.occurrence.0) {
+                    f.geometry(&mut p.geometry);
+                }
+            }
+        }
         // An Envelope's source (mitcad#1276), with its bodies there.
         FeatureDef::Envelope(e) => {
             if f.path(&mut e.occurrence.0) {
@@ -1544,6 +1608,17 @@ pub struct ActiveJoint {
     /// the components of `a` and `b`), also when earlier rows hold some of
     /// its turns and its equations no longer say so (mitcad#3530).
     pub parallel: Option<[Vec3; 2]>,
+    /// A constraint row's: the largest size (mm) of the converged solves
+    /// that placed it, where their rows were before them
+    /// ([`JointsState::solved_size`]); 0 when none did. The solver takes
+    /// rows that agree within 1e-6 of its size as holding (mitcad#3988), so
+    /// the row holds within that too ([`constraints::check_within`],
+    /// mitcad#4511: a frame assembly's rows inside a flexible frame copy
+    /// that disagree by up to 2.5e-4 mm in the file, solved together with a
+    /// relationship sliding a rod inside it, were left 5e-4 to 6e-4 mm off,
+    /// as the solve has them, and then read as not holding, so later solves
+    /// moved the frame far off to hold them).
+    pub agreed: f64,
 }
 
 impl ActiveJoint {
@@ -1568,7 +1643,8 @@ impl ActiveJoint {
     ) -> (bool, Option<f64>) {
         let (fa, fb) = self.frames(placements, flexed);
         let parts = self.parts.as_deref().unwrap_or_default();
-        let (holds, value) = constraints::check(&fa, &fb, parts, self.motions.first());
+        let (holds, value) =
+            constraints::check_within(&fa, &fb, parts, self.motions.first(), self.agreed);
         // The directions too where earlier rows hold some of its turns
         // and its equations no longer hold them along each other.
         let shared = !parts
@@ -1663,6 +1739,11 @@ pub struct JointsState {
     /// member carries the members of the other levels along (mitcad#4036,
     /// `with_groups`, `carry_levels`).
     pub level_groups: Vec<LevelGroup>,
+    /// The size (mm) of the last converged solve's joints and rows where
+    /// they were before it (the diagonal of their frames' box, at least 1),
+    /// 0 when the last solve moved nothing (mitcad#4511): the rows it placed
+    /// hold within 1e-6 of it ([`ActiveJoint::agreed`]).
+    pub solved_size: f64,
 }
 
 /// A rigid group across levels (mitcad#4012): the feature, its component
@@ -2423,9 +2504,15 @@ pub(crate) fn apply<K: Kernel>(
                 parts: Some(spec.parts),
                 under: Vec::new(),
                 parallel,
+                agreed: 0.0,
             });
         }
         let (state_now, changes) = solve_new(state, entry, &rows, &[], done)?;
+        // Its rows hold as well as the solve that placed them has them
+        // (mitcad#4511).
+        for row in &mut rows {
+            row.agreed = done.joints.solved_size;
+        }
         let results = set
             .rows
             .iter()
@@ -2508,9 +2595,14 @@ pub(crate) fn apply<K: Kernel>(
         FeatureDef::Joint(j) => (
             local(&j.a).map_err(|e| format!("a: {e}"))?,
             local(&j.b).map_err(|e| format!("b: {e}"))?,
-            self::alignment(
+            // X Offset and Y Offset beside Offset (mitcad#4298).
+            self::shifted_alignment(
                 value_or_zero(params, j.angle.as_ref())?,
-                value_or_zero(params, j.offset.as_ref())?,
+                [
+                    value_or_zero(params, j.x_offset.as_ref())?,
+                    value_or_zero(params, j.y_offset.as_ref())?,
+                    value_or_zero(params, j.offset.as_ref())?,
+                ],
                 j.flip,
             ),
         ),
@@ -2586,6 +2678,7 @@ pub(crate) fn apply<K: Kernel>(
         parts: None,
         under: Vec::new(),
         parallel: None,
+        agreed: 0.0,
     };
     // A Rigid joint between two carriages: side b's carriage follows side
     // a's (mitcad#2274), its slide no longer driven by its own offset; kept
@@ -2699,6 +2792,7 @@ fn hold_group<S>(
             parts: None,
             under: Vec::new(),
             parallel: None,
+            agreed: 0.0,
         })
         .collect();
     let apart = rows
@@ -2823,6 +2917,7 @@ fn hold_levels<S>(
                 parts: None,
                 under: Vec::new(),
                 parallel: None,
+                agreed: 0.0,
             })
         })
         .collect();
@@ -2935,6 +3030,7 @@ pub(crate) fn solve_in<S>(
     hold: &[OccurrenceUid],
     done: &mut Recomputed<S>,
 ) -> Result<(JointState, Vec<PlacementChange>), String> {
+    done.joints.solved_size = 0.0;
     let assembly = &state.assembly;
     let joints = &done.joints;
     let unit = |path: &[OccurrenceUid]| unit_of(assembly, joints, component, path);
@@ -2997,6 +3093,8 @@ pub(crate) fn solve_in<S>(
     if solving.is_empty() && new_links.is_empty() {
         return Ok((JointState::Satisfied, Vec::new()));
     }
+    // The units on the new ones' own sides (mitcad#4315).
+    let own = moving.clone();
 
     // The joints and constraints in effect that share moving units with
     // these, through each other and through motion links.
@@ -3075,6 +3173,35 @@ pub(crate) fn solve_in<S>(
         }
     }
     let taken_at: Vec<usize> = (0..mine.len()).filter(|i| taken[*i]).collect();
+    // New constraint rows that hold where the occurrences are, with every
+    // joint and row they share moving occurrences with holding there too
+    // and no motion link among them, need nothing moved: nothing is solved
+    // (mitcad#4315). Rows that hold only within the tolerance of a check
+    // and disagree with each other by that much never meet the solver's
+    // much finer one; in a loop of them with nothing grounded, its
+    // iteration slid occurrences along what the rows leave free (a set
+    // whose one row already held on a part inside a flexible copy moved
+    // a frame's profiles 19 µm off where a captured position had put
+    // them). A row holds with its value within the check's tolerance of
+    // its target too; a joint must rest at its driven values.
+    let holds_now = |j: &ActiveJoint| match j.row {
+        Some(_) => j.holds(&done.placements, &joints.flexed).0,
+        None => rests_where_it_is(j, &done.placements, &joints.flexed),
+    };
+    if !taken_links.contains(&true)
+        && mine[first_new..].iter().all(|j| j.row.is_some())
+        && taken_at.iter().all(|&i| holds_now(mine[i]))
+    {
+        return Ok((JointState::Satisfied, Vec::new()));
+    }
+    // Where every joint and row before them holds, new constraint rows
+    // first move only the units on their own sides (mitcad#4315, as
+    // mitcad#2199 has it: a new joint moves only what it needs to hold).
+    let own_first = !taken_links.contains(&true)
+        && mine[first_new..].iter().all(|j| j.row.is_some())
+        && taken_at
+            .iter()
+            .all(|&i| i >= first_new || holds_now(mine[i]));
     // The joints before these that hold where the occurrences are start
     // their free motions there, not at their `start` values (mitcad#2199).
     let started: Vec<Option<ActiveJoint>> = taken_at
@@ -3090,12 +3217,209 @@ pub(crate) fn solve_in<S>(
         .zip(&started)
         .map(|(&i, s)| s.as_ref().unwrap_or(mine[i]))
         .collect();
+    let taken_joints: Vec<&ActiveJoint> = taken_at.iter().map(|&i| mine[i]).collect();
+    let own_solved = own_first
+        .then(|| {
+            solve_own_sides(
+                state,
+                entry,
+                (component, joints, &done.placements),
+                (&cluster, &own),
+                (hold, &held),
+                &taken_joints,
+            )
+        })
+        .flatten();
+    // The solve's size where its rows are before it, and the earlier rows
+    // it takes (mitcad#4511, [`ActiveJoint::agreed`]).
+    let size = solve_size(&cluster, &done.placements, &joints.flexed);
+    let solved_rows: Vec<RowKey> = taken_at
+        .iter()
+        .filter(|&&i| i < first_new && mine[i].row.is_some())
+        .map(|&i| row_key(mine[i]))
+        .collect();
+    let (changes, flexed) = match own_solved {
+        Some(solved) => solved,
+        None => solve_cluster(
+            state,
+            (component, joints, &done.placements),
+            (&taken_at, first_new),
+            (&links, &taken_links, &linked, new_links),
+            (&cluster, hold, held),
+        )?,
+    };
+    let mut moved: Vec<OccurrenceUid> = changes
+        .iter()
+        .map(|c| match c {
+            PlacementChange::Move(o, _) | PlacementChange::Set(o, _) => *o,
+        })
+        .collect();
+    // The occurrences inside flexible ones that moved (mitcad#1793).
+    for ((_, inner), _) in &flexed {
+        if !moved.contains(inner) {
+            moved.push(*inner);
+        }
+    }
+    place(state, entry, &changes, &mut done.placements)?;
+    done.joints.flexed.extend(flexed);
+    // Its rows hold as well as the solve has them (mitcad#4511).
+    for j in done.joints.active.iter_mut() {
+        if j.row.is_some() && j.component == component && solved_rows.contains(&row_key(j)) {
+            j.agreed = j.agreed.max(size);
+        }
+    }
+    done.joints.solved_size = size;
+    let joint_state = if moved.is_empty() {
+        JointState::Satisfied
+    } else {
+        JointState::Placed(moved)
+    };
+    Ok((joint_state, changes))
+}
+
+/// A constraint row in effect, told apart from the others: its set, its
+/// row, the flexible occurrences it is brought in through and its paths.
+type RowKey = (
+    FeatureUid,
+    Option<usize>,
+    Vec<OccurrenceUid>,
+    Vec<OccurrenceUid>,
+    Vec<OccurrenceUid>,
+);
+
+fn row_key(j: &ActiveJoint) -> RowKey {
+    (j.uid, j.row, j.under.clone(), j.a.clone(), j.b.clone())
+}
+
+/// The size (mm) of a solve's joints and rows where they are, as the
+/// solver measures its own (the diagonal of the box of their frames'
+/// origins, at least 1; mitcad#4511).
+fn solve_size(
+    joints: &[&ActiveJoint],
+    placements: &BTreeMap<OccurrenceUid, Transform>,
+    flexed: &Flexed,
+) -> f64 {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for j in joints {
+        let (fa, fb) = j.frames(placements, flexed);
+        for p in [fa.translation, fb.translation] {
+            for i in 0..3 {
+                lo[i] = lo[i].min(p[i]);
+                hi[i] = hi[i].max(p[i]);
+            }
+        }
+    }
+    if lo
+        .iter()
+        .zip(&hi)
+        .any(|(l, h)| !(l.is_finite() && h.is_finite()))
+    {
+        return 1.0;
+    }
+    let d: f64 = (0..3).map(|i| (hi[i] - lo[i]).powi(2)).sum::<f64>().sqrt();
+    d.max(1.0)
+}
+
+/// The solve of new constraint rows where every joint and row they share
+/// moving units with holds (mitcad#4315): only the units on the new rows'
+/// own sides (`own`) move, with the rows of `cluster` that have a side on
+/// them; the units on their other sides are held where they are. The
+/// placement changes, when the solve converges and every one of `taken`
+/// (the joints and rows of the solve) holds where it leaves the
+/// occurrences; None otherwise (the whole cluster is then solved). Rows
+/// that hold only within a check's tolerance disagree with each other by
+/// that much: solved all together in a loop with nothing grounded, the
+/// solver's iteration slid occurrences along what the rows leave free,
+/// though only a part on a new row's side needed to move.
+fn solve_own_sides(
+    state: &DocState,
+    entry: &FeatureEntry,
+    (component, joints, placements): (
+        ComponentUid,
+        &JointsState,
+        &BTreeMap<OccurrenceUid, Transform>,
+    ),
+    (cluster, own): (&[&ActiveJoint], &[Unit]),
+    (hold, held): (&[OccurrenceUid], &[Unit]),
+    taken: &[&ActiveJoint],
+) -> Option<(Vec<PlacementChange>, Vec<FlexedChange>)> {
+    let assembly = &state.assembly;
+    let unit = |path: &[OccurrenceUid]| unit_of(assembly, joints, component, path);
+    let near: Vec<&ActiveJoint> = cluster
+        .iter()
+        .copied()
+        .filter(|j| {
+            [unit(&j.a), unit(&j.b)]
+                .iter()
+                .flatten()
+                .any(|u| own.contains(u))
+        })
+        .collect();
+    let mut kept: Vec<Unit> = held.to_vec();
+    for j in &near {
+        for u in [unit(&j.a), unit(&j.b)].into_iter().flatten() {
+            if !own.contains(&u) && !kept.contains(&u) {
+                kept.push(u);
+            }
+        }
+    }
+    let mut mechanism = Mechanism::holding(
+        assembly,
+        joints,
+        component,
+        &near,
+        &[],
+        placements,
+        &joints.flexed,
+        (hold, kept),
+    )
+    .ok()?;
+    if !mechanism.system.solve(&RigidOptions::default()).is_ok() {
+        return None;
+    }
+    let (changes, flexed) = mechanism.changes(placements, &joints.flexed);
+    let mut after = placements.clone();
+    place(state, entry, &changes, &mut after).ok()?;
+    let mut flexed_after = joints.flexed.clone();
+    flexed_after.extend(flexed.iter().cloned());
+    taken
+        .iter()
+        .all(|j| match j.row {
+            Some(_) => j.holds(&after, &flexed_after).0,
+            None => rests_where_it_is(j, &after, &flexed_after),
+        })
+        .then_some((changes, flexed))
+}
+
+/// The solve of new joints or rows with every joint and row they share
+/// moving units with (`cluster`, [`solve_in`]), units that hang on the
+/// rest by joints that hold following it (mitcad#2199): the placement
+/// changes, or the error in words.
+#[allow(clippy::type_complexity)]
+fn solve_cluster(
+    state: &DocState,
+    (component, joints, placements): (
+        ComponentUid,
+        &JointsState,
+        &BTreeMap<OccurrenceUid, Transform>,
+    ),
+    (taken_at, first_new): (&[usize], usize),
+    (links, taken_links, linked, new_links): (
+        &[&crate::motion_links::ActiveLink],
+        &[bool],
+        &BTreeSet<(FeatureUid, Vec<OccurrenceUid>)>,
+        &[crate::motion_links::ActiveLink],
+    ),
+    (cluster, hold, held): (&[&ActiveJoint], &[OccurrenceUid], Vec<Unit>),
+) -> Result<(Vec<PlacementChange>, Vec<FlexedChange>), String> {
+    let assembly = &state.assembly;
     // The new joints and those the taken links couple move in the solve;
     // units that hang on the rest by joints that hold only follow it
     // (mitcad#2199).
     let anchored: Vec<bool> = taken_at
         .iter()
-        .zip(&cluster)
+        .zip(cluster)
         .map(|(&i, j)| {
             i >= first_new || (j.row.is_none() && linked.contains(&(j.uid, j.under.clone())))
         })
@@ -3105,9 +3429,9 @@ pub(crate) fn solve_in<S>(
         joints,
         component,
         (hold, &held),
-        &cluster,
+        cluster,
         &anchored,
-        &done.placements,
+        placements,
     );
     let followers: BTreeSet<usize> = hanging
         .iter()
@@ -3121,7 +3445,7 @@ pub(crate) fn solve_in<S>(
         .collect();
     let cluster_links: Vec<&crate::motion_links::ActiveLink> = links
         .iter()
-        .zip(&taken_links)
+        .zip(taken_links)
         .filter(|(_, t)| **t)
         .map(|(l, _)| *l)
         .collect();
@@ -3131,7 +3455,7 @@ pub(crate) fn solve_in<S>(
         component,
         &cluster,
         &cluster_links,
-        &done.placements,
+        placements,
         &joints.flexed,
         (hold, held),
     )?;
@@ -3150,30 +3474,11 @@ pub(crate) fn solve_in<S>(
     if !result.is_ok() {
         return Err(solve_error(state, &mechanism, &result, component, joints));
     }
-    let (mut changes, flexed) = mechanism.changes(&done.placements, &joints.flexed);
+    let (mut changes, flexed) = mechanism.changes(placements, &joints.flexed);
     for h in &hanging {
-        changes.extend(mechanism.carried(h.on.as_ref(), &h.riders, &done.placements));
+        changes.extend(mechanism.carried(h.on.as_ref(), &h.riders, placements));
     }
-    let mut moved: Vec<OccurrenceUid> = changes
-        .iter()
-        .map(|c| match c {
-            PlacementChange::Move(o, _) | PlacementChange::Set(o, _) => *o,
-        })
-        .collect();
-    // The occurrences inside flexible ones that moved (mitcad#1793).
-    for ((_, inner), _) in &flexed {
-        if !moved.contains(inner) {
-            moved.push(*inner);
-        }
-    }
-    place(state, entry, &changes, &mut done.placements)?;
-    done.joints.flexed.extend(flexed);
-    let joint_state = if moved.is_empty() {
-        JointState::Satisfied
-    } else {
-        JointState::Placed(moved)
-    };
-    Ok((joint_state, changes))
+    Ok((changes, flexed))
 }
 
 /// A body of the joint solver: occurrences that move as one (an
@@ -3710,6 +4015,10 @@ pub(crate) fn flex_into_parents<S>(
             }
             match solve_in(state, entry, parent, &brought, &[], &hold, done) {
                 Ok(_) => {
+                    let mut brought = brought;
+                    for j in brought.iter_mut().filter(|j| j.row.is_some()) {
+                        j.agreed = j.agreed.max(done.joints.solved_size);
+                    }
                     done.joints.active.extend(brought.iter().cloned());
                     todo.push((parent, brought));
                 }
@@ -3847,7 +4156,10 @@ fn fighting(
 /// flexible occurrence's component, that ties together what the joints
 /// that work against each other move is named among them, its parts
 /// painted (mitcad#2016: a joint of the parent against an inner rigid
-/// group).
+/// group). When their sides lie on different parts of one rigid placement
+/// that Flexible would free ([`rigid_placement_between`], mitcad#4701), the
+/// words name those parts and the placement and point to Flexible on its
+/// row, the placement painted too.
 fn solve_error(
     state: &DocState,
     mechanism: &Mechanism,
@@ -3913,14 +4225,34 @@ fn solve_error(
         let driven = targets
             .iter()
             .any(|(j, _)| mechanism.relation(*j).1.is_none());
-        let message = match (names.as_slice(), driven) {
-            ([one], _) => format!("{one} cannot hold: free one of its motions, or remove it"),
-            (_, false) => format!(
+        // Their sides on parts of one rigid placement that Flexible would
+        // free (mitcad#4701): that is why they work against each other.
+        let rigid = rigid_placement_between(state, mechanism, component, in_effect, &joints);
+        if let Some((_, _, Some(place))) = &rigid
+            && !places.contains(place)
+        {
+            places.push(place.clone());
+        }
+        let message = match (names.as_slice(), driven, &rigid) {
+            ([one], _, _) => format!("{one} cannot hold: free one of its motions, or remove it"),
+            (_, _, Some((at, parts, _))) if parts.len() == 2 => format!(
+                "{} work against each other: {} both move with {at}, which is rigid; select \
+                 Flexible on its row in the Browser so that its parts move apart",
+                list(&names),
+                list(parts)
+            ),
+            (_, _, Some((at, parts, _))) => format!(
+                "{} work against each other: {} all move with {at}, which is rigid; select \
+                 Flexible on its row in the Browser so that its parts move apart",
+                list(&names),
+                list(parts)
+            ),
+            (_, false, None) => format!(
                 "{} work against each other and cannot all hold: free a motion of one of \
                  them, or remove one of them",
                 list(&names)
             ),
-            (_, true) => format!(
+            (_, true, None) => format!(
                 "{} cannot all hold at their positions: free a motion of one of them, remove \
                  one of them, or drive only one of them",
                 list(&names)
@@ -4037,6 +4369,54 @@ fn tying_groups(
     out
 }
 
+/// The rigid placement of `component` that makes the solver's `joints`
+/// work against each other (mitcad#4701): their sides lie on different
+/// parts of one occurrence placed in `component` that Flexible would let
+/// move apart ([`flexible_would_free`], taken across the joints' sides as
+/// it is for one joint's two), so that the joints act on its one body.
+/// Its name, the names of those parts (in the order the joints have them)
+/// and its place; None when no such placement ties the joints' sides.
+///
+/// A Rigid Group's own solve ([`hold_group`]) never gives it: a member
+/// picked inside a rigid placement joins nothing ([`rigid_group_members`],
+/// mitcad#4012), so its rows' sides are never parts of one.
+fn rigid_placement_between(
+    state: &DocState,
+    mechanism: &Mechanism,
+    component: ComponentUid,
+    in_effect: &JointsState,
+    joints: &BTreeSet<JointId>,
+) -> Option<(String, Vec<String>, Option<crate::notice::NoticePlace>)> {
+    let assembly = &state.assembly;
+    let sides: Vec<&[OccurrenceUid]> = mechanism
+        .paths
+        .iter()
+        .filter(|(j, _, _)| joints.contains(j))
+        .flat_map(|(_, a, b)| [a.as_slice(), b.as_slice()])
+        .filter(|path| path.len() > 1)
+        .collect();
+    let freed = |side: &[OccurrenceUid]| {
+        sides
+            .iter()
+            .any(|other| flexible_would_free(assembly, in_effect, component, side, other))
+    };
+    let placed = sides.iter().find(|side| freed(side))?[0];
+    let mut parts: Vec<OccurrenceUid> = Vec::new();
+    for side in sides.iter().filter(|side| side[0] == placed && freed(side)) {
+        if !parts.contains(&side[1]) {
+            parts.push(side[1]);
+        }
+    }
+    Some((
+        assembly.occurrence_name(placed),
+        parts
+            .iter()
+            .map(|part| assembly.occurrence_name(*part))
+            .collect(),
+        occurrence_place(assembly, component, &[placed]),
+    ))
+}
+
 fn freedom(m: Motion) -> Freedom {
     match m {
         Motion::Tx => Freedom::Tx,
@@ -4099,6 +4479,10 @@ pub(crate) struct Mechanism {
     /// Units fixed as if grounded besides the grounded ones (a joint
     /// solve's [`held_units`], mitcad#3001).
     held: Vec<Unit>,
+    /// The paths from the component of the sides of each solver's joint
+    /// or constraint row in `sides` (mitcad#4701: which parts of a rigid
+    /// placement they are on, [`rigid_placement_between`]).
+    paths: Vec<(JointId, Vec<OccurrenceUid>, Vec<OccurrenceUid>)>,
 }
 
 /// A joint or constraint row of a [`Mechanism`]: its feature, its row, the
@@ -4178,6 +4562,7 @@ impl Mechanism {
             joints: Vec::new(),
             sides: Vec::new(),
             held,
+            paths: Vec::new(),
         };
         let groups = &state.groups;
         if all_units {
@@ -4218,6 +4603,7 @@ impl Mechanism {
                     .joints
                     .push((joint.uid, joint.row, joint.under.clone(), id));
                 mechanism.sides.push((id, a, b));
+                mechanism.paths.push((id, joint.a.clone(), joint.b.clone()));
                 continue;
             }
             let id = mechanism
@@ -4253,6 +4639,7 @@ impl Mechanism {
                 .joints
                 .push((joint.uid, None, joint.under.clone(), id));
             mechanism.sides.push((id, a, b));
+            mechanism.paths.push((id, joint.a.clone(), joint.b.clone()));
         }
         // Motion links (mitcad#466) between joints of the mechanism; a link
         // whose joint is left out (its sides move together) couples

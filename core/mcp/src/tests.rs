@@ -288,6 +288,7 @@ fn discovery_contains_typed_tools_without_unimplemented_capabilities() {
             "document_save",
             "model_export",
             "model_insert_board",
+            "model_import",
             "model_reference",
             "model_render"
         ]
@@ -654,6 +655,7 @@ fn live_catalog_has_only_supported_tools_and_live_handles() {
             "model_command",
             "model_export",
             "model_insert_board",
+            "model_import",
             "model_reference",
             "model_render",
             "document_save",
@@ -670,7 +672,8 @@ fn live_catalog_has_only_supported_tools_and_live_handles() {
             "ui_guide",
             "document_new",
             "cloud_publish_suggest",
-            "feedback_refine"
+            "feedback_refine",
+            "ui_close_message"
         ]
     );
     for tool in tools
@@ -825,6 +828,9 @@ fn model_export_takes_a_usdz_animation() {
                    "tracks": [{"body": "F2.b0", "transforms": [[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]]}]}),
             json!({"fps": 30, "study": "Study1", "from": 0, "to": 40, "frames": 41}),
             json!({"fps": 30, "times": [0, 2, 4], "study": "Study1", "frames": 3}),
+            // An explode view played (mitcad#4338).
+            json!({"fps": 24, "explode": "Explode1"}),
+            json!({"fps": 1, "explode": "Explode1", "from": 0, "to": 4, "frames": 5}),
         ] {
             if let Err(error) = check(animation.clone()) {
                 panic!("{animation}: {error}");
@@ -849,9 +855,33 @@ fn model_export_takes_a_usdz_animation() {
                 json!({"fps": 24, "loop": true}),
                 "Unknown argument arguments.animation.loop",
             ),
+            (
+                json!({"fps": 24, "explode": ""}),
+                "arguments.animation.explode",
+            ),
+            (
+                json!({"fps": 24, "explode": 3}),
+                "arguments.animation.explode",
+            ),
         ] {
             let refused = check(animation.clone()).unwrap_err();
             assert!(refused.contains(error), "{animation}: {refused}");
+        }
+        // The schema says how explode plays (mitcad#4338).
+        let animation = &schema["properties"]["animation"];
+        let description = animation["description"].as_str().unwrap();
+        for text in ["explode", "space is for tracks", "Animated USDZ"] {
+            assert!(description.contains(text), "{text}: {description}");
+        }
+        let explode = animation["properties"]["explode"]["description"]
+            .as_str()
+            .unwrap();
+        assert!(explode.contains("explode view"), "{explode}");
+        for field in ["from", "to", "frames"] {
+            let text = animation["properties"][field]["description"]
+                .as_str()
+                .unwrap();
+            assert!(text.contains("explode"), "{field}: {text}");
         }
     }
 }
@@ -2251,14 +2281,20 @@ fn live_comments_resource_is_listed_and_read_from_the_application() {
         .iter()
         .map(|resource| resource["uri"].as_str().unwrap())
         .collect();
-    // The guide step (mitcad#2012), the camera (mitcad#3224), then the
-    // guides (mitcad#1508).
+    // The guide step (mitcad#2012), the camera (mitcad#3224), the working
+    // context (mitcad#4989), then the guides (mitcad#1508).
     assert_eq!(
-        uris[..4],
-        [COMMANDS_URI, COMMENTS_URI, UI_GUIDE_URI, CAMERA_URI]
+        uris[..5],
+        [
+            COMMANDS_URI,
+            COMMENTS_URI,
+            UI_GUIDE_URI,
+            CAMERA_URI,
+            UI_CONTEXT_URI
+        ]
     );
     assert!(
-        uris[4..]
+        uris[5..]
             .iter()
             .all(|uri| uri.starts_with("mitcad://guide/"))
     );
@@ -3079,6 +3115,8 @@ fn the_instructions_arrive_whole_and_the_moved_rules_are_in_their_tools() {
         "model_command: go through the sketch session",
         "model_command: wait until the sketch or command panel is finished",
         "model_command: Editing is refused when the document is read-only",
+        // A slicer's settings from the folders for designs (mitcad#4404).
+        "model_command: but print imports from folders for designs",
         // What each ui_* tool shows or does.
         "ui_state: mode (idle, sketch, command, pick_plane)",
         "ui_state: Sketch Palette status and warnings",
@@ -3107,7 +3145,9 @@ fn the_instructions_arrive_whole_and_the_moved_rules_are_in_their_tools() {
         "model_command: undoes with Ctrl+Z",
         // Handles, closing and disconnecting.
         "document_list: Handles become invalid when their document is closed or replaced",
-        "document_list: File imports other than model_insert_board (a circuit board) and closing are not available through this connection",
+        "document_list: Files are imported with model_import (a mesh or CAD file, from these folders or inline) and model_insert_board (a circuit board)",
+        "document_list: a slicer's print settings with import_print_profile and import_slicer_presets (from these folders, into the design)",
+        "document_list: other file imports and closing are not available through this connection",
         "document_list: Disconnecting leaves the application's document open, including unsaved",
         // A failed feature stays in the timeline (mitcad#1481).
         "model_command: stays in the timeline",
@@ -4117,4 +4157,61 @@ fn ui_guide_keeps_the_step_forms_in_its_schema_and_room_in_its_description() {
         .is_ok()
     );
     assert!(catalog::validate(&json!({"text": "x", "holdCommit": "yes"}), step, "step").is_err());
+}
+
+#[test]
+fn live_ui_close_message_closes_the_band_s_message_and_says_where_ui_state_tells_it() {
+    // An agent closes the message band's message as its close button does
+    // (mitcad#4286); ui_state's message_band says what the band shows,
+    // which a later status line no longer says.
+    let mut session = ready_live();
+    let response = live_response(
+        session
+            .prepare(request(json!(3), "tools/list", json!({})))
+            .unwrap(),
+    )
+    .unwrap();
+    let tools = response["result"]["tools"].as_array().unwrap();
+    let close = tools
+        .iter()
+        .find(|tool| tool["name"] == "ui_close_message")
+        .unwrap();
+    assert_eq!(
+        close["inputSchema"]["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        ["document"]
+    );
+    assert_eq!(close["inputSchema"]["required"], json!([]));
+    assert_eq!(close["annotations"]["readOnlyHint"], false);
+    assert_eq!(close["annotations"]["destructiveHint"], false);
+    let description = close["description"].as_str().unwrap();
+    assert!(description.contains("message_band"));
+    assert!(description.contains("View › Message History keeps it"));
+    let state = tools
+        .iter()
+        .find(|tool| tool["name"] == "ui_state")
+        .unwrap()["description"]
+        .as_str()
+        .unwrap();
+    assert!(state.contains("message_band"));
+    assert!(state.contains("ui_close_message"));
+    // An unknown argument is refused before the application runs it.
+    let response = live_response(
+        session
+            .prepare(call("ui_close_message", json!({"all": true})))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(response["error"]["code"], -32602);
+    for arguments in [json!({}), json!({"document": "live-1"})] {
+        assert!(matches!(
+            session.prepare(call("ui_close_message", arguments.clone())).unwrap(),
+            PreparedMessage::Tool { name, arguments: given }
+                if name == "ui_close_message" && given == arguments
+        ));
+        session.finish(json!({}), false).unwrap();
+    }
 }

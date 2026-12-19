@@ -34,6 +34,8 @@ pub(super) const COMMANDS: &[&str] = &[
     "merge_materials",
     "import_materials",
     "create_dataset_materials",
+    // A texture set fetched for a library appearance (mitcad#4092).
+    "embed_library_texture",
 ];
 
 /// A body, `F<n>.b<n>`.
@@ -61,6 +63,11 @@ fn expression(description: &str) -> Value {
 const READ: &[&str] = &["base", "user", "project"];
 const WRITTEN: &[&str] = &["user", "project"];
 
+/// The ways a texture is put onto a body, as the model writes its
+/// `Projection` (`core/model-base/src/appearance.rs`; mitcad#5361: every
+/// one it takes, `grain` too).
+const PROJECTIONS: &[&str] = &["box", "planar", "uv", "grain"];
+
 fn project() -> Value {
     text("The project's folder, when the design is in one (the project library's place)")
 }
@@ -85,21 +92,21 @@ fn class(description: &str) -> Value {
 fn texture() -> Value {
     json!({
         "type": ["object", "null"],
-        "description": "The texture, or null for none: an image repeated over the body (path, or data: the image's bytes as base64 with path the file's name), size [width, height] in mm (default [100, 100]), rotation (radians), projection, and the set's other maps (normal, roughness, metalness, occlusion: each {path or data, channel, factor}), source, and tint (a colour multiplying the image's)",
+        "description": "The texture, or null for none: an image repeated over the body (path, or data: the image's bytes as base64 with path the file's name), size [width, height] in mm (default [100, 100]), rotation (radians), projection, and the set's other maps (normal, roughness, metalness, occlusion, displacement: each {path or data, channel, factor}; the displacement map's amount in mm, default 0.5), source, and tint (a colour multiplying the image's); path may be left out when another map has an image",
         "properties": {
-            "path": text("The image file, relative to the design file's folder or absolute; with data, the name of the file the image came from"),
+            "path": text("The base colour image file, relative to the design file's folder or absolute; with data, the name of the file the image came from; left out: no base colour image"),
             "data": text("The image's bytes as base64 (embedded: no file is read)"),
             "size": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}, "description": "One repeat of the image on the body, [width, height] in mm"},
             "rotation": number("The image's rotation, radians"),
-            "projection": choice(&["box", "planar", "uv"], "How it is put onto a body: box (from the three axes, the default), planar (along Z), uv (the body's own texture coordinates)"),
+            "projection": choice(PROJECTIONS, "How it is put onto a body: box (from the three axes, the default), planar (along Z), uv (the body's own texture coordinates), grain (along each face's grain: each face from a plane of its own, the image's width along the face's longest side, as the built-in woods and panels lay it)"),
             "normal": object("The normal map"),
             "roughness": object("The roughness map"),
             "metalness": object("The metalness map"),
             "occlusion": object("The occlusion map"),
+            "displacement": object("A grey height map rendered as surface relief: {path or data, amount (mm, white above black, default 0.5)}"),
             "source": object("Where the set came from: {id, asset, resolution, license, url}"),
             "tint": color("A colour that multiplies the base colour image's (default white: the image as it is), so one image gives several colours, for example a darker wood")
-        },
-        "required": ["path"]
+        }
     })
 }
 
@@ -411,7 +418,101 @@ pub(super) fn spec(name: &str) -> Option<Value> {
             "required": ["entries"],
             "examples": [{"cmd": "create_dataset_materials", "entries": ["wood/walnut"]}]
         }),
+        "embed_library_texture" => json!({
+            "description": "Embeds a texture set in the design for a library appearance: the look then shows that texture in this design, which keeps it. Every image is embedded (data, or embedded with image_sha256 of an image the design has). No undo step: undo keeps it; the design is modified until saved. null takes it away. Result: changed.",
+            "properties": {
+                "appearance": id("The library appearance (the appearances query lists its online_texture)"),
+                "texture": texture()
+            },
+            "required": ["appearance"],
+            "examples": [{"cmd": "embed_library_texture", "appearance": "wood_walnut", "texture": null}]
+        }),
         _ => return None,
     };
     Some(spec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mitcad_model::appearance::Projection;
+
+    /// Every `Projection` the model takes. The match has no wildcard, so a
+    /// new one fails to compile here until it is listed.
+    fn every_projection() -> Vec<Projection> {
+        let all = vec![
+            Projection::Box,
+            Projection::Planar,
+            Projection::Uv,
+            Projection::Grain,
+        ];
+        for (index, projection) in all.iter().enumerate() {
+            let listed_at = match projection {
+                Projection::Box => 0,
+                Projection::Planar => 1,
+                Projection::Uv => 2,
+                Projection::Grain => 3,
+            };
+            assert_eq!(listed_at, index, "{projection:?}");
+        }
+        all
+    }
+
+    /// The texture's `projection` choice in a command's schema.
+    fn projection_choice(command: &str, texture: &Value) -> Vec<String> {
+        let choice = &texture["properties"]["projection"];
+        let words = choice["enum"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{command}: no projection choice"));
+        let description = choice["description"].as_str().unwrap_or_default();
+        words
+            .iter()
+            .map(|word| {
+                let word = word.as_str().unwrap().to_string();
+                // Each word is told in the description, so an agent learns
+                // what it does.
+                assert!(
+                    description.contains(&format!("{word} (")),
+                    "{command}: {word} is not described"
+                );
+                word
+            })
+            .collect()
+    }
+
+    // mitcad#5361: the schema offered box, planar and uv, but the model
+    // takes grain too (the built-in woods and panels use it).
+    #[test]
+    fn texture_projection_lists_every_projection_the_model_takes() {
+        let written: Vec<String> = every_projection()
+            .into_iter()
+            .map(|p| {
+                serde_json::to_value(p)
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        assert!(written.iter().any(|word| word == "grain"));
+        for command in [
+            "create_appearance",
+            "edit_appearance",
+            "embed_library_texture",
+        ] {
+            let spec = spec(command).unwrap_or_else(|| panic!("{command}"));
+            let texture = &spec["properties"]["texture"];
+            let offered = projection_choice(command, texture);
+            assert_eq!(offered, written, "{command}");
+            // Each word offered is one the model reads back.
+            for word in &offered {
+                let read: Projection = serde_json::from_value(Value::from(word.as_str()))
+                    .unwrap_or_else(|e| panic!("{command}: {word}: {e}"));
+                assert_eq!(
+                    serde_json::to_value(read).unwrap(),
+                    Value::from(word.as_str())
+                );
+            }
+        }
+    }
 }

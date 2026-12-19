@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -24,6 +25,8 @@
 #include <BRepGProp.hxx>
 #include <BRepLib_CheckCurveOnSurface.hxx>
 #include <BRep_Builder.hxx>
+#include <BRep_CurveRepresentation.hxx>
+#include <BRep_TEdge.hxx>
 #include <BRep_TVertex.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
@@ -31,6 +34,7 @@
 #include <Geom2d_Curve.hxx>
 #include <Geom_Curve.hxx>
 #include <Geom_Surface.hxx>
+#include <NCollection_DataMap.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_List.hxx>
 #include <Precision.hxx>
@@ -38,7 +42,9 @@
 #include <TopExp.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopLoc_Location.hxx>
 #include <TopoDS_Edge.hxx>
+#include <TopoDS_Face.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <gp_Pnt2d.hxx>
@@ -88,7 +94,26 @@ std::optional<double> curve_on_surface_gap(const TopoDS_Edge& edge, const TopoDS
   if (!check.IsDone() || !std::isfinite(check.MaxDistance())) {
     return std::nullopt;
   }
-  return check.MaxDistance();
+  // The check's optimiser can stop at a local maximum: on a filled face
+  // whose surface was approximated again (port patch 4214) it reported
+  // 9.2e-5 where points evenly along the edge lie up to 1.86e-4 apart
+  // (geometry.surface_modelling's G1 loops, Windows). The larger of it and
+  // an even sampling of both curves at the same parameters.
+  double gap = check.MaxDistance();
+  const BRepAdaptor_Curve along(edge);
+  const BRepAdaptor_Curve on_face(edge, face);
+  const double first = along.FirstParameter();
+  const double last = along.LastParameter();
+  constexpr int kSamples = 256;
+  for (int i = 0; i <= kSamples; ++i) {
+    const double t = first + (last - first) * static_cast<double>(i) / kSamples;
+    const double d = on_face.Value(t).Distance(along.Value(t));
+    if (!std::isfinite(d)) {
+      return std::nullopt;
+    }
+    gap = std::max(gap, d);
+  }
+  return gap;
 }
 
 namespace {
@@ -787,12 +812,102 @@ void require_valid_where_changed(const TopoDS_Shape& result, const ShapeMap& kep
 
 ChecksWhereChanged checks_where_changed() { return {g_local_checks.load(), g_local_faces.load()}; }
 
+namespace {
+
+// Each edge of the face and its curves on the face's surface (both of a
+// seam's), by identity, in the face's order: what FaceCurves compares. The
+// curves are read as the edge stores them; none is made (an edge on a
+// plane may store none, which OCCT makes anew on every request).
+std::vector<const void*> curves_on(const TopoDS_Face& face) {
+  std::vector<const void*> curves;
+  TopLoc_Location located;
+  const occ::handle<Geom_Surface>& surface = BRep_Tool::Surface(face, located);
+  for (TopExp_Explorer x(face, TopAbs_EDGE); x.More(); x.Next()) {
+    const TopoDS_Shape& edge = x.Current();
+    curves.push_back(edge.TShape().get());
+    const TopLoc_Location on = located.Predivided(edge.Location());
+    const auto* stored = static_cast<const BRep_TEdge*>(edge.TShape().get());
+    for (const occ::handle<BRep_CurveRepresentation>& curve : stored->Curves()) {
+      if (!curve->IsCurveOnSurface(surface, on)) {
+        continue;
+      }
+      curves.push_back(curve->PCurve().get());
+      curves.push_back(curve->IsCurveOnClosedSurface() ? curve->PCurve2().get() : nullptr);
+    }
+  }
+  return curves;
+}
+
+} // namespace
+
+FaceCurves::FaceCurves(const TopoDS_Shape& shape) {
+  ShapeMap faces;
+  TopExp::MapShapes(shape, TopAbs_FACE, faces);
+  m_faces.reserve(static_cast<std::size_t>(faces.Extent()));
+  for (int i = 1; i <= faces.Extent(); ++i) {
+    m_faces.emplace_back(faces(i), curves_on(TopoDS::Face(faces(i))));
+  }
+}
+
+int FaceCurves::add_kept(ShapeMap& kept) const {
+  int left = 0;
+  for (const auto& [face, curves] : m_faces) {
+    if (curves_on(TopoDS::Face(face)) == curves) {
+      kept.Add(face);
+    } else {
+      ++left;
+    }
+  }
+  return left;
+}
+
+namespace {
+
+using VertexAncestors =
+    NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>;
+
+// What a vertex's edges need of its tolerance: the vertex's distance from
+// their ends, on their curves and on their p-curves' surfaces, and their own
+// tolerances (with a margin). `faces_of`: the shape's faces by edge.
+double needed_tolerance(const TopoDS_Vertex& vertex, const NCollection_List<TopoDS_Shape>& edges,
+                        const VertexAncestors& faces_of) {
+  const gp_Pnt at = BRep_Tool::Pnt(vertex);
+  double needed = 0.0;
+  for (const TopoDS_Shape& e : edges) {
+    const TopoDS_Edge& edge = TopoDS::Edge(e);
+    needed = std::max(needed, BRep_Tool::Tolerance(edge));
+    if (BRep_Tool::Degenerated(edge)) {
+      continue;
+    }
+    const double t = BRep_Tool::Parameter(vertex, edge);
+    double first = 0.0;
+    double last = 0.0;
+    if (const occ::handle<Geom_Curve> curve = BRep_Tool::Curve(edge, first, last); !curve.IsNull()) {
+      needed = std::max(needed, curve->Value(t).Distance(at));
+    }
+    const int index = faces_of.FindIndex(edge);
+    if (index == 0) {
+      continue;
+    }
+    for (const TopoDS_Shape& f : faces_of(index)) {
+      const TopoDS_Face& face = TopoDS::Face(f);
+      const occ::handle<Geom2d_Curve> pcurve = BRep_Tool::CurveOnSurface(edge, face, first, last);
+      if (!pcurve.IsNull()) {
+        const gp_Pnt2d uv = pcurve->Value(t);
+        needed = std::max(needed, BRep_Tool::Surface(face)->Value(uv.X(), uv.Y()).Distance(at));
+      }
+    }
+  }
+  return 1.01 * needed + Precision::Confusion();
+}
+
+} // namespace
+
 int inflated_vertices(const TopoDS_Shape& shape, bool tighten) {
   // Above this (mm) a tolerance may be inflated.
   constexpr double kInflated = 1.0;
-  using Ancestors = NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>;
-  Ancestors edges_of;
-  Ancestors faces_of;
+  VertexAncestors edges_of;
+  VertexAncestors faces_of;
   TopExp::MapShapesAndUniqueAncestors(shape, TopAbs_VERTEX, TopAbs_EDGE, edges_of);
   int count = 0;
   for (int i = 1; i <= edges_of.Extent(); ++i) {
@@ -804,37 +919,66 @@ int inflated_vertices(const TopoDS_Shape& shape, bool tighten) {
     if (faces_of.IsEmpty()) {
       TopExp::MapShapesAndUniqueAncestors(shape, TopAbs_EDGE, TopAbs_FACE, faces_of);
     }
-    // What the edges need: the vertex's distance from their ends, on their
-    // curves and on their p-curves' surfaces, and their own tolerances.
-    const gp_Pnt at = BRep_Tool::Pnt(vertex);
-    double needed = 0.0;
-    for (const TopoDS_Shape& e : edges_of(i)) {
-      const TopoDS_Edge& edge = TopoDS::Edge(e);
-      needed = std::max(needed, BRep_Tool::Tolerance(edge));
-      if (BRep_Tool::Degenerated(edge)) {
-        continue;
-      }
-      const double t = BRep_Tool::Parameter(vertex, edge);
-      double first = 0.0;
-      double last = 0.0;
-      if (const occ::handle<Geom_Curve> curve = BRep_Tool::Curve(edge, first, last); !curve.IsNull()) {
-        needed = std::max(needed, curve->Value(t).Distance(at));
-      }
-      const int index = faces_of.FindIndex(edge);
-      if (index == 0) {
-        continue;
-      }
-      for (const TopoDS_Shape& f : faces_of(index)) {
-        const TopoDS_Face& face = TopoDS::Face(f);
-        const occ::handle<Geom2d_Curve> pcurve = BRep_Tool::CurveOnSurface(edge, face, first, last);
-        if (!pcurve.IsNull()) {
-          const gp_Pnt2d uv = pcurve->Value(t);
-          needed = std::max(needed, BRep_Tool::Surface(face)->Value(uv.X(), uv.Y()).Distance(at));
-        }
-      }
-    }
-    needed = 1.01 * needed + Precision::Confusion();
+    const double needed = needed_tolerance(vertex, edges_of(i), faces_of);
     if (tolerance <= 10.0 * needed) {
+      continue;
+    }
+    ++count;
+    if (tighten) {
+      // (Set directly: BRep_Builder only widens a tolerance.)
+      occ::down_cast<BRep_TVertex>(vertex.TShape())->Tolerance(needed);
+    }
+  }
+  return count;
+}
+
+int vertices_wider_than_their_faces(const TopoDS_Shape& shape, bool tighten) {
+  // At or below this (mm) a tolerance is the kernel's own (ten times its
+  // confusion), never wider than a face worth keeping.
+  constexpr double kFloor = 10.0 * Precision::Confusion();
+  VertexAncestors edges_of;
+  VertexAncestors faces_of;
+  VertexAncestors faces_at;
+  TopExp::MapShapesAndUniqueAncestors(shape, TopAbs_VERTEX, TopAbs_EDGE, edges_of);
+  // Each face's width, twice its area over its perimeter (a strip's width,
+  // half a square's side), worked out once.
+  NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher> widths;
+  const auto width_of = [&widths](const TopoDS_Shape& face) {
+    if (const double* known = widths.Seek(face)) {
+      return *known;
+    }
+    GProp_GProps area;
+    BRepGProp::SurfaceProperties(face, area);
+    GProp_GProps perimeter;
+    BRepGProp::LinearProperties(face, perimeter);
+    const double width = perimeter.Mass() > 0.0 ? 2.0 * std::abs(area.Mass()) / perimeter.Mass() : 0.0;
+    widths.Bind(face, width);
+    return width;
+  };
+  int count = 0;
+  for (int i = 1; i <= edges_of.Extent(); ++i) {
+    const TopoDS_Vertex& vertex = TopoDS::Vertex(edges_of.FindKey(i));
+    const double tolerance = BRep_Tool::Tolerance(vertex);
+    if (tolerance <= kFloor) {
+      continue;
+    }
+    if (faces_of.IsEmpty()) {
+      TopExp::MapShapesAndUniqueAncestors(shape, TopAbs_EDGE, TopAbs_FACE, faces_of);
+      TopExp::MapShapesAndUniqueAncestors(shape, TopAbs_VERTEX, TopAbs_FACE, faces_at);
+    }
+    const double needed = needed_tolerance(vertex, edges_of(i), faces_of);
+    if (tolerance <= 10.0 * needed) {
+      continue;
+    }
+    const int index = faces_at.FindIndex(vertex);
+    if (index == 0) {
+      continue;
+    }
+    double narrowest = std::numeric_limits<double>::infinity();
+    for (const TopoDS_Shape& face : faces_at(index)) {
+      narrowest = std::min(narrowest, width_of(face));
+    }
+    if (tolerance < narrowest) {
       continue;
     }
     ++count;

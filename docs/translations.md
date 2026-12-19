@@ -7,7 +7,7 @@ mitcad#2650), Ukrainian (`uk`, mitcad#2657), German (`de`, mitcad#2653), French 
 mitcad#2651), Polish (`pl`, mitcad#3005), Hungarian (`hu`), Czech (`cs`), Korean (`ko`),
 European Portuguese (`pt_PT`), Bulgarian (`bg`), Romanian (`ro`), Croatian (`hr`), Greek
 (`el`), Dutch (`nl`), Irish (`ga`), Latvian (`lv`), Maltese (`mt`), Lithuanian (`lt`),
-Swedish (`sv`), Slovak (`sk`), Slovenian (`sl`), Danish (`da`) and Estonian (`et`).
+Swedish (`sv`), Slovak (`sk`), Slovenian (`sl`), Danish (`da`), Estonian (`et`) and Turkish (`tr`, mitcad#4513).
 Users choose the language in Preferences › General › Language ([user guide](user-guide.md#language)).
 
 ## How it works
@@ -19,6 +19,69 @@ Users choose the language in Preferences › General › Language ([user guide](
   (`displayName` in `app/framework/Ribbon.cpp`). A command's short label
   under its button (`CommandDef::shortLabel`, Preferences › Display ›
   Toolbar labels) is the context `RibbonLabel`.
+- **One English word, two meanings.** A context holds one translation of
+  a text, so an English word that means two things in one context gets a
+  context of its own for the second meaning, used in the lookup as in the
+  extraction (mitcad#4598): Drawing's short label Finish (a surface
+  finish) is `DrawingRibbonLabel`, apart from Sketch's Finish
+  (`RibbonLabel`, ending the sketch); a weld's Bead (Weld's input and the
+  welds list's column) is `WeldLabel`, apart from the sheet-metal command
+  Bead (`QObject`); the welds list names a fillet weld with the weld
+  symbol's word (`DrawingTools` + `Fillet`), apart from the Fillet command
+  (`QObject`, an edge rounding).
+- **The word of the trade, not the everyday one.** A name translates what
+  the command does in its trade, not the English word's commonest sense
+  (mitcad#4876): Turn Roughing is rough turning on a lathe, not "rotate";
+  a Render workspace shot is a camera's shot, not a gunshot; a solid's or
+  a cell grid's Web is a wall, not the World Wide Web. The glossaries below
+  name these terms where a language got them wrong; the unit test
+  `translation_names` checks them in those languages.
+- **Room under an icon.** A label under a toolbar icon is elided past two
+  and a half icons (`ribbonLabelWidthLimit`: 75 px at the Floating
+  layout's 30 px icons and Icon size 100 %, in the labels' font, 0.85 of
+  the interface font; 93 px on macOS, whose system font is wider). A translation that does not fit there gets a
+  shorter word that keeps the glossary's term, such as its head noun or
+  a common abbreviation; where only the short label is too long and the
+  command's name says what it does in more words, the command gets a short
+  label of its own (`RibbonLabel`) and the name stays whole elsewhere
+  (mitcad#4800: Sheet Parts' Bead, whose name in several languages
+  describes the formed rib in two words; mitcad#4842: every name that
+  fits in English but not in a language, such as Revolve, Midplane, Gear
+  Drive, Casework, Turn Roughing or Fix/Unfix, whose English label is the
+  name itself; mitcad#5039: the same for every other command, as a user
+  can pin any command to the toolbar). The unit test `ribbon_label_fit`
+  checks, in every language, the label of every command of the default
+  layout (its tabs, its menus and its commands on no toolbar: its own
+  short label, else the table's, else its name), every short label, the
+  buttons the code adds (the cut sheet's, the Select group's filters) and
+  the Render workspace's buttons, wherever the English label is whole
+  (mitcad#4842, mitcad#5039). It reads each command's name and own short
+  label from a list the build writes from the commands' definitions
+  (`tools/command-labels/command-labels.py`); a command whose definition
+  the scan does not read (a name made at run time from a table) is added
+  to the test's own list (`kCommandTexts`), else the test fails naming it.
+  A new command whose translated name is too long somewhere gets a short
+  label in the table `kShortLabels`, whose English text is its name.
+  Whether the English label is whole depends on the platform's interface
+  font: the test measures Linux's (Noto Sans on the Linux gate), macOS's,
+  and on Windows Segoe UI, which it reads from the system's font folder
+  (Qt's offscreen platform there has no fonts of its own). A name whole
+  in English only in the narrower font, such as Turn View Down or Check
+  Geometry in Segoe UI, gets its short label in the table
+  `kEdgeNameLabels` instead: there the English label need not be whole
+  in every font, and the scan lists it as the command's own short label.
+  In Japanese and Chinese each character takes about 10 px there, so a
+  label has at most seven; a Korean syllable takes about 9 px.
+- **A short label follows its command's name.** A short label says what
+  its command's name says, in the name's term or a short form of it (its
+  head noun, a common abbreviation), never an older or other wording: when
+  a name is corrected, its short label is corrected with it (mitcad#5093:
+  after mitcad#5062 corrected the names in Danish, Swedish, Dutch, Slovak,
+  Slovenian, Lithuanian, Latvian and Estonian, their short labels of Hem,
+  Turntable, Balloon, Orthographic, Tutorials, Router Edge and some 400
+  more took the names' terms). The unit test `translation_short_labels`
+  checks some of them against their names' terms and the old senses'
+  words.
 - **Catalogues.** Each language has a Qt Linguist file
   `app/translations/mitcad_<code>.ts` and a line in
   `app/translations/languages.txt`: its code and its baseline of unfinished
@@ -29,7 +92,11 @@ Users choose the language in Preferences › General › Language ([user guide](
   message is added, see below) and compiles it with Qt's `lrelease`
   (finished entries only) into `<build>/translations/mitcad_<code>.qm`,
   beside Qt's own `qtbase_<code>.qm` (Qt's standard dialogs and buttons,
-  from Qt's translations module, BSD-3-Clause) where Qt has one. A build
+  from Qt's translations module, BSD-3-Clause) where Qt has one. Where Qt
+  has none, or its catalogue lacks texts, MitCad's `qt_dialogs_<code>.ts`
+  supplies them (merged into `qtbase_<code>.qm`), among them the macOS
+  application menu's (`MAC_APPLICATION_MENU`, `QCocoaMenuItem`,
+  `QCocoaTheme`), which only `app.ui-macos-language-<code>` looks up. A build
   tree copies them into `translations/` beside `mitcad`; the packages carry
   them: `bin/translations` in the Windows installer and zip,
   `usr/share/mitcad/translations` in the AppImage,
@@ -67,9 +134,14 @@ Users choose the language in Preferences › General › Language ([user guide](
   const QString name = Text::tr("Hole Table");
   ```
 
-  Not a free function named `tr()` with a fixed context: `lupdate` files
-  its texts under the enclosing namespace, and they are found only through
-  the context-free copy. A class without `Q_OBJECT` whose own code calls
+  Not a free function named `tr()` with a fixed context of its own:
+  `lupdate` files its texts under the enclosing namespace (`mitcad`,
+  `mitcad::cam`) or, in a member function, under the class, and they are
+  found only through the context-free copy. A file's own helper keeps the
+  context of the namespace it is in
+  (`QCoreApplication::translate("mitcad::cam", text)` in `mitcad::cam`),
+  and is used only from free functions there; [the context
+  check](#the-context-check) fails on any other. A class without `Q_OBJECT` whose own code calls
   `tr()` (a `QDialog` or `QWidget` of a single file) declares the context
   `lupdate` gives it, its name with its namespaces
   (`Q_DECLARE_TR_FUNCTIONS(mitcad::CommentsWindow)`), or its `tr()` is its
@@ -84,7 +156,9 @@ Users choose the language in Preferences › General › Language ([user guide](
   own (`k<File>ChoiceNames`). A new label is marked
   `QT_TRANSLATE_NOOP("Choice", "…")` in the same change; a label with a
   disambiguation is translated where it is given, with
-  `QCoreApplication::translate("Choice", "…", "<disambiguation>")`. A
+  `QCoreApplication::translate("Choice", "…", "<disambiguation>")` (a
+  hole's medium fit Normal, apart from the Normal of a direction normal to
+  a face; mitcad#5197). A
   fixed label is never translated in a context of its own (`tr()`,
   `QObject::tr()`, `Text::tr()`; mitcad#2737): the panel shows a label
   whose translation differs from its English as it is, but a translation a
@@ -125,7 +199,9 @@ Users choose the language in Preferences › General › Language ([user guide](
 - **Tests.** The UI test libraries (`tools/ui-test-lib.sh`,
   `tools/ui-windows-lib.ps1`, `tools/ui-macos-lib.sh`) and the Python UI
   tests set `MITCAD_LANGUAGE=en`: the tests read English texts whatever the
-  machine's language. `tools/ui-language-test.sh` and
+  machine's language. `tools/ui-language-test.sh` (English, Finnish and
+  the pseudo-language) with a test per other language,
+  `tools/ui-language-<code>-test.sh` (mitcad#4802), and
   `app.ui-windows-language` start MitCad in English, in the registered
   interface languages and in the pseudo-language. Each translated
   interface has its own macOS test, `app.ui-macos-language-<code>`, and
@@ -159,14 +235,17 @@ Users choose the language in Preferences › General › Language ([user guide](
    the setup scripts (`tools/dev-env/setup-user.sh`, `setup-macos.sh`,
    `setup-windows.ps1`) and the package checks (`tools/appimage-test.sh`,
    `tools/check-bundle-macos.sh`, `tools/installer-windows-test.ps1`); a
-   start in it in `tools/ui-language-test.sh` and
-   `app.ui-windows-language` (`tools/ui-scripts/language-<code>.mitcad-ui`);
+   start in it in `app.ui-windows-language`
+   (`tools/ui-scripts/language-<code>.mitcad-ui`) and, on Linux, its own
+   language test `tools/ui-language-<code>-test.sh` (a copy of
+   `ui-language-de-test.sh` with its code, mitcad#4802; its time limit line
+   from the known-good time of a start, as in the copied one);
    its catalogue in the unit tests (`app/tests/language.cpp`, and
    `app/tests/model_messages.cpp`, which checks that every model message
    template is translated); its start test, a UI test of its own on Linux,
    `tools/ui-language-start-<code>-test.sh` (a copy of the German one,
    `ui-language-start-de-test.sh`, with its code; `tools/ui-language-test.sh`
-   fails while a language of the list has none). The Windows and macOS
+   fails while a language of the list has either test). The Windows and macOS
    start tests take every language of the list by themselves, as does the
    [lookup check](#the-lookup-check), which checks its catalogue against
    every text the command walk looked up. A code with a region (`zh_CN`, `pt_BR`)
@@ -267,6 +346,12 @@ Users choose the language in Preferences › General › Language ([user guide](
   or needs its case rephrases around it ("Valittu %1 kuuluu…") rather than
   bracketing it. A list joined in code gets its conjunction from a whole
   translated text (`walls %1 and %2`), never a joined `" and "`.
+- **The orientation cube's faces** (context `ViewCube`, mitcad#4264) name
+  the side of the object it shows (the back side, not 'return'), one short
+  word where the language has one, in capitals. The cube draws every name
+  in capitals whatever case the catalogue has (`viewCubeFaceName`,
+  `app/view/ViewCubeLabel.hpp`); a wider name is drawn smaller to fit the
+  face. Each language's glossary below lists its six faces.
 - **The model's messages** (Rust, `core/`: refusals, errors, warnings,
   notes) are translated as they are shown: [below](#the-models-messages).
 - **English plurals** (mitcad#1756). A text with a count is written once,
@@ -394,7 +479,21 @@ translates what it shows the user, as it shows it (mitcad#1284).
   which matches only a general template such as `%1 is not %2`: `core/`
   writes one whole message per case, with only names, numbers and
   messages of their own as values (`format!("{what} is not a plane")`,
-  one literal per curve kind; mitcad#1626). A lead-in of one word and a
+  one literal per curve kind; mitcad#1626). A command word is no value
+  either: each command refuses in its own whole message, chosen by the
+  caller (`%1 is not mounted by Mount Component: there is no mount to
+  dissolve` and `… to remove`, not `… to %2`; so do the Build tab's
+  warnings for a start or an end, a screw or a nail, a width or a height;
+  mitcad#4616). The same holds for the word of a size, a direction or a
+  mode: the CAM checks name a router bit's diameter or radius, a pattern's
+  first or second direction, a corner's radius or chamfer, roughing or
+  finishing, a lathe code, a post's missing command and the mode a turning
+  program is in (`a tool change in polar coordinate interpolation`) each in
+  a whole message, chosen by the caller (an enum or one literal per case),
+  and a sketch refuses an entity of the wrong kind without the kind's
+  name as a value (`k3: c4 is not a line or an arc`, not `is a %1,
+  expected %2`; mitcad#4798). The name of an expression function
+  (“switch”, “choose”) is a name as written and stays a value. A lead-in of one word and a
   value (`format!("section {}: {e}", …)`) is no template of its own (a
   template has two words side by side), so it would stay English before a
   translated rest; where such a message is common, its lead-in is part of
@@ -537,8 +636,10 @@ record, whatever languages the walks walk.
   records in any language; the command walk runs in English.
 - **The list.** The walks write the record, sorted, beside their log as
   `lookups.tsv`: on Linux `<log>.lookups.tsv` (and
-  `ui-command-walk.lookups.tsv` in check-all's log folder), on Windows and
-  macOS in the test's output folder. The Linux walk also refreshes the list
+  `ui-command-walk.lookups.tsv` in check-all's log folder; each of the
+  walk's parts under check-all `ui-command-walk-<part>.lookups.tsv`
+  there), on Windows and macOS in the test's output folder. The whole
+  Linux walk (`tools/ui-command-walk.sh`) also refreshes the list
   kept in the repository, `app/translations/lookups.tsv`
   (`tools/translations/check-lookups.py --refresh`): the lookups it made, and
   the listed ones it did not reach whose text the catalogues still have (a
@@ -558,8 +659,13 @@ record, whatever languages the walks walk.
   "commit it with the change". The walk so runs once in a check: before, it
   failed, ran again after the other UI tests and passed then only because
   its first run had written the list, and the test runner took that for a
-  failure under load and lowered its room. The list holds only the lookups
-  the check reads (below).
+  failure under load and lowered its room. Under check-all the walk runs in
+  parts (mitcad#4802, [the command walk](#the-command-walk)), which only
+  write their lists: once every part has passed in the UI step, check-all
+  refreshes the list from all of them together (`walk_lookups`), with the
+  same row; when a part did not run or failed, it leaves the list as it
+  was and says so. The list holds only the lookups the check reads
+  (below).
 - **The check.** The ctest `repo.translation-lookups`
   (`tools/translations/check-lookups.py`, run with `python3 -I`, seconds, no
   build and no walk) reads the list and every catalogue of `languages.txt`
@@ -600,6 +706,62 @@ record, whatever languages the walks walk.
   list; the unit test `choice_label_catalogues` covers every fixed choice's
   label.
 
+## The context check
+
+The lookup check and the language start tests see a text looked up in a
+context other than the one `lupdate` filed it under only after the
+catalogues are refreshed, at the merge (mitcad#5342: a file's own `tr()`
+helper looked its texts up in `MovementLevels`, `lupdate` filed them under
+`mitcad` and `mitcad::MovementLevels`, and every language start test of
+the bundle failed). `tools/translations/check-contexts.py` sees it in the
+sources, in seconds, without a build:
+
+```sh
+python3 -I tools/translations/check-contexts.py <worktree> [--base origin/dev] [--lupdate <Qt>/bin/lupdate]
+```
+
+- **The files.** The C++ files the branch changed since its merge base
+  with the base (uncommitted and untracked ones too) that `lupdate` reads
+  (`tools/translations-update.cmake`: `app/` without its tests and the
+  paused AppKit frontend), and the `.cpp` beside each changed header.
+  `--files` names files, `--all` takes every file `lupdate` reads.
+- **Where lupdate files a text.** It runs Qt's `lupdate` on just those
+  files, as the refresh does (`-I app`), into `build/check-contexts/`
+  (`--work`); `lupdate` is found by `--lupdate`, `MITCAD_LUPDATE`,
+  `LUPDATE`, `PATH` or a build tree's `CMakeCache.txt` under `build/`.
+- **Where it is looked up.** A small scanner reads the same files and the
+  project headers they include and follows C++'s name lookup of `tr()`: a
+  lambda named `tr` in the function, the class (`Q_OBJECT`: its name with
+  its namespaces and outer classes; `Q_DECLARE_TR_FUNCTIONS(X)`: X as
+  written; neither: its base class's `tr()`, a Qt base's name such as
+  `QDialog`), then the enclosing namespaces' own `tr()` helpers and the
+  context they pass on. `X::tr()` is class X's, a struct declared in the
+  function too (`lupdate` files those under the struct's name);
+  `QCoreApplication::translate("<context>", …)` is its context as written.
+  A text whose run-time context it cannot tell (a base class it does not
+  find) is counted and skipped, never reported.
+- **It fails** (exit 1) on each text looked up in another context than
+  `lupdate` files it under (`file:line`, both contexts and the text), and
+  on each literal context looked up at run time
+  (`translate("<context>", <not a literal>)`,
+  `Q_DECLARE_TR_FUNCTIONS(<context>)`) that no catalogue has, `lupdate`
+  files nothing of the changed files under and that is not Qt's own
+  (`Q<Name>`) or the model's messages: it can never find a translation.
+  Exit 2 when `lupdate` is not found or `git` or `lupdate` fails.
+- **A failure** is fixed in the code: the text is looked up in the context
+  `lupdate` gives it, or filed under the one it is looked up in
+  ([Contexts](#how-it-works): a struct with `Q_DECLARE_TR_FUNCTIONS` at
+  namespace scope, a call that names its context, a class's own
+  `Q_DECLARE_TR_FUNCTIONS` with its namespaces, a helper with its
+  namespace's context).
+- **Its test.** The ctest `repo.translation-contexts` runs
+  `check-contexts.py --self-test` with the build's `lupdate` on the planted
+  sources of `tools/translations/context-fixtures/` (read as C++, never
+  compiled): each finding is the one a comment `// expect: mismatch <run
+  time> | <lupdate>` or `// expect: unknown <context>` plants on its line,
+  and no other. A whole-tree run (`--all`) checked 24495 texts in 1911
+  files without a finding when it came in.
+
 ## The pseudo-language
 
 A test build (`BUILD_TESTING`) also makes `mitcad_xx.qm` from the first
@@ -621,8 +783,9 @@ these checks in the Floating and Docked layouts.
 The same layout checks run for a language whose smoke-test script has
 them (`language-es.mitcad-ui`, `language-fr.mitcad-ui`): its Box panel,
 an Extrude choice, the Appearances dialog and Preferences' language
-choice and note, besides the tabs' captions. On Linux,
-`tools/ui-language-test.sh` runs such a script, marked by a line
+choice and note, besides the tabs' captions. On Linux, the language's
+test (`tools/ui-language-<code>-test.sh`, `ui_language_floating` of
+`tools/ui-language-lib.sh`) runs such a script, marked by a line
 `# Layouts: Docked and Floating`, once more in the Floating layout with
 the toolbar's labels under the icons, where longer captions have the
 least room (mitcad#2779). Pictures for a review of a language's layout:
@@ -685,16 +848,36 @@ language; `Untranslated model message:` lines are not counted. On
 Windows the start test also writes the lines it counts to
 `untranslated.txt` in its output folder. A text it reports is marked for
 `lupdate` in its context and translated (above), or, a text for logs or
-agents, taken out of `tr()`.
+agents, taken out of `tr()`. A bundle of an integration branch (one other
+than `dev` and `main`) carries untranslated texts until its merge into
+`dev`, where they are translated once: its check sets
+`MITCAD_UNTRANSLATED_ALLOWED=1`, and the start tests then report MitCad's
+`Untranslated:` and `Fallback:` lines (a text found only without its
+context) as notes instead of failing on them, and the Choice label
+catalogue test its untranslated labels; Qt's catalogue and the labels of
+Qt's file dialog fail as before (mitcad#1335).
 
 ## The command walk
 
 The command walk is a command smoke test, not a language test: it runs
 once, in English, without the log of untranslated texts. On Linux it is
-`tools/ui-command-walk-test.sh` (the UI test `ui-command-walk`, its time
-limit check-all's `UI_TIMEOUT`, 1800 seconds by default), on Windows
-`app.ui-windows-command-walk`, on macOS `app.ui-macos-command-walk`. All
-three run `tools/ui-scripts/command-walk.mitcad-ui` (the test steps of
+`tools/ui-command-walk.sh` (the whole walk, run by hand; it refreshes the
+lookup list), and under check-all five UI tests, its parts
+`tools/ui-command-walk-<part>-test.sh` (mitcad#4802: in one piece it grew
+to 500 s and more, and with each command): `menus` (the menus and the
+Browser's context menus), `model` (the solid, surface and construction
+commands), `view` (the view, inspection and selection commands and the
+view's toggles), `other` (every other command) and `sketch` (the sketch's
+and a drawing's commands). Each starts MitCad of its own and runs the
+sections of the walk script that name it (`# part:` lines; "all": the
+start's checks and the design every part walks on;
+`tools/ui-command-walk-lib.sh`), with its own time limit (its `# check-all
+time limit:` line, from its share of the walk's known-good time). Each
+part fails when the script's parts and the parts' tests disagree, so no
+section is left out, and the `other` part walks every command the others
+do not. On Windows it is `app.ui-windows-command-walk`, on macOS
+`app.ui-macos-command-walk`. All of them run
+`tools/ui-scripts/command-walk.mitcad-ui` (the test steps of
 `app/framework/TestDriverWalk.cpp`): every menu filled as when it opens
 (`walk-menus`), the context menu of each row of the Browser and the other
 visible lists (`walk-context-menus`), every command opened as its button
@@ -712,12 +895,13 @@ command opens only on a pick and the texts of errors are not walked.
 
 The command walk also records the lookups of the
 [lookup check](#the-lookup-check) (mitcad#2755): it runs with
-`MITCAD_RECORD_LOOKUPS` and fails, too, when it recorded no lookup. Each of
-the three writes its lookups beside its log; the Linux walk refreshes
+`MITCAD_RECORD_LOOKUPS` and fails, too, when it recorded no lookup. Each
+walk writes its lookups beside its log; the whole Linux walk refreshes
 `app/translations/lookups.tsv` and fails when that list changed, the list
-written to be committed; under check-all it passes then and check-all names
-the written list in a row of its own (mitcad#3036, [the lookup
-check](#the-lookup-check)).
+written to be committed. Under check-all the parts hand their lists over
+and check-all refreshes the list from all of them once every part has
+passed, naming a written list in a row of its own (mitcad#3036,
+mitcad#4802, [the lookup check](#the-lookup-check)).
 
 ## Contributions
 
@@ -805,6 +989,7 @@ päätä", never "napsauta keskipiste".
 | shell | kuorinta | |
 | draft | päästö | taper angle: päästökulma |
 | hole | reikä | clearance hole: välysreikä; tapped: kierteitetty; press fit: puristussovite |
+| Normal (a hole's fit, between Fine and Coarse) | Keskikarkea | ISO 273's medium series, beside Hieno and Karkea; never *Normaali*, the label of the Normal direction (mitcad#5197) |
 | thread | kierre | |
 | pattern | kuvio | rectangular: suorakulmainen kuvio; circular: ympyräkuvio |
 | mirror | peilaus | |
@@ -948,7 +1133,7 @@ päätä", never "napsauta keskipiste".
 | layout (toolbars and menus) | asettelu | default layout: oletusasettelu; Restore Default Layout: Palauta oletusasettelu; Move to Group: Siirrä ryhmään; Also Show in Group: Näytä myös ryhmässä (mitcad#1951) |
 | along sketch lines (Build) | luonnoksen viivoja pitkin | Chain: Ketju; Place along sketch lines: Sijoita luonnoksen viivoja pitkin; edge frame: särmäkehys; left square: jätetään suoriksi (mitcad#1965) |
 | second direction (sketch pattern) | toinen suunta | Direction 2: Suunta 2; At Right Angles: Kohtisuoraan; As Stored: Tallennettu (mitcad#1969) |
-| Manage (the tab), other new tabs and groups | Hallinta | Parameters: Parametrit; Configurations: Konfiguraatiot; Rules: Säännöt; Design: Malli; Curves: Käyrät; Joinery: Puuliitokset; Project / Include: Projisoi / sisällytä; Customize Toolbar…: Mukauta työkaluriviä…; Reset Toolbar: Palauta työkalurivi; Recompute All: Laske kaikki uudelleen (mitcad#1975) |
+| Manage (the tab), other new tabs and groups | Hallinta | Parameters: Parametrit; Configurations: Konfiguraatiot; Rules: Säännöt; Design: Malli; Curves: Käyrät; Joinery: Puuliitokset; Project / Intersect: Projisoi / leikkaa (mitcad#4055); Customize Toolbar…: Mukauta työkaluriviä…; Reset Toolbar: Palauta työkalurivi; Recompute All: Laske kaikki uudelleen (mitcad#1975) |
 | sheet process | levyprosessi | Metal: Metalli; Board: Kartonki (cardboard, corrugated board, fluted plastic sheet: kartonki, aaltopahvi, kennomuovilevy; folding carton: taivekartonki; corrugated polypropylene: PP-kennolevy); Laser Sheet: Laserlevy; plate (laser-cut): levy |
 | bend allowance, bend deduction | taivutuslisä, taivutusvähennys | Allowance (how the flat length is worked out): Levityslaskenta; per 90°: 90°:lle |
 | crease (board) | nuutti | to crease: nuutata; creasing, crease line: nuuttaus, nuuttausviiva; Crease Table: Nuuttaustaulukko; Crease Deduction: Nuutin vähennys; flute (corrugated board): aalto, aaltotyyppi; along/across the flutes: aaltojen suuntaisesti/poikki; blank: aihio |
@@ -1051,6 +1236,7 @@ English terms as above. Style:
 | shell | guscio | Shell: Guscio |
 | draft | sformo | taper angle: angolo di sformo |
 | hole | foro | clearance hole: foro passante; tapped: filettato; press fit: accoppiamento forzato |
+| Normal (a hole's fit, between Fine and Coarse) | Medio | beside Fine and Grosso; never *Normale*, the label of the Normal direction (mitcad#5197) |
 | thread | filettatura | |
 | pattern | serie | rectangular: serie rettangolare; circular: serie circolare |
 | mirror | specchio (specchiare) | Mirror: Specchio |
@@ -1195,7 +1381,7 @@ English terms as above. Style:
 | layout (toolbars and menus) | layout | default layout: layout predefinito; Restore Default Layout: Ripristina layout predefinito; Move to Group: Sposta nel gruppo; Also Show in Group: Mostra anche nel gruppo |
 | along sketch lines (Build) | lungo le linee dello schizzo | Chain: Catena; Place along sketch lines: Posiziona lungo le linee dello schizzo; edge frame: terna di spigolo; left square: lasciati a squadra |
 | second direction (sketch pattern) | seconda direzione | Direction 2: Direzione 2; At Right Angles: Ad angolo retto; As Stored: Come memorizzato |
-| Manage (the tab), other new tabs and groups | Gestisci | Parameters: Parametri; Configurations: Configurazioni; Rules: Regole; Design: Modello; Curves: Curve; Joinery: Falegnameria; Project / Include: Proietta / includi; Customize Toolbar…: Personalizza barra degli strumenti…; Reset Toolbar: Ripristina barra degli strumenti; Recompute All: Ricalcola tutto |
+| Manage (the tab), other new tabs and groups | Gestisci | Parameters: Parametri; Configurations: Configurazioni; Rules: Regole; Design: Modello; Curves: Curve; Joinery: Falegnameria; Project / Intersect: Proietta / interseca; Customize Toolbar…: Personalizza barra degli strumenti…; Reset Toolbar: Ripristina barra degli strumenti; Recompute All: Ricalcola tutto |
 | sheet process | processo della lastra | Metal: Metallo; Board: Cartone (corrugated board: cartone ondulato; fluted plastic sheet: plastica alveolare; folding carton: cartoncino pieghevole; corrugated polypropylene: polipropilene alveolare); Laser Sheet: Lastra laser; plate (laser-cut): lastra |
 | bend allowance, bend deduction | compensazione di piega, deduzione di piega | Allowance (how the flat length is worked out): Calcolo dello sviluppo; per 90°: per 90° |
 | crease (board) | cordonatura | to crease: cordonare; crease line: linea di cordonatura; Crease Table: Tabella cordonature; Crease Deduction: Deduzione di cordonatura; flute (corrugated board): onda, tipo di onda; along/across the flutes: lungo l'onda / trasversale all'onda; blank: fustellato |
@@ -1311,6 +1497,7 @@ Simplified Chinese style:
 | shell | 抽壳 | the feature; a shell of faces (topology): 壳 |
 | draft | 拔模 | taper angle: 拔模角 |
 | hole | 孔 | clearance hole: 过孔; tapped: 螺纹孔; press fit: 压配合 |
+| Normal (a hole's fit, between Fine and Coarse) | 中等 | beside 精密 and 粗糙; never 法向, the normal direction (mitcad#5197) |
 | thread | 螺纹 | |
 | pattern | 阵列 | rectangular: 矩形阵列; circular: 环形阵列 |
 | mirror | 镜像 | |
@@ -1458,7 +1645,7 @@ Simplified Chinese style:
 | layout (toolbars and menus) | 布局 | default layout: 默认布局; Restore Default Layout: 恢复默认布局; Move to Group: 移至组; Also Show in Group: 同时在组中显示 (mitcad#1951) |
 | along sketch lines (Build) | 沿草图线 | Chain: 链; Place along sketch lines: 沿草图线放置; edge frame: 边坐标系; left square: 保持方正 (mitcad#1965) |
 | second direction (sketch pattern) | 第二方向 | Direction 2: 方向 2; At Right Angles: 垂直; As Stored: 按存储 (mitcad#1969) |
-| Manage (the tab), other new tabs and groups | 管理 | Parameters: 参数; Configurations: 配置; Rules: 规则; Design: 设计; Curves: 曲线; Joinery: 木工连接; Project / Include: 投影 / 包含; Customize Toolbar…: 自定义工具栏…; Reset Toolbar: 重置工具栏; Recompute All: 全部重新计算 (mitcad#1975) |
+| Manage (the tab), other new tabs and groups | 管理 | Parameters: 参数; Configurations: 配置; Rules: 规则; Design: 设计; Curves: 曲线; Joinery: 木工连接; Project / Intersect: 投影 / 相交; Customize Toolbar…: 自定义工具栏…; Reset Toolbar: 重置工具栏; Recompute All: 全部重新计算 (mitcad#1975) |
 | sheet process | 板材工艺 | Metal: 金属; Board: 纸板 (cardboard, corrugated board, fluted plastic sheet: 纸板, 瓦楞纸板, 中空塑料板; folding carton: 折叠纸盒; corrugated polypropylene: 中空 PP 板); Laser Sheet: 激光板材; plate (laser-cut): 板 |
 | bend allowance, bend deduction | 折弯余量, 折弯扣除 | Allowance (how the flat length is worked out): 展开计算; per 90°: 每 90° |
 | crease (board) | 压痕 | to crease: 压痕; creasing, crease line: 压痕, 压痕线; Crease Table: 压痕表; Crease Deduction: 压痕扣除; flute (corrugated board): 楞, 楞型; along/across the flutes: 顺楞/横楞; blank: 坯料 |
@@ -1544,6 +1731,7 @@ The interface uses the system font. Its Ukrainian letters include і, ї, є and
 | shell | оболонка |  |
 | draft | ухил |  |
 | hole | отвір |  |
+| Normal (a hole's fit, between Fine and Coarse) | Середній | beside Точний and Грубий; never *Нормальний*, the label of the Normal direction (mitcad#5197) |
 | thread | різьба |  |
 | pattern | масив |  |
 | mirror | дзеркальне відображення |  |
@@ -1785,6 +1973,7 @@ a table of its own, by the same English terms as above. Style:
 | shell | シェル | |
 | draft | 抜き勾配 | taper angle: テーパー角度 |
 | hole | 穴 | clearance hole: キリ穴; tapped: タップ穴; press fit: 圧入 |
+| Normal (a hole's fit, between Fine and Coarse) | 標準 | beside 細かい and 粗い; never 法線, the normal vector (mitcad#5197) |
 | thread | ねじ | |
 | pattern | パターン | rectangular: 矩形状パターン; circular: 円形状パターン |
 | mirror | ミラー | |
@@ -1974,6 +2163,7 @@ Its column is a table of its own, by the same English terms as above.
 | shell | casca |
 | draft | inclinação; taper angle: ângulo de inclinação |
 | hole | furo; clearance hole: furo com folga; tapped: roscado; press fit: ajuste com interferência |
+| Normal (a hole's fit, between Fine and Coarse) | Médio, beside Fino and Grosso (never *Normal*, the label of the Normal direction; mitcad#5197) |
 | thread | rosca |
 | pattern | padrão; rectangular: padrão retangular; circular: padrão circular |
 | mirror | espelhamento (espelhar) |
@@ -2118,7 +2308,7 @@ Its column is a table of its own, by the same English terms as above.
 | layout (toolbars and menus) | layout; default layout: layout padrão; Restore Default Layout: Restaurar layout padrão; Move to Group: Mover para o grupo; Also Show in Group: Mostrar também no grupo |
 | along sketch lines (Build) | ao longo das linhas do esboço; Chain: Cadeia; Place along sketch lines: Posicionar ao longo das linhas do esboço; edge frame: referencial de aresta; left square: deixadas em esquadro |
 | second direction (sketch pattern) | segunda direção; Direction 2: Direção 2; At Right Angles: Em ângulo reto; As Stored: Como armazenado |
-| Manage (the tab), other new tabs and groups | Gerenciar; Parameters: Parâmetros; Configurations: Configurações; Rules: Regras; Design: Modelo; Curves: Curvas; Joinery: Marcenaria; Project / Include: Projetar / incluir; Customize Toolbar…: Personalizar barra de ferramentas…; Reset Toolbar: Redefinir barra de ferramentas; Recompute All: Recalcular tudo |
+| Manage (the tab), other new tabs and groups | Gerenciar; Parameters: Parâmetros; Configurations: Configurações; Rules: Regras; Design: Modelo; Curves: Curvas; Joinery: Marcenaria; Project / Intersect: Projetar / interseção; Customize Toolbar…: Personalizar barra de ferramentas…; Reset Toolbar: Redefinir barra de ferramentas; Recompute All: Recalcular tudo |
 | sheet process | processo de chapa; Metal: Metal; Board: Papelão (cardboard, corrugated board, fluted plastic sheet: papelão, papelão ondulado, chapa plástica alveolar; folding carton: cartão dobrável; corrugated polypropylene: polipropileno alveolar); Laser Sheet: Chapa a laser; plate: chapa |
 | bend allowance, bend deduction | compensação de dobra, dedução de dobra; Allowance: Cálculo da planificação; per 90°: por 90° |
 | crease (board) | vinco; to crease: vincar; creasing, crease line: vincagem, linha de vinco; Crease Table: Tabela de vincos; Crease Deduction: Dedução de vinco; flute: onda, tipo de onda; along/across the flutes: no sentido das ondas/transversal às ondas; blank: blank |
@@ -2205,6 +2395,7 @@ terms as above. Style:
 | shell | vaciado | |
 | draft | desmoldeo | taper angle: ángulo de desmoldeo |
 | hole | agujero | clearance hole: agujero pasante; tapped: roscado; press fit: ajuste a presión |
+| Normal (a hole's fit, between Fine and Coarse) | Medio | beside Fino and Grueso; never *Normal*, the label of the Normal direction (mitcad#5197) |
 | thread | rosca | |
 | pattern | patrón | rectangular: patrón rectangular; circular: patrón circular |
 | mirror | simetría | the command: Simetría; to mirror: reflejar |
@@ -2349,7 +2540,7 @@ terms as above. Style:
 | layout (toolbars and menus) | disposición | default layout: disposición predeterminada; Restore Default Layout: Restaurar disposición predeterminada; Move to Group: Mover al grupo; Also Show in Group: Mostrar también en el grupo |
 | along sketch lines (Build) | a lo largo de líneas de boceto | Chain: Cadena; Place along sketch lines: Colocar a lo largo de líneas de boceto; edge frame: marco de arista; left square: se dejan rectos |
 | second direction (sketch pattern) | segunda dirección | Direction 2: Dirección 2; At Right Angles: En ángulo recto; As Stored: Como se guardó |
-| Manage (the tab), other new tabs and groups | Gestionar | Parameters: Parámetros; Configurations: Configuraciones; Rules: Reglas; Design: Diseño; Curves: Curvas; Joinery: Carpintería; Project / Include: Proyectar / incluir; Customize Toolbar…: Personalizar barra de herramientas…; Reset Toolbar: Restablecer barra de herramientas; Recompute All: Recalcular todo |
+| Manage (the tab), other new tabs and groups | Gestionar | Parameters: Parámetros; Configurations: Configuraciones; Rules: Reglas; Design: Diseño; Curves: Curvas; Joinery: Carpintería; Project / Intersect: Proyectar / intersecar; Customize Toolbar…: Personalizar barra de herramientas…; Reset Toolbar: Restablecer barra de herramientas; Recompute All: Recalcular todo |
 | sheet process | proceso de lámina | Metal: Metal; Board: Cartón (corrugated board: cartón ondulado; fluted plastic sheet: plástico alveolar; folding carton: cartulina plegable; corrugated polypropylene: polipropileno alveolar); Laser Sheet: Lámina láser; plate (laser-cut): placa |
 | bend allowance, bend deduction | margen de pliegue, deducción de pliegue | Allowance (how the flat length is worked out): Cálculo del desarrollo; per 90°: por 90° |
 | crease (board) | hendido | to crease: hender; crease line: línea de hendido; Crease Table: Tabla de hendidos; Crease Deduction: Deducción de hendido; flute (corrugated board): onda, tipo de onda; along/across the flutes: a lo largo de la onda / a través de la onda; blank: plancha |
@@ -2396,7 +2587,9 @@ Flat Pattern View's and the Laser tab's Flat DXF *Abwicklung*. The
 Assembly tab's buttons (mitcad#2859) have short labels in every language:
 As-Built Joint *As-built*, Joint Origin *Ursprung*, Rigid Group *Starr*,
 Drive Joint *Antreiben*, Animate Joint *Animieren*, Insert from Library
-*Bibliothek*. The
+*Bibliothek*. Build › Place's Mount Component (mitcad#4453; *Komponente
+montieren* was elided) has the short label Mount in every language,
+German *Montieren*. The
 Preferences search field is *Suchen* (it is as wide as the page list under
 it). `language-de.mitcad-ui` checks the German layout as Spanish's does
 (marked for both layouts, mitcad#2779) and that no toolbar label of any
@@ -2459,6 +2652,7 @@ Box and Extrude panels, the Appearances dialog and Preferences is cut
 | shell | Wandstärke (the feature; to shell: aushöhlen) |
 | draft | Formschräge; taper angle: Verjüngungswinkel |
 | hole | Bohrung; clearance hole: Durchgangsbohrung; tapped: mit Gewinde; press fit: Presspassung |
+| Normal (a hole's fit, between Fine and Coarse) | Mittel, beside Fein and Grob, as ISO 273's series (never *Normal*, the label of the Normal direction; mitcad#5197) |
 | thread | Gewinde |
 | pattern | Muster; rectangular: rechteckiges Muster; circular: kreisförmiges Muster |
 | mirror | Spiegeln (Spiegelung) |
@@ -2603,7 +2797,7 @@ Box and Extrude panels, the Appearances dialog and Preferences is cut
 | layout (toolbars and menus) | Layout; default layout: Standardlayout; Restore Default Layout: Standardlayout wiederherstellen; Move to Group: In Gruppe verschieben; Also Show in Group: Auch in Gruppe anzeigen |
 | along sketch lines (Build) | entlang Skizzenlinien; Chain: Kette; Place along sketch lines: Entlang Skizzenlinien platzieren; edge frame: Kantenrahmen; left square: rechtwinklig belassen |
 | second direction (sketch pattern) | zweite Richtung; Direction 2: Richtung 2; At Right Angles: Rechtwinklig; As Stored: Wie gespeichert |
-| Manage (the tab), other new tabs and groups | Verwalten; Parameters: Parameter; Configurations: Konfigurationen; Rules: Regeln; Design: Konstruktion; Curves: Kurven; Joinery: Holzverbindungen; Project / Include: Projizieren / Einbeziehen; Customize Toolbar…: Symbolleiste anpassen…; Reset Toolbar: Symbolleiste zurücksetzen; Recompute All: Alles neu berechnen |
+| Manage (the tab), other new tabs and groups | Verwalten; Parameters: Parameter; Configurations: Konfigurationen; Rules: Regeln; Design: Konstruktion; Curves: Kurven; Joinery: Holzverbindungen; Project / Intersect: Projizieren / Schneiden; Customize Toolbar…: Symbolleiste anpassen…; Reset Toolbar: Symbolleiste zurücksetzen; Recompute All: Alles neu berechnen |
 | sheet process | Plattenverfahren; Metal: Metall; Board: Karton (cardboard, corrugated board, fluted plastic sheet: Karton, Wellpappe, Hohlkammerplatte; folding carton: Faltschachtelkarton; corrugated polypropylene: PP-Hohlkammerplatte); Laser Sheet: Laserplatte; plate (laser-cut): Platte |
 | bend allowance, bend deduction | Biegezugabe, Biegeabzug; Allowance: Abwicklungsberechnung; per 90°: je 90° |
 | crease (board) | Rillung; to crease: rillen; crease line: Rilllinie; Crease Table: Rilltabelle; Crease Deduction: Rillabzug; flute: Welle, Wellenart; along/across the flutes: längs/quer zur Welle; blank: Zuschnitt |
@@ -2703,6 +2897,7 @@ smoke test checks French in both layouts.
 | shell | coque |
 | draft | dépouille; taper angle: angle de dépouille |
 | hole | perçage (the feature), trou (the geometry); clearance hole: trou de passage; tapped: taraudé; press fit: ajustement serré |
+| Normal (a hole's fit, between Fine and Coarse) | Moyen, beside Fin and Grossier (never *Normal*, the label of the Normal direction; mitcad#5197) |
 | thread | filetage (thread of a hole: taraudage) |
 | pattern | réseau; rectangular: réseau rectangulaire; circular: réseau circulaire |
 | mirror | symétrie |
@@ -2847,7 +3042,7 @@ smoke test checks French in both layouts.
 | layout (toolbars and menus) | disposition; default layout: disposition par défaut; Restore Default Layout: Restaurer la disposition par défaut; Move to Group: Déplacer vers le groupe; Also Show in Group: Afficher aussi dans le groupe |
 | along sketch lines (Build) | le long des lignes d'esquisse; Chain: Chaîne; Place along sketch lines: Placer le long des lignes d'esquisse; edge frame: repère d'arête; left square: laissées d'équerre |
 | second direction (sketch pattern) | deuxième direction; Direction 2: Direction 2; At Right Angles: À angle droit; As Stored: Tel qu'enregistré |
-| Manage (the tab), other new tabs and groups | Gérer; Parameters: Paramètres; Configurations: Configurations; Rules: Règles; Design: Conception; Curves: Courbes; Joinery: Assemblages bois; Project / Include: Projeter / inclure; Customize Toolbar…: Personnaliser la barre d'outils…; Reset Toolbar: Réinitialiser la barre d'outils; Recompute All: Tout recalculer |
+| Manage (the tab), other new tabs and groups | Gérer; Parameters: Paramètres; Configurations: Configurations; Rules: Règles; Design: Conception; Curves: Courbes; Joinery: Assemblages bois; Project / Intersect: Projeter / intersection; Customize Toolbar…: Personnaliser la barre d'outils…; Reset Toolbar: Réinitialiser la barre d'outils; Recompute All: Tout recalculer |
 | sheet process | procédé de feuille; Metal: Métal; Board: Carton (cardboard, corrugated board, fluted plastic sheet: carton, carton ondulé, plastique alvéolaire; folding carton: carton plat; corrugated polypropylene: polypropylène alvéolaire); Laser Sheet: Plaque laser; plate (laser-cut): plaque |
 | bend allowance, bend deduction | tolérance de pliage, déduction de pliage; Allowance: Calcul du développé; per 90°: pour 90° |
 | crease (board) | rainage (rainer); creasing, crease line: rainage, ligne de rainage; Crease Table: Table de rainage; Crease Deduction: Déduction de rainage; flute: cannelure, type de cannelure; along/across the flutes: dans le sens / en travers des cannelures; blank: flan |
@@ -2859,6 +3054,7 @@ smoke test checks French in both layouts.
 | Break, Split at Point, Blend Curve (sketch) | Couper, Scinder au point, Courbe de raccordement; Trim: Ajuster; break (the drawing view's): interruption |
 | Extend to Meet (sketch) | Prolonger jusqu'à; Extend: Prolonger; not Joindre, which is the body Join |
 | Sheet Parts (the tab) | Pièces en feuille; sheet metal itself: tôlerie; Convert to Sheet Metal: Convertir en tôlerie |
+| Finish (Drawing's short label, the surface finish symbol) | Rugosité (the command keeps État de surface; the whole term does not fit under the icon, mitcad#4800) |
 
 ### Polish (pl)
 
@@ -2938,6 +3134,7 @@ same English terms as above. Style:
 | shell | skorupa | |
 | draft | pochylenie | |
 | hole | otwór | |
+| Normal (a hole's fit, between Fine and Coarse) | Średnie | beside Dokładne and Zgrubne; never *Normalny*, the label of the Normal direction (mitcad#5197) |
 | thread | gwint | |
 | pattern | szyk | |
 | mirror | lustro | |
@@ -3173,6 +3370,7 @@ puts an article before it ("a(z) %1") or a colon after it.
 | shell | héj |
 | draft | dőlés |
 | hole | furat |
+| Normal (a hole's fit, between Fine and Coarse) | Közepes, beside Finom and Durva (never *Normál*, the label of the Normal direction; mitcad#5197) |
 | thread | menet |
 | pattern | minta |
 | mirror | tükrözés |
@@ -3252,7 +3450,7 @@ puts an article before it ("a(z) %1") or a colon after it.
 | stored bodies | tárolt testek |
 | recover | helyreállítás |
 | library | könyvtár |
-| Start, Solid, Build, Make | Kezdőlap, Tömör, Építés, Gyártás |
+| Start, Solid, Build, Make | Kezdőlap, Test, Építés, Gyártás (Solid standing alone, a tab or a kind, is the noun "Test"; "solid body" is "tömör test"; an adjective, Weld's bead or "Solid infill", stays "tömör", mitcad#5068) |
 | 3D Print, Laser, CNC | 3D nyomtatás, Lézer, CNC |
 | Create, Modify, Inspect, Insert, Select | Létrehozás, Módosítás, Vizsgálat, Beszúrás, Kijelölés |
 | Auto | Automatikus |
@@ -3279,7 +3477,7 @@ puts an article before it ("a(z) %1") or a colon after it.
 | stitch, unstitch | összevarrás, szétválasztás |
 | patch | folt |
 | thicken | vastagítás |
-| boss, rib (plastic) | dudor, borda |
+| boss, rib (plastic) | rögzítőoszlop, borda (an ordinary bump stays dudor) |
 | Anaglyph 3D | Anaglif 3D |
 | suppressed (a feature) | elnyomott |
 | pattern instance | másolat |
@@ -3287,7 +3485,7 @@ puts an article before it ("a(z) %1") or a colon after it.
 | replay (an import's history) | újrajátszás |
 | counterbore, countersink, counterdrill | süllyesztett furat, kúpos süllyesztés, fúrósüllyesztés |
 | heat-set insert | hőbesüllyesztett menetes betét |
-| nut pocket | anyazseb |
+| nut pocket | anyafészek |
 | print bridging (of a hole) | nyomtatási áthidalás |
 | stair run, riser, tread | lépcsőkar, előlap, fellépő |
 | prime tower (3D print) | tisztítótorony |
@@ -3328,11 +3526,15 @@ puts an article before it ("a(z) %1") or a colon after it.
 | Break, Split at Point, Blend Curve (sketch) | Megszakítás, Felosztás pontnál, Átmeneti görbe |
 | Extend to Meet (sketch) | Meghosszabbítás találkozásig |
 | Sheet Parts (the tab) | Lemezek |
-| bead (sheet metal) | sicke |
+| bead (sheet metal) | merevítőborda (a weld's bead: hegesztési varrat; the router bit's bead profile keeps its word) |
 | wood joint | faipari kötés |
 | Gear Drive | fogaskerékhajtás |
 | interference check | ütközésvizsgálat |
 | Replace Component | Komponens cseréje |
+| cut sheet (the cut layout), clipboard | szabásterv, vágólap (never the same word, mitcad#4598) |
+| flush, in line (Build's alignments) | egy síkban, egy vonalban |
+| Finish (Sketch's short label), Finish (Drawing's, a surface finish), fillet weld | Befejezés, Érdesség, sarokvarrat |
+| Bead (Sheet Parts' short label under the icon) | Borda (the command keeps Merevítőborda, mitcad#4800) |
 
 ### Czech (cs)
 
@@ -3343,6 +3545,7 @@ terms. Qt numerus entries use three forms (1, 2–4, 0 or 5 and above).
 | English | Czech (cs) |
 |---|---|
 | design | model |
+| Normal (a hole's fit, between Fine and Coarse) | Normální, beside Jemné and Hrubé (never *Normála*, the normal vector; mitcad#5197) |
 | project | projekt |
 | component | komponenta |
 | occurrence | výskyt |
@@ -3364,9 +3567,22 @@ Use polite Korean instructions ("모서리를 선택하세요") and short
 labels for controls. Keep standard key names and units. Qt numerus
 entries use one form, with a counter where the term requires one.
 
+The errors and warnings Message History lists are the model's messages
+and the application's texts as these catalogues translate them; nothing
+else explains them in Korean (mitcad#4011). `app/tests/model_messages.cpp`
+checks the Korean model messages, as the Japanese and Chinese ones, for
+English words left in them (names, units and axis letters are values,
+not words). The log keeps the model's English and numbers each entry as
+the history row's tooltip does (`Message log entry <n>`), so the Korean
+text a user reports is found beside it; `tools/ui-scripts/language-ko.mitcad-ui`
+checks a refused command's Korean error in the band, the history and the
+log. Korean text in the chat panel is the user's and the agent's own:
+`tools/ui-chat-hangul-test.py` checks that it passes unchanged both ways.
+
 | English | Korean (ko) |
 |---|---|
 | design | 설계 |
+| Normal (a hole's fit, between Fine and Coarse) | 보통, beside 정밀 and 거침 (never 법선, the normal vector; mitcad#5197) |
 | project | 프로젝트 |
 | component | 구성요소 |
 | occurrence | 인스턴스 |
@@ -3400,6 +3616,7 @@ and the plural form for zero and the other counts.
 | English | European Portuguese (pt_PT) |
 |---|---|
 | design | modelo |
+| Normal (a hole's fit, between Fine and Coarse) | Médio, beside Fino and Grosso (never *Normal*, the label of the Normal direction; mitcad#5197) |
 | project | projeto |
 | component | componente |
 | occurrence | ocorrência |
@@ -3433,6 +3650,7 @@ polite plural imperative ("Изберете ръб"). Qt uses two numerus forms.
 | English | Bulgarian (bg) |
 |---|---|
 | design | модел |
+| Normal (a hole's fit, between Fine and Coarse) | Нормално, beside Фино and Грубо (never *Нормала*, the normal vector; mitcad#5197) |
 | project | проект |
 | component | компонент |
 | occurrence | екземпляр |
@@ -3461,6 +3679,7 @@ Package and language start checks use the same catalogue name in both cases.
 | English | Romanian (ro) |
 |---|---|
 | design | model |
+| Normal (a hole's fit, between Fine and Coarse) | Mediu, beside Fin and Grosier (never *Normal*, the label of the Normal direction; mitcad#5197) |
 | project | proiect |
 | component | componentă |
 | occurrence | instanță |
@@ -3484,6 +3703,7 @@ all three Croatian Qt numerus forms, including the exceptions for 11–14.
 | English | Croatian (hr) |
 |---|---|
 | design | model |
+| Normal (a hole's fit, between Fine and Coarse) | Normalno, beside Fino and Grubo (never *Normala*, the normal vector; mitcad#5197) |
 | project | projekt |
 | component | komponenta |
 | occurrence | instanca |
@@ -3512,6 +3732,7 @@ Use monotonic Greek, sentence case and polite instructions
 | English | Greek (el) |
 |---|---|
 | design | μοντέλο |
+| Normal (a hole's fit, between Fine and Coarse) | Κανονικό, beside Λεπτό and Χονδρό (never *Κάθετα*, the normal direction; mitcad#5197) |
 | project | έργο |
 | component | εξάρτημα |
 | occurrence | παρουσία |
@@ -3538,6 +3759,7 @@ for zero and the other counts.
 | English | Dutch (nl) |
 |---|---|
 | design | ontwerp |
+| Normal (a hole's fit, between Fine and Coarse) | Middel, beside Fijn and Grof (never *Normaal*, the label of the Normal direction; mitcad#5197) |
 | project | project |
 | component | component |
 | occurrence | instantie |
@@ -3570,6 +3792,35 @@ for zero and the other counts.
 | command search | opdrachten zoeken |
 | bill of materials | stuklijst |
 | toolpath | gereedschapsbaan |
+| turning (lathe) | draaien; Turn Facing, Turn Roughing, Turn Finishing: vlakdraaien, voordraaien, nadraaien; Grooving: insteken; Parting Off: afsteken; Threading: draadsnijden (never "draai", rotating; mitcad#4876) |
+| shot (Render workspace) | opname; Pick Up: Uiterlijk overnemen; Frame (the stage): Kader (never *schot*, a gunshot; mitcad#4876) |
+| orientation cube | oriëntatiekubus; its faces, in capitals: VOOR, ACHTER, LINKS, RECHTS, BOVEN, ONDER (FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM) |
+| construction (geometry) | constructie (never *bouw*, building works; mitcad#5062) |
+| blend (curve, surface) | aansluiting: Aansluitcurve, Aansluitoppervlak (never *mengsel*, a mixture; mitcad#5062) |
+| fair (a surface) | gladstrijken: Oppervlak gladstrijken (never *eerlijk*, honest; mitcad#5062) |
+| plane (geometry) | vlak (never *vliegtuig*, an aircraft; mitcad#5062) |
+| rest machining; router (CNC) | restbewerking; frezen: Router Edge: Randfrezen (never a network router; mitcad#5062) |
+| hem; relief (sheet metal) | omslag; uitsparing: Buiguitsparing, Hoekuitsparing (mitcad#5062) |
+| hatching; datum (drawing) | arcering; referentie: Datum Label: Referentielabel (mitcad#5062) |
+| tool crib (CAM) | gereedschapsmagazijn, short *magazijn* once the context is clear: Tool Cribs: Gereedschapsmagazijnen; Add to Crib: Aan gereedschapsmagazijn toevoegen; Remove from Crib: Uit gereedschapsmagazijn verwijderen; Update from Crib(…): Bijwerken vanuit gereedschapsmagazijn(…); Build from Cribs(…): Samenstellen uit gereedschapsmagazijnen(…); Crib only: Alleen in magazijn (never *wieg*, *kribbe*, *babybedje*, a cradle or manger, nor *gereedschapsbed*, *-wagen*, *-bank*, *-bak*, *-voorraad*; mitcad#5146) |
+| router; router bit (CNC) | the machine: portaalfrees (Router: Portaalfrees; "a setup on a router": een opspanning op een portaalfrees); the machine a Router Edge sits on: freesmachine; router bit: frees, as a tool type and the Router Edge's cutter: profielfrees (Router bit: Profielfrees); Router Edge: Randfrezen, in running text *Randfrezen-bewerking*. (never *router*, a network router, nor *routerbeetje* or *bit*; mitcad#5146) |
+| router bit profiles | Roundover: Randafronding; Cove: Holle lijst; Ogee: Ojief; Bead: Kraal; Chamfer: afschuining; Straight: recht; Dovetail: Zwaluwstaart (never *zwanenstaart*, a swan's tail; mitcad#5146) |
+| board feet (Build cut lists) | board feet, kept as the unit name; Board Feet: Board feet; Volume (board feet): Volume (board feet) (Dutch has no established name for the unit; never *plankvoeten*; mitcad#5146) |
+| Flare V, Flare Bevel (weld types) | V-naad met ronde flanken; Halve V-naad met ronde flank, in the pattern of V Butt: V-naad, Bevel Butt (Half V): Halve V-naad (no English left; mitcad#5146) |
+| Flex (the tool and what it lays) | Flex, kept as the tool's name; strip: strook; hose: slang; wire: draad (mitcad#5146) |
+| setup (CAM) | opspanning, as New Setup: Nieuwe opspanning (never *setup*, *installatie*, *opstelling*; mitcad#5146) |
+| clearing, peck, plunge (CAM) | uitruimen; stapsgewijs (boren); invalbeweging (never *opruimen*, *wissen*, *pecks*, *dieptepunten*; mitcad#5146) |
+| solid (noun); surface body; mesh body | vast volume; oppervlaktevolume; meshvolume (never *solide* as a noun, *lichaam*, *oppervlaktelichaam*, *gaaslichaam*, *body*; mitcad#5146) |
+| planar face, flat face | plat vlak (never *vlak vlak*, *vlak oppervlak*; mitcad#5146) |
+| conic | kegelsnede (never *kegel*, a cone; mitcad#5146) |
+| wall (of a part or sheet) | wand (never *muur*, a building's wall; mitcad#5146) |
+| sheet (sheet metal); bend (noun) | plaat; buiging (never *vel*, *blad*, *bocht*; mitcad#5146) |
+| Fine, Coarse (a hole's fit; Stock Detail) | Fijn, Grof (never *Goed*, "good"; mitcad#5195) |
+| Unisolate; Library tool gone (a crib's status) | Isolatie opheffen (never *Niet geïsoleerd*, a state); Niet meer in bibliotheek; Library Tool: Bibliotheekgereedschap (mitcad#5151) |
+| dovetail (wood joints); Coil; pitch | zwaluwstaart: Through, Half-Blind, Sliding Dovetail: Doorgaande, Halfblinde, Schuifzwaluwstaart (never *zwanenstaart*, a swan's tail); Coil: Spiraalveer (never *Spoel*); pitch: spoed (never *toonhoogte*, a musical pitch; mitcad#5151) |
+| gear types; Facing (constraint orientation) | Spur, Helical: Recht, Schuin; Bevel: Kegelwiel; Bevel Pair: Kegelwielpaar (never *Afschuinen*); Facing: Naar elkaar toe (never *Vlakfrezen*, face milling; mitcad#5151) |
+| stock (CAM); Stock Detail | ruw materiaal; Stock Detail: Detailniveau ruw materiaal (Coarse, Normal, Fine: Grof, Normaal, Fijn); the advice names the menu as Weergave ▸ Detailniveau ruw materiaal ▸ Fijn (never *voorraad*, an inventory; mitcad#5198) |
+| stock (cut list); the stock in CAM texts | ruw materiaal (het ruwe materiaal) in every CAM and cut-list text: stock sheet: plaat ruw materiaal; stock length: lengte ruw materiaal (Stock Lengths: Lengtes ruw materiaal); stock piece: stuk ruw materiaal; stock bar: staaf ruw materiaal; stock top, bottom: bovenkant, onderkant van het ruwe materiaal; the labels keep *ruwdeel-*: Stock Material, Stock Body, Stock Bore, Stock Offset, Stock Contours: Ruwdeelmateriaal, Ruwdeelvolume, Ruwdeelboring, Ruwdeeloffset, Ruwdeelcontouren; Stock to Leave: Overmaat; a supplier's stock stays *op voorraad*; the turning field Plunge: Insteken, Don't plunge: Niet insteken (never *voorraad*, an inventory, *uitgangsmateriaal*, *stock* or *blank* for the stock; mitcad#5354) |
 
 ### Irish (ga)
 
@@ -3589,6 +3840,7 @@ one is available.
 | English | Irish (ga) |
 |---|---|
 | design | dearadh |
+| Normal (a hole's fit, between Fine and Coarse; Stock Detail) | Meánach, beside Mín and Garbh (never *Normálach*, the label of the Normal direction; mitcad#5197) |
 | project | tionscadal |
 | component | comhpháirt |
 | occurrence | ásc |
@@ -3610,6 +3862,11 @@ one is available.
 | drawing | líníocht |
 | annotation | anótáil |
 | assembly | cóimeáil |
+| turning (lathe) | deileadh; Turn Facing, Turn Roughing, Turn Finishing: deileadh aghaidhe, garbhdheileadh, deileadh críochnaithe; Grooving: eitriú; Parting Off: scoitheadh; Threading: snáithiú (never *rothlaigh* or *cas*, rotating; mitcad#4876) |
+| shot (Render workspace) | seat, plural seatanna; Pick Up: Tóg an chuma (never *lámhaigh*, a gunshot; mitcad#4876) |
+| orientation cube | ciúb treoshuímh; its faces, in capitals: TOSACH, CÚL, CLÉ, DEIS, BARR, BUN (FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM) |
+| Fine, Coarse (a hole's fit; Stock Detail) | Mín, Garbh (never *Críochnaithe*, "finished"; mitcad#5195) |
+| Stock Detail (Simulate's Display menu) | Mionsonraí an Stoic (Coarse, Normal, Fine: Garbh, Normálach, Mín); the advice names the menu as Taispeáint ▸ Mionsonraí an Stoic ▸ Mín (mitcad#5198) |
 
 ### Latvian (lv)
 
@@ -3623,6 +3880,7 @@ zero where the count directly qualifies a noun.
 | English | Latvian (lv) |
 |---|---|
 | design | modelis |
+| Normal (a hole's fit, between Fine and Coarse) | Normāls, beside Smalks and Rupja (never *Normāle*, the normal vector; mitcad#5197) |
 | project | projekts |
 | component | komponents |
 | occurrence | eksemplārs |
@@ -3630,7 +3888,7 @@ zero where the count directly qualifies a noun.
 | solid body | ciets ķermenis |
 | feature | modelēšanas darbība |
 | sketch | skice |
-| file | datne |
+| file | fails (masculine: fails, faila, failam, failu, failā; faili, failu, failiem, failus, failos; agreeing words masculine: jauns fails, saglabātais fails, kurš fails, tas) (the catalogues use fails about 1400 times; never *datne*; mitcad#5146) |
 | face | skaldne (solid boundary), virsmas laukums (surface patch) |
 | edge | mala |
 | vertex | virsotne |
@@ -3654,6 +3912,39 @@ zero where the count directly qualifies a noun.
 | joint | savienojums |
 | toolpath | instrumenta trajektorija |
 | stock (machining) | sagatave |
+| turning (lathe) | virpošana; Turn Facing, Turn Roughing, Turn Finishing: gala virpošana, rupjā virpošana, tīrā virpošana; Grooving: rievu virpošana; Parting Off: nogriešana; Threading: vītņu virpošana (never *pagriezt*, rotating; mitcad#4876) |
+| shot (Render workspace) | kadrs; Pick Up: Paņemt izskatu (never *šāviens*, a gunshot; mitcad#4876) |
+| orientation cube | orientācijas kubs; its faces, in capitals: PRIEKŠA, AIZMUGURE, KREISĀ, LABĀ, AUGŠA, APAKŠA (FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM) |
+| construction (geometry) | palīgģeometrija (mitcad#5062) |
+| contact set | kontaktu kopa (never *kontaktpersonas*, contact persons; mitcad#5062) |
+| rest machining; router (CNC) | atlikuma apstrāde (never *atpūta*, leisure); frēzēšana: Router Edge: Malas frēzēšana (never *maršrutētājs*, a network router; mitcad#5062) |
+| order (sequence) | secība: Bend Order: Lieces secība (never *pasūtījums*, a purchase order; mitcad#5062) |
+| plane (geometry); chamfer | plakne (never *lidmašīna*, an aircraft); nofāze (slīpums is draft; mitcad#5062) |
+| blend (curve, surface); fair (a surface) | pāreja: Pārejas līkne; izlīdzināt: Izlīdzināt virsmu (never *godīgs*, honest; mitcad#5062) |
+| tool crib (CAM) | instrumentu krātuve (krātuve after the first mention): Tool Cribs: Instrumentu krātuves; Add to Crib: Pievienot krātuvei; Remove from Crib: Noņemt no krātuves; Update from Crib…: Atjaunināt no krātuves…; Update Tools from Crib…: Atjaunināt instrumentus no krātuves…; Build from Cribs…: Izveidot no krātuvēm…; Crib only: Tikai krātuvē; In the crib: Krātuvē (never *gultiņa*/*šūpulis*, a baby's cot or cradle, never *grozs*, a shopping basket; mitcad#5146) |
+| router (CNC); router bit | virsfrēze, CNC virsfrēze (the machine; never *maršrutētājs*, a network router); router bit: frēze (the tool type Router bit: Virsfrēzes frēze; never *bit* or *uzgalis*); router bit profiles: Roundover Noapaļojums, Cove Ieliekums, Ogee S profils, Bead Valnītis, Chamfer Fāze, Straight Taisni, Dovetail Bezdelīgaste; Router Edge stays Malas frēzēšana (mitcad#5146) |
+| tool (CAM cutter) | instruments (rīks is a software tool; Tools tab: Rīki; mitcad#5146) |
+| board feet (Build cut lists) | board feet, kept as the unit name (Latvian has no established name; never *dēļa pēdas*): Board Feet: Board feet; Volume (board feet): Tilpums (board feet) (mitcad#5146) |
+| Flare V, Flare Bevel (weld types) | Noapaļotu malu V saduršuve, Noapaļotu malu slīpa saduršuve, in the pattern of V saduršuve and Slīpa saduršuve (pus-V) (never *izliekta šuve*, a convex weld; mitcad#5146) |
+| groove weld; stake weld | saduršuve; caurmetinājums (in running text; mitcad#5146) |
+| Flex (the tool and what it lays) | Flex (the name is kept; mitcad#5146) |
+| body; face | ķermenis (never *korpuss*, *struktūra* or *virsbūve*, a car body); skaldne (never *seja*, a human face, nor *virsma*, which is surface; mitcad#5146) |
+| mesh | tīkls: mesh body: tīkla ķermenis (never *acs*, an eye or a stitch, nor *režģis*, a grid; mitcad#5146) |
+| origin | sākumpunkts (never *izcelsme*, ancestry; mitcad#5146) |
+| construction plane, axis, point | palīgplakne, palīgass, palīgpunkts (never *būvniecības*, building construction; mitcad#5146) |
+| slot (sketch) | rieva (never *slots*; mitcad#5146) |
+| relief (sheet metal) | atvieglojums (never *reljefs*, a sculpted relief; mitcad#5146) |
+| section (sweep, loft) | šķērsgriezums (never *sekcija*; mitcad#5146) |
+| path (sweep, curve) | trajektorija (mitcad#5146) |
+| Fine, Coarse (a hole's fit; Stock Detail) | Smalks, Rupja (never *Labi*, "good"; mitcad#5195) |
+| Edit Tool; Finish Block; Isolate, Unisolate | Rediģēt instrumentu (never *Rediģēšanas rīks*, an editing tool); Pabeigt bloku (never *Apdares bloks*, a finish block); Izolēt, Atcelt izolēšanu (never the states *Izolāts*, *Neizolēts*; mitcad#5151) |
+| setup (CAM) | iestatījums: New Setup: Jauns iestatījums; the setup's machine: iestatījuma mašīna (never *iestatīšana*, *uzstādīšana*, the act of setting up; the Setup tab, context RibbonName, is left as it is; mitcad#5151) |
+| setup (CAM) in the model's messages; Setup Sheet | iestatījums in both catalogues, the Stock Material messages too; it is masculine, so the words that agree with it change with it (šis iestatījums; Virpas iestatījums tiek ģenerēts vesels); Setup Sheet: Iestatījuma lapa; a setup that is no CAM setup (a configuration being set up, an assistant's setup folder) may keep *uzstādīšana* (mitcad#5364) |
+| stake weld; plug weld; Passing (+) | Caurmetinājums (never *Fiksēšana*); Cauruma vai rievas šuve (never *spraudnis*, an electrical plug); Izvirzījums (+) (never *Nodošana*, a handing over); router bit profile Bead: Valnītis in every context (never *Lodīte*; mitcad#5151) |
+| Facing (constraint orientation); Library tool gone | Vērstas viena pret otru (never *Plānēšana*); Instrumenta vairs nav bibliotēkā (mitcad#5151) |
+| body (model messages too) | ķermenis also in the model's catalogue (never *virsbūve*; mitcad#5151) |
+| Stock Detail (Simulate's Display menu) | Display: Attēlojums (never *Displejs*, a screen); Stock Detail: Sagataves detalizācija (Coarse, Normal, Fine: Rupja, Normāla, Smalka, all feminine with detalizācija); the advice names the menu as Attēlojums ▸ Sagataves detalizācija ▸ Smalka (never *noliktava*, a warehouse; mitcad#5198) |
+| stock (cut list); the stock in CAM texts | sagatave in every CAM and cut-list text (sagataves, sagatavei, sagatavi, sagatavē; plural sagataves, sagatavju); stock sheet: sagataves loksne; stock length: sagataves garums; stock bar: sagataves stienis; stock body: sagataves ķermenis; stock top, bottom: sagataves augša, apakša; Stock Contours: Sagataves kontūras; Stock to Leave: Atstājamā pielaide; a supplier's stock may keep a supply word (never *noliktava*, a warehouse, *krājums*, a supply, or *akcijas*, shares; mitcad#5354) |
 
 ### Maltese (mt)
 
@@ -3673,6 +3964,7 @@ one is available.
 | English | Maltese (mt) |
 |---|---|
 | design | disinn |
+| Normal (a hole's fit, between Fine and Coarse) | Medju, beside Irqiq and Oħxon (never *Normali*, the label of the Normal direction; mitcad#5197) |
 | project | proġett |
 | component | komponent |
 | occurrence | istanza |
@@ -3694,6 +3986,11 @@ one is available.
 | drawing | tpinġija |
 | annotation | annotazzjoni |
 | assembly | assemblaġġ |
+| turning (lathe) | tornitura; Turn Facing, Turn Roughing, Turn Finishing: tornitura tal-faċċata, tornitura grezza, tornitura tal-irfinar (never *dawwar*, rotating; mitcad#4876) |
+| shot (Render workspace) | xena, plural xeni (never *sparatura* or *injezzjoni*; mitcad#4876) |
+| orientation cube | kubu tal-orjentazzjoni; its faces, in capitals: QUDDIEM, WARA, XELLUG, LEMIN, FUQ, ISFEL (FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM) |
+| Fine, Coarse (a hole's fit; Stock Detail) | Irqiq, Oħxon (never *Tmiem*, "end"; mitcad#5195) |
+| Stock Detail (Simulate's Display menu) | Dettall tal-istokk (Coarse, Normal, Fine: Oħxon, Normali, Irqiq); the advice names the menu as Wiri ▸ Dettall tal-istokk ▸ Irqiq (mitcad#5198) |
 
 ### Lithuanian (lt)
 
@@ -3711,6 +4008,7 @@ catalogue is installed, the supplement supplies the standard dialog keys.
 | English | Lithuanian (lt) |
 |---|---|
 | design | modelis |
+| Normal (a hole's fit, between Fine and Coarse) | Normalus, beside Tikslus and Šiurkštus (never *Normalė*, the normal vector; mitcad#5197) |
 | project | projektas |
 | component | komponentas |
 | occurrence | egzempliorius |
@@ -3740,8 +4038,33 @@ catalogue is installed, the supplement supplies the standard dialog keys.
 | mesh | tinklelis |
 | assembly | sąranka |
 | joint | jungtis |
+| rib, bead (sheet metal) | standumo briauna, standumo įspaudas (never the same name, mitcad#4842) |
 | toolpath | įrankio trajektorija |
 | stock (machining) | ruošinys |
+| turning (lathe) | tekinimas; Turn Facing, Turn Roughing, Turn Finishing: galo tekinimas, grubusis tekinimas, baigiamasis tekinimas; Grooving: griovelių tekinimas; Parting Off: nupjovimas; Threading: sriegių tekinimas (never *sukti*, rotating; mitcad#4876) |
+| shot (Render workspace) | kadras; Look Through: Žiūrėti per kadrą; Render All Shots: Atvaizduoti visus kadrus, its toolbar label Render All: Visi kadrai (*Atvaizduoti viską* is wider than the room under an icon, and *Atvaizduoti* alone reads as the Render button, Atvaizdavimas; mitcad#5119) (never *šūvis*, a gunshot; mitcad#4876) |
+| web (a solid's, a cell grid's) | sienelė (never *žiniatinklis*, the World Wide Web; mitcad#4876) |
+| orientation cube | orientacijos kubas; its faces, in capitals: PRIEKIS, GALAS, KAIRĖ, DEŠINĖ, VIRŠUS, APAČIA (FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM) |
+| construction (geometry) | pagalbinė geometrija (mitcad#5062) |
+| split; explode (text, block) | skaidyti: Split Body: Skaidyti kūną; Explode Text: Skaidyti tekstą (never *eksploatuoti*, to exploit; mitcad#5062) |
+| order (sequence) | tvarka: Bend Order: Lenkimų tvarka (never *užsakymas*, a purchase order; mitcad#5062) |
+| router (CNC), router bit | the machine: CNC frezeris (Router in the machine type list: Frezeris; a mill stays frezavimo staklės); router bit: freza (never *antgalis*, *bitas*); Router Edge: Krašto frezavimas, its bit: Krašto frezavimo freza; router bit profiles: Užapvalinimas, Įgaubtas profilis, S formos profilis, Pusapvalis, Nuožula, Tiesus, Kregždės uodega (never *maršrutizatorius*; mitcad#5146) |
+| fair (a surface); blend (curve) | išlyginti: Išlyginti paviršių (never *sąžiningas*, honest); perėjimas: Perėjimo kreivė (mitcad#5062) |
+| plane (geometry) | plokštuma (never *lėktuvas*, an aircraft; mitcad#5062) |
+| tool crib (CAM) | įrankių sandėlis: Tool Cribs: Įrankių sandėliai; Add to Crib: Įdėti į įrankių sandėlį; Update from Crib: Atnaujinti iš įrankių sandėlio; Update Tools from Crib: Atnaujinti įrankius iš sandėlio (short *sandėlis* only where *įrankių* is already in the phrase) (never *lopšys*, *lopšelis*, *lovelė*, a cradle or crib bed, nor *lentyna*, *rinkinys*; mitcad#5146) |
+| board feet | board feet, kept as the unit name: Board Feet: Board feet; Volume (board feet): Tūris (board feet) (Lithuanian has no established name for the unit; never *lentų pėdos*; mitcad#5146) |
+| Flare Bevel, Flare V (weld types) | Lenktinė nuožulni sandūra, Lenktinė V sandūra, in the pattern of V sandūra, Nuožulni sandūra (pusė V) (mitcad#5146) |
+| Flex (the tool and what it lays) | Flex, kept as the command name (never *Lankstus*, an adjective); the item: lankstusis elementas; wire: laidas; cable: kabelis; hose: žarna; strip: juosta (mitcad#5146) |
+| setup (CAM) | nustatymas: New Setup: Naujas nustatymas (not *sąranka*, which is the assembly; mitcad#5146) |
+| machine (CAM) | staklės (plural noun: *pasirinkite stakles*, *staklių*) (never *mašina*; mitcad#5146) |
+| Fine, Coarse (a hole's fit; Stock Detail) | Tikslus, Šiurkštus (never *Gerai*, "good"; mitcad#5195) |
+| Edit Tool; Finish Block, Cancel Block; Unisolate | Redaguoti įrankį (never *Redagavimo įrankis*, an editing tool); Baigti bloką, Atšaukti bloką; Atšaukti izoliavimą (never *Neizoliuoti*; mitcad#5151) |
+| cutters (CAM) | freza: Flat, Ball, Bull nose end mill: Plokščiagalė, Sferinė galinė, Galinė freza su spinduliu; Chamfer mill: Nusklembimo freza (never *staklės*, a machine); Tapered, Face, Slot, Dovetail, Lollipop, Thread mill: Kūginė, Plokštuminė, Griovelių, Kregždės uodegos, Rutulinė įpjovų, Sriegių freza (never *malūnas*, a flour mill); Tap: Sriegiklis (never *Rasti*, find); Reamer: Plėstuvas (mitcad#5151) |
+| stake weld; plug weld | Perlydomoji siūlė (never *Kniedijimas*, riveting); Skylinė arba plyšinė siūlė (never *kištukas*, an electrical plug; mitcad#5151) |
+| design (both catalogues) | modelis everywhere: This design: Šis modelis (never *dizainas*; mitcad#5151) |
+| Stock Detail (Simulate's Display menu) | Ruošinio detalumas (Coarse, Normal, Fine: Šiurkštus, Normalus, Tikslus); the advice names the menu as Rodymas ▸ Ruošinio detalumas ▸ Tikslus (never *sandėlis*, a warehouse; mitcad#5198) |
+| stock (cut list); the stock in CAM texts | ruošinys in every CAM and cut-list text (ruošinio, ruošiniui, ruošinį, ruošiniu, ruošinyje; plural ruošiniai, ruošinių); stock sheet: ruošinio lakštas; stock length: ruošinio ilgis; stock bar: ruošinio strypas; stock body: ruošinio kūnas; stock top, bottom: ruošinio viršus, apačia; Stock Contours: Ruošinio kontūrai; Stock to Leave: Paliekama užlaida (see its row); a supplier's stock may keep a supply word (never *sandėlis*, a warehouse, *atsargos*, a supply, or *akcijos*, shares; mitcad#5354) |
+| Stock to Leave (an operation's field) | Paliekama užlaida, feminine as *užlaida* is: Radial (wall), Axial (floor) Stock to Leave: Radialinė (sienelės), Ašinė (dugno) paliekama užlaida; Stock to Leave along Z: Paliekama užlaida išilgai Z; a text quotes the label as it reads (genitive Paliekamos užlaidos), and the words that agree with it are feminine (ji, lygi, didesnė) (never *Paliekamas užlaidas*; mitcad#5364) |
 
 ### Swedish (sv)
 
@@ -3753,6 +4076,7 @@ and the other counts.
 | English | Swedish (sv) |
 |---|---|
 | design | konstruktion |
+| Normal (a hole's fit, between Fine and Coarse) | Medel, beside Fint and Grov (never *Normal*, the label of the Normal direction; mitcad#5197) |
 | project | projekt |
 | component | komponent |
 | occurrence | instans |
@@ -3786,6 +4110,26 @@ and the other counts.
 | command search | sök kommandon |
 | bill of materials | stycklista |
 | toolpath | verktygsbana |
+| turning (lathe) | svarvning; Turn Facing, Turn Roughing, Turn Finishing: plansvarvning, grovsvarvning, finsvarvning; Grooving: spårstickning; Parting Off: avstickning; Threading: gängsvarvning (mitcad#4876) |
+| shot (Render workspace) | kameravinkel; Pick Up: Hämta utseende (never *skott*, a gunshot; mitcad#4876) |
+| orientation cube | orienteringskub; its faces, in capitals: FRAM, BAK, VÄNSTER, HÖGER, ÖVER, UNDER (FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM) |
+| construction (geometry) | hjälpgeometri: construction plane, axis, point, curve/line: hjälpplan, hjälpaxel, hjälppunkt, hjälpkurva/hjälplinje; Construction (the View toggle, the sketch type, the Browser folder): Hjälpgeometri, the same text in every context; Construction Set: hjälpgeometrigrupp; construction feature: hjälpgeometrifunktion; construction mode: hjälpgeometriläge. *konstruktion* is the design only; "sheet construction" (how MitCad builds a sheet) is *plåtuppbyggnad* (never *bygg- och anläggningsarbete*, building works; never *byggsats*, *byggplan*, *byggnadsyxor*; mitcad#5062, mitcad#5146) |
+| plane (geometry); rail | plan (never *flygplan*, an aircraft); skena (never *järnväg*; mitcad#5062) |
+| bend (sheet metal); relief; hem | bockning: Bend Order: Bockordning, Bend Table: Bocktabell; urtag; fals (mitcad#5062) |
+| blend (curve, surface); fair (a surface) | övergång: Övergångskurva; jämna ut: Jämna ut yta (mitcad#5062) |
+| rest machining; router (CNC); stock (machining) | restbearbetning; fräsning: Router Edge: Fräst kant; ämne, Stock to Leave: Arbetsmån (mitcad#5062) |
+| hatching; datum (drawing) | skraffering; referens: Datum Label: Referensetikett (mitcad#5062) |
+| Solid, Surface (the tabs) | Solider, Ytor: plural nouns like the other tabs (not the English *Solid*; the RibbonName context; mitcad#5122) |
+| tool crib (CAM) | verktygsförråd: Tool Cribs: Verktygsförråd, the crib: verktygsförrådet, Add to Crib: Lägg till i verktygsförrådet, Update from Crib: Uppdatera från verktygsförråd (never *vagga*, *spjälsäng*, *varukorg*, *verktygsvagn*, *verktygslåda*; not *verktygsmagasin*, the machine's tool changer; mitcad#5146) |
+| router (CNC); router bit; router bit profiles | CNC-fräs (the machine; *fräsen* where it sits on a face); fräsverktyg (Bit: Fräs); profiles: Kantrundning, Hålkäl, Karnis, Pärlstav, Fasa av, Rak, Laxstjärt (never *router*, a network router, never *bit* or *borr*; extends the row "rest machining; router (CNC); stock (machining)"; mitcad#5146) |
+| board feet (Build cut lists) | board feet, kept as the unit name: Board Feet: Board feet, Volume (board feet): Volym (board feet) (Swedish has no established name for the unit; not *brädfot*; mitcad#5146) |
+| Flare V, Flare Bevel (weld types) | Rundad V-fog, Rundad fasad fog: in the pattern of V-fog and Fasad fog (halv V) (no English *Flare*; mitcad#5146) |
+| setup (CAM) | uppspänning: a CNC setup: en CNC-uppspänning (never *inställning* or *setup*; mitcad#5146) |
+| Flex | Flex (the tool name is kept; mitcad#5146) |
+| Edit Tool; New Setup; Slicer | Redigera verktyg (never *Redigeringsverktyg*, an editing tool); Ny uppspänning, its toolbar label Uppspänning (never *Ny inställning*); Slicerprogram (never *Skivare*, a slicing machine; mitcad#5151) |
+| point (geometry); Facing (constraint orientation) | punkt, punkter, punkten, punkterna (never *poäng*, a score); Mot varandra (never *Planfräsning*, face milling; mitcad#5151) |
+| Stock Detail (Simulate's Display menu) | Ämnets detaljnivå (Coarse, Normal, Fine: Grov, Normal, Fin); the advice names the menu as Visa ▸ Ämnets detaljnivå ▸ Fin (never *lager*, a warehouse or inventory; mitcad#5198) |
+| stock (cut list); the stock in CAM texts | ämne in every CAM and cut-list text (ämnet, ämnets, ämnen); stock sheet: skivämne; stock length: ämneslängd; stock piece: ämnesbit; stock bar: ämnesstång; stock body: ämneskropp; Stock Material: Ämnesmaterial; Stock Contours: Ämneskonturer; stock top, bottom: ämnets ovansida, undersida; Leftover Stock: Bearbetningsmån; a supplier's stock stays *i lager*; the turning advice names Plunge Free as Dyk: Fri (never *lager*, a warehouse or inventory, *förråd*, *bestånd*, *aktie*, a share, or *stock*, a log; *förråd* is the repository, one word in a text; mitcad#5354) |
 
 ### Slovak (sk)
 
@@ -3794,9 +4138,13 @@ in instructions ("Vyberte hranu"). Use short infinitives for actions.
 Qt uses three numerus forms. Singular is used for 1, the nominative
 plural for 2–4 and the genitive plural for all other counts.
 
+Qt's `qtbase_sk.qm` has no macOS application menu texts; the build merges
+`qt_dialogs_sk.ts` into it.
+
 | English | Slovak (sk) |
 |---|---|
 | design | model |
+| Normal (a hole's fit, between Fine and Coarse) | Normálne, beside Jemné and Hrubé, as in the Stock Detail menu (never *Normála*, the normal vector; mitcad#5197) |
 | project | projekt |
 | component | komponent |
 | occurrence | výskyt |
@@ -3827,7 +4175,24 @@ plural for 2–4 and the genitive plural for all other counts.
 | assembly | zostava |
 | joint | spoj |
 | toolpath | dráha nástroja |
-| stock (machining) | polotovar |
+| stock (machining) | polotovar, declined: dno polotovaru, horná strana polotovaru, mimo polotovaru, otvor v polotovare, bez polotovaru, nad polotovarom; Stock Detail: Detail polotovaru (Coarse, Normal, Fine: Hrubé, Normálne, Jemné); a stock sheet: doska polotovaru; a stock bar: tyčový polotovar; Stock to Leave and the leftover stock: prídavok na obrábanie (never *zásobník*, a magazine or container, *zásoba*, a supply, or *sklad*, a warehouse, which stays for the tool crib and a supplier's stock; mitcad#5187) |
+| mill (CNC) | the machine: frézka (On a mill: Na frézke); the cutter: fréza: Tapered mill: Kužeľová fréza, Slot mill: Drážková fréza, Dovetail mill: Fréza na rybinu, Lollipop mill: Guľová podrezávacia fréza, Thread mill: Závitová fréza (never *mlyn* or *mlynček*, a grain mill or a kitchen mincer; mitcad#5187) |
+| shot (Render workspace) | záber; Pick Up: Prevziať vzhľad (never *výstrel*, a gunshot; mitcad#4876) |
+| orientation cube | orientačná kocka; its faces, in capitals: PREDNÁ, ZADNÁ, ĽAVÁ, PRAVÁ, HORNÁ, DOLNÁ (FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM) |
+| form (freeform body) | tvar: Edit Form: Upraviť tvar (never *formulár*, a web form; mitcad#5062) |
+| home (view) | domovský pohľad: Reset Home: Obnoviť domovský pohľad (never a web home page; mitcad#5062) |
+| router (CNC); router bit; Router Edge | the machine: portálová frézka (Router: Portálová frézka; a router the Router Edge sits on: frézka); the cutter: fréza (Router bit: Fréza, never *bit*, *frézovací bit*, *horná fréza*); Router Edge: Frézovaná hrana; router bit profiles as in the catalogue: Zaoblenie hrany, Žliabok, Esovitý profil, Oblý výstupok, Skosenie, Rovno, Rybina (never *smerovač*, a network router); sústruženie: Turn Facing: Čelné sústruženie (mitcad#5062, mitcad#5146) |
+| fade (bodies) | stlmiť: Fade Bodies: Stlmiť telesá (mitcad#5062) |
+| plane (geometry); relief; hem | rovina (never *lietadlo*); odľahčenie; lem (mitcad#5062) |
+| nest (parts) | rozložiť: Nest Parts: Rozložiť diely (never *hniezdo*, a bird's nest; mitcad#5062) |
+| tool crib (CAM) | sklad nástrojov (short: sklad): Tool Cribs: Sklady nástrojov; Add to Crib: Pridať do skladu nástrojov; Update from Crib…: Aktualizovať zo skladu nástrojov…; Crib only: Len v sklade (never *kolíska*, *detská postieľka*, *súprava* or *obľúbené*; mitcad#5146) |
+| board feet (Build) | board feet, kept as the unit name (Slovak has no established name for this timber unit): Board Feet: Board feet; Volume (board feet): Objem (board feet) (never *doskové stopy*; mitcad#5146) |
+| Flare V, Flare Bevel (weld types) | V-zvar zaoblených plôch; 1/2 V-zvar zaoblenej plochy, in the pattern of V Butt: V-zvar, Bevel Butt (Half V): 1/2 V-zvar (never *lievikový*, a funnel; mitcad#5146) |
+| Flex | Flex, kept as the tool's name: Some Flex types of the library…: Niektoré typy Flex z knižnice… (mitcad#5146) |
+| Fine, Coarse (a hole's fit, the opposite of Coarse; Stock Detail) | Jemné, Hrubé, without a full stop (never *Dobre*, "good" or "OK"; mitcad#5195) |
+| Edit Tool; Cancel Block; Unisolate | Upraviť nástroj (never *Nástroj na úpravy*, an editing tool); Zrušiť úpravy bloku (never *Zrušiť blokovanie*); Zrušiť izoláciu (never *Neizolované*, a state; mitcad#5151) |
+| cutters (CAM) | the mills as under *mill (CNC)* above (never *mlyn*, *mlynček*, a mill for grain or meat); Counterbore (the cutter): Valcový záhlbník (never *Vŕtanie proti smeru hodinových ručičiek*, counter-clockwise drilling); Bull nose end mill: Koncová fréza s rádiusom; Tap: Závitník (never *Nájsť*, find); Spot drill: Navrtávací vrták; Boring bar: Vyvrtávacia tyč (mitcad#5151) |
+| design, sketch, face, draft (both catalogues) | model, skica, stena (plocha for a surface patch), úkos in every text (never *dizajn* or *návrh* for the design, *náčrt*, *tvár*, a human face, nor *návrh* or *nákres* for a draft; a Community draft stays *návrh*; mitcad#5151) |
 
 ### Slovenian (sl)
 
@@ -3844,6 +4209,7 @@ either Qt catalogue use the supplement for standard dialogs.
 | English | Slovenian (sl) |
 |---|---|
 | design | zasnova |
+| Normal (a hole's fit, between Fine and Coarse; Stock Detail) | Normalno, beside Fino and Grobo (never *Normala*, the normal vector; mitcad#5197) |
 | project | projekt |
 | component | komponenta |
 | occurrence | primerek |
@@ -3865,6 +4231,27 @@ either Qt catalogue use the supplement for standard dialogs.
 | drawing | risba |
 | annotation | oznaka |
 | assembly | sestav |
+| turning (lathe) | struženje; Turn Facing, Turn Roughing, Turn Finishing: čelno struženje, grobo struženje, fino struženje; Grooving: struženje utorov; Parting Off: odrezovanje; Threading: struženje navojev (mitcad#4876) |
+| shot (Render workspace) | posnetek; Pick Up: Poberi videz (never *strel*, a gunshot; mitcad#4876) |
+| web (a solid's, a cell grid's) | stojina (never *splet*, the World Wide Web; mitcad#4876) |
+| orientation cube | orientacijska kocka; its faces, in capitals: SPREDAJ, ZADAJ, LEVO, DESNO, ZGORAJ, SPODAJ (FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM) |
+| cycle (through items) | kroženje: Cycle Bodies: Kroženje teles (never *kolo*, a bicycle; mitcad#5062) |
+| repair; match (a surface) | popraviti: Repair Mesh: Popravi mrežo; ujemati: Match Surface: Ujemi površino (never *primerjati*, compare; mitcad#5062) |
+| mesh; flat pattern | mreža; razvitje (mitcad#5062) |
+| draft; origin | nagib (never *osnutek*); izhodišče (mitcad#5062) |
+| belt; hem | jermen; zapognjen rob (mitcad#5062) |
+| Solid, Surface (the tabs) | Telesa, Površine: plural nouns like the other tabs (never *Polno*, full; the RibbonName context; mitcad#5122) |
+| tool crib (CAM) | zaloga orodij; the crib: zaloga: Tool Cribs: Zaloge orodij; Add to Crib: Dodaj v zalogo; Update from Crib: Posodobi iz zaloge (never *zbirka*, a collection, nor *posteljica*, a cot; the CAM stock is *surovec*, so *zaloga* stays free for the crib; mitcad#5146) |
+| router (CNC); router bit | rezkalnik (CNC-rezkalnik; a mill is *rezkalni stroj*); rezkar; router bit profiles: profili rezkarja (never *usmerjevalnik*, a network router, nor *bit*; mitcad#5146) |
+| Router Edge; Router Edge Milling | Rezkani rob (the Solid feature); Rezkanje roba (the CAM operation that mills it), so the two names differ (mitcad#5146) |
+| board feet | board feet: Board Feet: Board feet; Volume (board feet): Prostornina (board feet); the unit name stays in English, as Slovenian has no name of its own (never *deskovni čevlji*, board shoes; mitcad#5146) |
+| Flare V, Flare Bevel (weld types) | Zaobljeni V-zvar, Zaobljeni poševni zvar, in the pattern of V-zvar and Poševni sočelni zvar (pol V); bead: varek; stake weld: prebodni zvar (mitcad#5146) |
+| Flex (wires, cables, hoses, strips) | Gibki vod; plural gibki vodi: Flex types: vrste gibkih vodov (never *Flex* left in English; the assembly state Flexible is a different term: gibko; mitcad#5146) |
+| setup; stock (CAM) | priprava: New Setup: Nova priprava; surovec: stock sheets: listi surovca (never *nastavitev* or *zaloga*; mitcad#5146) |
+| Fine, Coarse (a hole's fit; Stock Detail) | Fino, Grobo (never *Konec*, "end"; mitcad#5195) |
+| Edit Tool; Finish Block; Unisolate | Uredi orodje (never *Orodje za urejanje*, an editing tool); Dokončaj blok (never *Blok za zaključek*); Prekliči izolacijo (never *Neizolirano*, a state; mitcad#5151) |
+| Stock Detail (Simulate's Display menu) | Podrobnost surovca (Coarse, Normal, Fine: Grobo, Normalno, Fino); the advice names the menu as Prikaz ▸ Podrobnost surovca ▸ Fino (never *zaloga*; mitcad#5198) |
+| stock (cut list); the stock in CAM texts | surovec in every CAM and cut-list text (surovca, surovcu, surovcem; plural surovci, surovcev); stock sheet: list surovca; stock length: dolžina surovca (Stock Lengths: Dolžine surovcev); stock bar: palica surovca; stock body: telo surovca; stock top, bottom: vrh, dno surovca; stock pieces: kosi surovca; Stock Contours: Obrisi surovca; Stock to Leave and the leftover stock: dodatek za obdelavo; a supplier's stock may keep *zaloga* (never *zaloga*, a supply, kept for the tool crib, nor *skladišče*, a warehouse, for the stock; mitcad#5354) |
 
 ### Danish (da)
 
@@ -3876,6 +4263,7 @@ and the other counts.
 | English | Danish (da) |
 |---|---|
 | design | design |
+| Normal (a hole's fit, between Fine and Coarse) | Normalt, beside Fint and Groft (never *Normal*, the label of the Normal direction; mitcad#5197) |
 | project | projekt |
 | component | komponent |
 | occurrence | forekomst |
@@ -3909,6 +4297,27 @@ and the other counts.
 | command search | søg efter kommandoer |
 | bill of materials | stykliste |
 | toolpath | værktøjsbane |
+| shot (Render workspace) | kameravinkel; Pick Up: Hent udseende (never *skud*, a gunshot; mitcad#4876) |
+| orientation cube | orienteringskube; its faces, in capitals: FOR, BAG, VENSTRE, HØJRE, TOP, BUND (FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM) |
+| construction (geometry) | konstruktion (never *byggeri og anlæg*, building works; mitcad#5062) |
+| drawing book | tegningsbog (mitcad#5062) |
+| fade (bodies) | dæmp: Fade Bodies: Dæmp legemer (mitcad#5062) |
+| turning (lathe) | drejning; Turn Facing, Turn Finishing: plandrejning, findrejning; Parting Off: afstikning (never *drej mod venstre*; mitcad#5062) |
+| finishing; rest machining (CAM) | finish: Raster Finishing: Rasterfinish (never *efterbehandling*, post-processing); restbearbejdning (mitcad#5062) |
+| bend (sheet metal); hem | bukning: Bend Order: Bukkerækkefølge; fals (mitcad#5062) |
+| plane (geometry); hatching | plan (never *fly*, an aircraft); skravering (mitcad#5062) |
+| tool crib (CAM) | værktøjsmagasin; the crib: magasinet; Tool Cribs: Værktøjsmagasiner; Add to Crib: Føj til magasin; Remove from Crib: Fjern fra magasin; Update from Crib…: Opdatér fra magasin…; Build from Cribs…: Byg ud fra magasiner…; Crib only: Kun i magasinet (never *kurv*, a shopping basket, *krybbe*, a manger, *vugge*, *barneseng*, a cradle or cot, nor *værktøjsvogn*, a tool trolley; mitcad#5146) |
+| router (CNC); router bit | overfræser, CNC-overfræser (never *router*, a network router); fræserbit: Router bit: Fræserbit (never *routerbit*); Router Edge: Kantfræsning; Router Edge Milling: Kantfræsning med overfræser; router bit profiles: Kantafrunding, Hulkehl, Karnis, Perle, Affas, Lige, Svalehale (mitcad#5146) |
+| board feet (Build cut lists) | board feet: Volume (board feet): Volumen (board feet) (no established Danish name for the unit, kept as the unit name; mitcad#5146) |
+| Flare V, Flare Bevel (weld types) | Rundet V, Rundet faset (after V, Faset; never English *Flare*); the other weld types: Fillet: Kantsøm, Groove: Fugesøm, Spot: Punktsvejsning, Stake: Gennemsvejsning, Plug or Slot: Prop eller slids, Seam: Søm; weld bead: svejsestreng (mitcad#5146) |
+| Flex (wires, cables, hoses, strips) | Flex, the tool's name, kept; Flex types: Flex-typer (mitcad#5146) |
+| mesh body; solid (body) | netlegeme (never *maskekrop*, *mesh legeme*); massivt legeme (never *fast stof*, *solidt objekt*; mitcad#5146) |
+| sheet (sheet metal); relief; stock sheet | plade (not *ark* for a sheet-metal body); aflastning; emneplade (mitcad#5146) |
+| Edit Tool; Library tool gone (a crib's status) | Rediger værktøj (never *Redigeringsværktøj*, an editing tool); Ikke længere i biblioteket (mitcad#5151) |
+| gear types; Square (choice); Facing (constraint orientation) | Spur, Helical, Herringbone: Ligefortandet, Skråfortandet, Pilfortandet; Bevel: Keglehjul (never *Faset*); Bevel Pair: Keglehjulspar; Rack: Tandstang; Ring: Ringhjul; Worm: Snekke; Square: Firkantet (never *Kvadrat*); Square to Sheet, Square to Path: Vinkelret på pladen, Vinkelret på banen; Facing: Mod hinanden (never *Planfræsning*, face milling; mitcad#5151) |
+| stock (CAM); Stock Detail | emne; Stock Detail: Emnedetalje (Coarse, Normal, Fine: Groft, Normal, Fint); the advice names the menu as Visning ▸ Emnedetalje ▸ Fint (never *lager*, a warehouse or inventory; mitcad#5198) |
+| stock (cut list); the stock in CAM texts | emne in every CAM and cut-list text (emnet, emnets, emner); stock sheet: emneplade; stock length: emnelængde; stock piece: emnestykke; stock bar: emnestang; stock body: emnelegeme; Stock Material: Emnemateriale; Stock Contours: Emnekonturer; stock top, bottom: emnets top, bund; the finished part is *delen*, never *emnet*; a supplier's stock stays *på lager*; the turning advice names Plunge Free as Dyk: Fri (never *lager*, a warehouse or inventory, *beholdning*, *bestand* or *stok*; mitcad#5354) |
+| setup (CAM) | opspænding in both catalogues (opspændingen, opspændingens, opspændinger, opspændingerne): New Setup: Ny opspænding; Setup Sheet: Opspændingsark; the setup's machine: opspændingens maskine; a component's mount setup and an assistant's setup are no CAM setup and stay *opsætning* (never *opsætning* for a CAM setup; mitcad#5364) |
 
 ### Estonian (et)
 
@@ -3924,6 +4333,7 @@ A catalogue provided by Qt takes precedence.
 | English | Estonian (et) |
 |---|---|
 | design | mudel |
+| Normal (a hole's fit, between Fine and Coarse) | Normaalne, beside Peen and Jäme (never *Normaal*, the normal vector; mitcad#5197) |
 | project | projekt |
 | component | komponent |
 | occurrence | eksemplar |
@@ -3957,3 +4367,109 @@ A catalogue provided by Qt takes precedence.
 | command search | käsuotsing |
 | bill of materials | tükitabel |
 | toolpath | tööriistarada |
+| turning (lathe) | treimine; Turn Facing, Turn Roughing, Turn Finishing: otsatreimine, jämetreimine, viimistlustreimine; Grooving: soonetreimine; Parting Off: mahalõikamine; Threading: keermetreimine (never *pööra*, rotating; mitcad#4876) |
+| web (a solid's, a cell grid's) | seinake (never *veeb*, the World Wide Web; mitcad#4876) |
+| shot (Render workspace) | võte; Pick Up: Võta välimus; Look Through: Vaata kaamerast (never *lask* or *kuulipilduja*; mitcad#4876) |
+| orientation cube | orientatsioonikuup; its faces, in capitals: EES, TAGA, VASAK, PAREM, ÜLAL, ALL (FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM) |
+| construction (geometry) | abigeomeetria (mitcad#5062) |
+| rest machining | jääktöötlus (mitcad#5062) |
+| surface sweep | Pind mööda rada (never *puhastamine*, cleaning; mitcad#5062) |
+| hole callout; balloon | augu kirjeldus (never *nimekiri*, a list); positsioonitähis (never *õhupall*; mitcad#5062) |
+| extend to meet | Laienda kokku (never *koosolek*, a meeting; mitcad#5062) |
+| explode; hatching; title block | lahuta, lahutusvaade; viirutus; kirjanurk (mitcad#5062) |
+| library | teek: Tool Library: Tööriistateek (never *raamatukogu*, a lending library; mitcad#5062) |
+| Solid, Surface (the tabs) | Tahkised, Pinnad: plural nouns like the other tabs (the RibbonName context; mitcad#5122) |
+| tool crib (CAM) | tööriistamagasin: Tool Cribs: Tööriistamagasinid; Add to Crib: Lisa magasini; Remove from Crib: Eemalda magasinist; Update from Crib: Uuenda magasinist; Build from Cribs: Koosta magasinidest; the crib: magasin (never *häll*, *võrevoodi*, *beebivoodi*, a cradle or cot; never *tööriistakast*, *riiul* or *tööriistaladu*; mitcad#5146) |
+| router (CNC); router bit | portaalfreespink (a mill: freespink); the router a Router Edge sits on: ülafrees; router bit: freesiotsak (bit: otsak); Router Edge: Freesitud serv (never *ruuter*, a network router, never *bitt*, a computing bit; mitcad#5146) |
+| board feet | Board feet: kept as the unit's name, Estonia has none (timber is measured in m³); Volume (board feet): Maht (board feet) (never *lauajalad*, table legs; mitcad#5146) |
+| Flare V, Flare Bevel (weld types) | Kaarjas V-põkk, Kaarjas kaldpõkk: in the pattern of V-põkk, Kaldpõkk (pool V) (never *Kumer V*, *kumer* is the Convex contour, never *Kalle*; mitcad#5146) |
+| Flex (the tool and what it lays) | Flex (mitcad#5146) |
+| design (in tooltips too) | mudel, also in tooltips (never *kujundus*, *disainilahendus* or *konstruktsioon*; mitcad#5146) |
+| Browser; Timeline | mudelipuu; ajajoon (never *brauser*, *ajaskaala*; mitcad#5146) |
+| construction plane, axis, point | abitasand, abitelg, abipunkt (never *konstruktsioonitasand*, *ehitustasand*; mitcad#5146) |
+| Fine, Coarse (a hole's fit; Stock Detail) | Peen, Jäme (never *Hea*, "good"; mitcad#5195) |
+| Finish Block, Cancel Block, Edit Block; Unisolate | Lõpeta plokk (never *Viimistlusplokk*, a finishing block), Tühista plokk, Muuda plokki; Tühista isoleerimine (never *Isoleerimata*, a state; mitcad#5151) |
+| cutters (CAM); bit | frees: Lameotsfrees, Sfäärotsfrees, Raadiusega otsfrees, Faasifrees, Kooniline frees, Laupfrees, Soonefrees, Kalasabafrees, Kerafrees (never *veski*, a flour mill, nor English left); Bit: Otsak (never *Bitt*; mitcad#5151) |
+| stake weld; plug weld; Passing (+) | Läbikeevis (never *Needistus*, riveting); Avakeevis või pilukeevis (never *pistik*, an electrical plug); Väljaulatuv (+) (mitcad#5151) |
+| Timeline; Record Macro; Glue Flap; member (framing) | Ajajoon; Lindista makro, recording: lindistamine (Save Macro stays Salvesta makro); Liimiklapp (never *Liimiklamber*, a clamp); element (never *liige*, a club member; mitcad#5151) |
+| library (both catalogues) | teek in every text: teegi, teeki, teegis, teegist, teegid; Library tool gone: Tööriista pole enam teegis (mitcad#5151) |
+| stock (CAM); Stock Detail | toorik; Simulate's Display menu: Kuva (never *Ekraan*, a screen); Stock Detail: Tooriku detailsus (Coarse, Normal, Fine: Jäme, Normaalne, Peen); the advice names the menu as Kuva ▸ Tooriku detailsus ▸ Peen (never *varu*, a reserve, nor *detail*, a machine part; mitcad#5198) |
+| stock (cut list); the stock in CAM texts | toorik in every CAM and cut-list text (tooriku, toorikut, toorikusse, toorikus, toorikust, toorikule; plural toorikud, toorikute); stock sheet: toorikuleht; stock length: tooriku pikkus (Stock Lengths: Toorikute pikkused); stock bar: toorikvarras; stock body: tooriku keha; stock top, bottom: tooriku ülapind, põhi; stock pieces: toorikutükid; Stock Contours: Tooriku kontuurid; Stock to Leave: jäetav varu, the leftover stock: töötlusvaru (*varu* only for these allowances and margins; never *ladu*, *laoseis* or *varud*, a warehouse, an inventory or a supply, nor *vars*, a shaft; mitcad#5354) |
+
+### Turkish (tr)
+
+Use standard Turkish and sentence case, with short singular imperatives for
+instructions ("Bir kenar seç") and concise noun phrases for field labels.
+Keep dotted `İ` and dotless `ı` distinct. Qt uses one numerus form for
+Turkish. Keep the counted noun singular after a number, as in `%n yüz`.
+
+Use the CAD terms below consistently. The CAM terms follow the Turkish
+Ministry of National Education's
+[Computer-Controlled Manufacturing course](https://meslek.meb.gov.tr/upload/dersmateryali/pdf/B%C4%B0LG%C4%B0SAYAR%20KONTROLL%C3%9C%20%C3%9CRET%C4%B0M%2011%20%28CNC-CAM%29%20%28Makine%20ve%20Tasar%C4%B1m%20Tek%29.pdf).
+
+| English | Turkish (tr) |
+|---|---|
+| design | tasarım |
+| Normal (a hole's fit, between Fine and Coarse) | Orta, beside İnce and Kalın (never *Normal*, the label of the Normal direction; mitcad#5197) |
+| project | proje |
+| component | bileşen |
+| occurrence | bileşen örneği |
+| body | gövde |
+| solid body | katı gövde |
+| feature | unsur |
+| sketch | çizim |
+| face | yüz |
+| surface | yüzey |
+| edge | kenar |
+| vertex | köşe noktası |
+| profile | profil |
+| plane | düzlem |
+| axis | eksen |
+| constraint | kısıtlama |
+| dimension | ölçü |
+| parameter | parametre |
+| extrude | ekstrüzyon |
+| revolve | döndürme |
+| sweep | süpürme |
+| loft | kesitlerden oluştur |
+| fillet | radyus |
+| chamfer | pah |
+| shell | kabuk |
+| drawing | teknik resim |
+| annotation | açıklama |
+| sheet metal | sac metal |
+| flat pattern | sac açınımı |
+| assembly | montaj |
+| joint (assembly) | bağlantı |
+| preferences | tercihler |
+| settings | ayarlar |
+| command search | komut ara |
+| bill of materials | malzeme listesi |
+| setup (CAM) | işleme kurulumu |
+| operation (CAM) | işleme operasyonu |
+| stock (CAM) | ham parça |
+| workpiece | iş parçası |
+| work coordinate system | iş parçası koordinat sistemi |
+| fixture | bağlama düzeneği |
+| tool | takım |
+| tool holder | takım tutucu |
+| toolpath | takım yolu |
+| feed rate | ilerleme hızı |
+| spindle speed | iş mili devri |
+| stepdown | paso derinliği |
+| stepover | yanal adım |
+| roughing | kaba işleme |
+| finishing | finiş işleme |
+| pocketing | cep işleme |
+| drilling | delik delme |
+| stock to leave | işleme payı |
+| postprocessor | son işlemci |
+| shot (Render workspace) | çekim; Pick Up: Görünümü al; Look Through: Kameradan bak (never *atış*, a gunshot; mitcad#4876) |
+| orientation cube | yön küpü. Face labels in FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM order are ÖN, ARKA, SOL, SAĞ, ÜST, ALT. |
+| Stock Detail (Simulate's Display menu) | Ham Parça Ayrıntısı (Coarse, Normal, Fine: Kaba, Normal, İnce); the advice names the menu as Göster ▸ Ham Parça Ayrıntısı ▸ İnce (never *stok*, an inventory, nor *Kalın*, thick; mitcad#5198) |
+| Rolled (a flange's and a hem's form) | Kıvrık (never *Çevirildi*, was turned; mitcad#5198) |
+| stock (cut list); the stock in CAM texts | ham parça in every CAM and cut-list text; stock sheet: ham parça levhası; stock length: ham parça boyu (Stock Lengths: Ham parça boyları); stock piece and stock bar: ham parça çubuğu; stock body: ham parça gövdesi; stock top, bottom: ham parça üstü, altı; Stock Contours: Ham parça konturları; Leftover Stock: Kalan işleme payı; a supplier's stock stays *stokta*; the turning field Plunge: Dalış, Don't plunge: Dalma yok, Tool geometry: Takım geometrisi; Edit Tool: Takımı Düzenle (never *stok*, an inventory, nor *depo*, a store, for the stock; mitcad#5354) |
+| Free (a choice: a loft's end, the turning Plunge, a domain); free (technical) | Serbest: Plunge Free: Dalış: Serbest; Free Move: Serbest hareket; free motions, edges, curves: serbest hareketler, kenarlar, eğriler; free-form: serbest biçimli; degree of freedom: serbestlik derecesi; Free Pattern: Örneği serbest bırak; a project free of charge: Ücretsiz (never *Özgür*, liberty; mitcad#5364) |
+| Step Down (an operation's field) | Paso derinliği, the stepdown's word; a text that quotes the field quotes Paso derinliği (never *Adım atın.*, take a step, *Adım aşağı* or *Düşüş*; mitcad#5364) |
+| grain (wood, a panel, a sheet, a nest) | lif yönü: Grain, Grain Direction: Lif yönü; Along the grain: Lif yönünde; Set, Clear Grain Direction of: Lif yönünü ayarla:, Lif yönünü kaldır:; Grain: along its height: Lif yönü: yüksekliği boyunca (never *Tohum*, a seed, *tane*, *tahıl*, *toz* or *çekirdek*; mitcad#5364) |
+| Post Process (the command) | Son işlem, also its ribbon label (Post Process…: Son işlem…); a text that quotes the command quotes Son işlem; the program it runs is the son işlemci (never *Süreci Gönder*, send the process, nor *G kodu oluştur* for the command; mitcad#5364) |

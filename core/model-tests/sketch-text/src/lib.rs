@@ -26,3 +26,14 @@ mod sketch_explode_text_2163_tests;
 // The face's own edges and vertices in a sketch on a cylindrical or conical
 // face, as its plane geometry (mitcad#3324).
 mod sketch_curved_face_edges_3324_tests;
+// Sketches on general cones and cylinders: faces of straight lines through
+// one point or side by side, developed (mitcad#4290).
+mod sketch_general_face_4290_tests;
+// Sketches on general cones and cylinders: tapers, Emboss's offsets and
+// decals on them (mitcad#4312).
+mod sketch_general_face_4312_tests;
+// A QR code's module size and corner as parameters from the QR Code tool
+// (mitcad#4390).
+mod sketch_code_numbers_4390_tests;
+// A whole sketch text as one profile that follows the text (mitcad#4339).
+mod whole_text_profile_4339_tests;

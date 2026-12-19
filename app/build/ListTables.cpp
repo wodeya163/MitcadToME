@@ -49,10 +49,14 @@ qsizetype widthOf(const QString& text) {
   return width;
 }
 
-// A cell that is a number as the lists write them: "3", "1200.0", "-0.125".
+// A cell that is a number as the lists write them: "3", "1200.0", "-0.125",
+// or a length in fractional inches or feet and inches (mitcad#4287):
+// `1 1/2"`, `3/4"`, `96"`, `8' 0"`.
 bool isNumber(const QString& cell) {
   static const QRegularExpression number(QStringLiteral("^[+-]?[0-9]+(?:[.][0-9]+)?$"));
-  return number.match(cell).hasMatch();
+  static const QRegularExpression fractional(
+      QStringLiteral(R"re(^-?(?:[0-9]+' )?(?:[0-9]+ [0-9]+/[0-9]+|[0-9]+/[0-9]+|[0-9]+)"$)re"));
+  return number.match(cell).hasMatch() || fractional.match(cell).hasMatch();
 }
 
 QString padded(const QString& cell, qsizetype width, bool right) {
@@ -89,7 +93,10 @@ QString csvOf(const QVector<ListTable>& tables) {
       header << csvField(column);
     }
     lines << header.join(QLatin1Char(','));
-    for (const QStringList& row : table.rows) {
+    // Property values ungrouped where the table has them so (mitcad#4791).
+    const QVector<QStringList>& rows =
+        !table.csvRows.isEmpty() && table.csvRows.size() == table.rows.size() ? table.csvRows : table.rows;
+    for (const QStringList& row : rows) {
       QStringList cells;
       for (const QString& cell : row) {
         cells << csvField(cell);

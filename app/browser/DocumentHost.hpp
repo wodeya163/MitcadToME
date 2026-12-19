@@ -10,7 +10,10 @@
 #include <QKeySequence>
 #include <QList>
 #include <QObject>
+#include <QPoint>
 #include <QString>
+
+class QWidget;
 
 #include "../framework/Command.hpp"
 #include "../framework/GroupSeeThrough.hpp"
@@ -23,6 +26,9 @@ namespace mitcad {
 namespace build {
 struct ProjectBomHost;
 } // namespace build
+
+class LibraryTextures;
+struct BrowserNode;
 
 // What the browser, the timeline and the parameters dialog (U3) ask of the
 // main window, which owns the document and the modes.
@@ -56,6 +62,12 @@ public:
   // Calls `call` once no job computes the model (soon when none does now),
   // unless `context` is gone by then.
   virtual void whenIdle(QObject* context, std::function<void()> call) = 0;
+  // Whether the model can be read now without waiting (mitcad#5273): no job
+  // computes it, not even one that gives way to reads (modelBusy does not
+  // count those; a read stops such a job and waits for it with the window's
+  // events running). A submenu that fills itself from the model as it opens
+  // reads then, else after it has opened (fillMenuWhenShown).
+  virtual bool modelReadsWithoutWaiting() const { return !modelBusy(); }
   // Whether the model can change now: no command panel open and no sketch
   // being edited. Visibility can also change while sketching.
   virtual bool canChangeModel(bool visibilityOnly = false) const = 0;
@@ -74,10 +86,25 @@ public:
   // ("Extrude", "Create Sketch" while it asks for a plane) or the name of
   // the sketch edited; empty outside them.
   virtual QString activeCommandName() const { return {}; }
+  // A swipe over the Browser's eyes (mitcad#5167,
+  // BrowserController::eyeSwipeStarted): the undo depth the light bulbs it
+  // changes start from, its rows' changes then run as they are passed and
+  // become one step at its end (joinVisibilitySteps) or are taken back
+  // (takeBackVisibilitySteps); -1 when they cannot be steps of their own
+  // now (a command's panel keeps light bulbs outside its undo range): the
+  // swipe then runs them once, at its end.
+  virtual int visibilityMark() const { return -1; }
+  // The undo steps after `mark` made one step named `label` (one step keeps
+  // its own name); false when there is none.
+  virtual bool joinVisibilitySteps(int /*mark*/, const QString& /*label*/) { return false; }
+  // The undo steps after `mark` taken back, the view shown as before them;
+  // dropped, not kept for Redo (`undo` with `keep_redo: false`, mitcad#5186).
+  virtual void takeBackVisibilitySteps(int /*mark*/) {}
   // A choice of the running command made outside its panel (mitcad#418:
   // BUILD's part picker): option `value` of its choice input `input`, as if
   // chosen in the panel, or `value` as the text of its text input `input`
-  // (mitcad#519: the Openings window), while the command `command`
+  // (mitcad#519: the Openings window), or "true" or "false" for its check
+  // input `input` (mitcad#4700), while the command `command`
   // ("build.profile") is the one running; false otherwise.
   virtual bool chooseInCommand(const QString& /*command*/, const QString& /*input*/, const QString& /*value*/) {
     return false;
@@ -122,10 +149,26 @@ public:
   virtual void showFeatureStatus(const QString& message, NoticeLevel level, const QString& /*feature*/) {
     showStatus(message, level);
   }
+  // Whether the context menus offer Show Warning History (mitcad#4510:
+  // while Preferences › Display › Warnings at cursor is on).
+  virtual bool warningHistoryOffered() const { return false; }
+  // Opens the warning history at `global` (the right click's point), in
+  // the window of `invoker` (the Browser, the Timeline, the 3D view).
+  virtual void openWarningHistory(const QPoint& /*global*/, QWidget* /*invoker*/) {}
 
   // Edits a feature as its timeline double-click does (a sketch in sketch
   // mode, other features in their command's panel).
   virtual void editFeature(const QString& uid) = 0;
+  // As editFeature, then `finished` gets whether the panel it opened was
+  // committed (mitcad#4578: a mount dissolved before one of its features
+  // is edited on its own is taken back on Cancel), false at once when no
+  // panel opened (sketch mode, a notice, Edit Parameters offered).
+  virtual void editFeatureThen(const QString& uid, std::function<void(bool committed)> finished) {
+    editFeature(uid);
+    if (finished) {
+      finished(false);
+    }
+  }
   // Re-attach (mitcad#3643): a feature whose picks name geometry a linked
   // design no longer has (a joint's origin) takes the proposed geometry,
   // highlighted, or is edited in its panel to pick it again, its other
@@ -145,6 +188,22 @@ public:
   // Items picked in the browser or the timeline: the selection outside
   // commands, or a pick for the running command's active input.
   virtual void pickItems(const Selection& items) = 0;
+  // Mount Component's sources (mitcad#4374): a library part chosen in Insert
+  // from Library's component browser, inserted as a copy (so that its
+  // mount setup can be stored in it): its occurrence's path from the root,
+  // empty when none was chosen or the model refused it.
+  virtual QString insertLibraryCopyForMount() { return {}; }
+  // Component from Web for Mount Component: the running command ends, the
+  // browser opens, and the next download comes in and opens Mount
+  // Component on it instead of Move. Without the web browser component it
+  // says why, as Component from Web does.
+  virtual void openComponentWebForMount() {}
+  // A component brought in from the library or the web for Mount Component
+  // (mitcad#4533) stands at the view's middle, and while it has no mount
+  // setup everything else is isolated away; endMountIsolation shows the
+  // rest again once its setup picks are made, or when the panel ends
+  // (nothing when the mount isolated nothing).
+  virtual void endMountIsolation() {}
   // Whether the running command's active input takes timeline features
   // (patterns and mirrors of features): a timeline click then picks the
   // feature itself.
@@ -161,6 +220,9 @@ public:
   // Saves the view's camera as a named view of the document (the next free
   // NamedView<n> when `name` is empty); `replace` overwrites one (U5).
   virtual void saveNamedView(const QString& name, bool replace) = 0;
+  // Edit Named View… (mitcad#5476): opens the panel that sets the named
+  // view's Pitch, Yaw and Roll (view/EditNamedView.hpp).
+  virtual void editNamedView(const QString& /*name*/) {}
   // Save As DXF: a sketch to a DXF file the user chooses (U6), through the
   // Export dialog on that sketch (mitcad#1963).
   virtual void exportSketch(const QString& sketch) = 0;
@@ -170,6 +232,12 @@ public:
   // Convert to 2D Sketch (mitcad#1550): opens the 3D sketch and turns it
   // back into a planar sketch in place.
   virtual void convertSketchTo2d(const QString& /*sketch*/) {}
+  // Opens the planar sketch in sketch mode, as its timeline double-click
+  // does, and starts the sketch command `id` in it (mitcad#4799: Project
+  // Sketch Again from the Timeline's and the Browser's menus; startCommand
+  // starts only commands of the 3D view, from no open sketch). Nothing
+  // starts when the sketch does not open.
+  virtual void startSketchCommand(const QString& /*sketch*/, const QString& /*id*/) {}
   // Opens an analysis kept in the document in its command's panel
   // (mitcad#41: Section Analysis with its plane, offset and flip).
   virtual void editAnalysis(const QString& name) = 0;
@@ -210,10 +278,17 @@ public:
   // path from the root, empty when the pointer left those rows. The
   // selection, visibility and camera stay as they are.
   virtual void previewBodies(const QString& /*row*/, const QString& /*body*/, const QString& /*occurrence*/) {}
+  // An invalid node clears the view's temporary datum preview.
+  virtual void previewDatum(const BrowserNode& /*node*/) {}
   // The pointer over a feature's notice (mitcad#1327): its Browser row, the
   // message band or the status line about it (`source`); the view paints
   // the places its notices name until the pointer leaves (an empty uid).
   virtual void previewNoticePlaces(const QString& /*source*/, const QString& /*feature*/) {}
+  // The pointer over a sketch's row in the browser (mitcad#4947): the view
+  // draws the sketch's curves and points in the hover colour, shown or
+  // hidden, where the row's occurrence places it, with the places its
+  // notices name; an invalid node when the pointer left the row.
+  virtual void previewBrowserSketch(const BrowserNode& /*node*/) {}
   // Motion studies and contact sets (mitcad#454): a study in the Motion
   // Study panel (a new one when `name` is empty), a contact set in its
   // command's panel.
@@ -268,6 +343,9 @@ public:
   virtual QString saveAsMeshBlocked(const Selection& /*items*/) const { return {}; }
   // Save as Holder… (TL6b): a body saved as a holder of the user's own.
   virtual void saveBodyAsHolder(const QString& /*body*/) {}
+  // Save as Fixture… (FX2): bodies and placed components saved as a fixture
+  // of the user's own.
+  virtual void saveAsFixture(const Selection& /*items*/) {}
   // Export… (mitcad#2298): File › Export's dialog with the bodies of the
   // items (as Save As Mesh takes them) as its selected bodies; why it
   // cannot (they stand for no body), empty when it can.
@@ -391,7 +469,40 @@ public:
   // stock the operations left out before the last of them leave, or from
   // the raw stock (`raw`).
   virtual void simulateCamOperations(int /*setup*/, const QList<int>& /*operations*/, bool /*raw*/) {}
+  // Generate of some operations of a setup (idea C3: an operation row's
+  // Generate), with the earlier ones they may follow.
+  virtual void generateCamOperations(int /*setup*/, const QList<int>& /*operations*/) {}
+  // New Operation After on an operation row (idea C9): the kind's panel
+  // with the operation's setup, tool and picks, the new one put after it.
+  virtual void newCamOperationAfter(int /*operation*/, const QString& /*type*/) {}
+  // New Operation on a setup's row (HR0, user 2026-12-14): the ribbon's
+  // operation commands for a mill or a lathe setup ({id, name, icon}), and
+  // one of them started with the new operation going into that setup.
+  struct CamCommandEntry {
+    QString id;
+    QString name;
+    QString icon;
+  };
+  virtual QVector<CamCommandEntry> camNewOperationCommands(bool /*turning*/) const { return {}; }
+  virtual void newCamOperationIn(int /*setup*/, const QString& /*command*/) {}
+  // Copy and Paste of CAM operations (idea C2), in this design or into
+  // another open one (user 2026-12-14): copied with their tools; pasted
+  // into another design without their picks.
+  virtual void copyCamOperations(const QList<int>& /*operations*/) {}
+  virtual bool hasCamOperationsCopied() const { return false; }
+  virtual void pasteCamOperations(int /*setup*/, int /*index*/) {}
+  // A whole setup (C2b): copied with its operations and machine; pasted
+  // as a new setup of this design.
+  virtual void copyCamSetup(int /*setup*/) {}
+  virtual bool hasCamSetupCopied() const { return false; }
+  virtual void pasteCamSetup() {}
   virtual void setCurrentCamOperation(int /*operation*/) {}
+  // Toolpath patterns (PT2, cam/MainWindowCamPattern.cpp): Pattern on some
+  // of a mill setup's operations (their Browser rows, in the setup's
+  // order), a new pattern; a pattern (its place from 0 in the setup's
+  // `patterns`) edited in its panel.
+  virtual void patternCamOperations(int /*setup*/, const QList<int>& /*operations*/) {}
+  virtual void editCamPattern(int /*setup*/, int /*pattern*/) {}
 
   // Forms (mitcad#1757, MainWindowForm.cpp): whether a body carries a
   // control cage kept from an import (an `.f3d` Form body's), and that cage
@@ -464,6 +575,16 @@ public:
     return runModelCommand(command, result);
   }
   virtual void commandApplied(const QJsonObject& /*command*/) {}
+  // The library looks' texture sets on the internet (mitcad#4092): Edit
+  // Appearances shows whether a look's is fetched and offers Fetch; null
+  // where there are none (tests' hosts).
+  virtual LibraryTextures* libraryTextures() { return nullptr; }
+  // Play's view-only joint motion (mitcad#5279, MainWindowMovement.cpp):
+  // whether components are shown moved along their joints, nothing kept,
+  // and the Browser's Reset Pose that shows them where they are built
+  // again.
+  virtual bool playMotionShown() const { return false; }
+  virtual void resetPlayMotion() {}
 };
 
 } // namespace mitcad

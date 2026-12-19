@@ -143,3 +143,52 @@ mod f3d_hole_extent_tests;
 // Offsets of chains with an elliptical arc as sharp derived offsets
 // (mitcad#4014).
 mod ellipse_offset_4014_tests;
+// An offset's source chain joined where two curves end at one place with
+// a point each (mitcad#4134).
+mod offset_chain_join_4134_tests;
+// A derive made in a version of its source design that is not at hand
+// (mitcad#4185).
+mod derive_other_version_4185_tests;
+// A relationship set between two free occurrences moves the one the file
+// moves (mitcad#4245).
+mod relationship_side_4245_tests;
+// An extrusion of a face no history state holds, by the stored copy the
+// file keeps of it (mitcad#4225).
+mod stored_profile_face_4225_tests;
+// Mid planes between a plane and a sketch the file no longer has
+// (mitcad#4227).
+mod deleted_sketch_mid_plane_4227_tests;
+// A text's letters that overlap their neighbours as profiles (mitcad#2930).
+mod text_letters_tests;
+// A relationship at which the file puts occurrences back where it had
+// them before a captured position (mitcad#4303).
+mod put_back_4303_tests;
+// A face lying on another one that faces the other way: the one facing
+// the way the file's does (mitcad#4383).
+mod split_face_side_4383_tests;
+// The flat patterns a file keeps in assets of their own, counted and kept
+// out of the design's bodies (mitcad#4318).
+mod flat_pattern_assets_4318_tests;
+// An extrusion whose profile's curve its sketch no longer has, where no
+// region gives the stored result: the stored bodies, and why (mitcad#4649).
+mod stale_profile_4649_tests;
+// A tapped hole whose bores the history widens to the thread's minor
+// diameter after the hole's state: the minor diameter (mitcad#4835).
+mod tapped_hole_widened_4835_tests;
+// Each replayed item's time in the report (mitcad#4796).
+mod item_seconds_4796_tests;
+// Past the history's last state, an item after one that fell back is not
+// tried against states that are not there (mitcad#4919).
+mod no_state_left_4919_tests;
+// A stored state with a face narrower than the geometric tolerance: taken
+// out before the next item runs on it, and its note says so (mitcad#4822).
+mod sliver_faces_4822_tests;
+// A tapped hole's widening below the measures' noise relative to a large
+// body still brings the minor diameter first (mitcad#4898).
+mod tapped_hole_widened_large_body_4898_tests;
+// A rounding that failed in the file is skipped without its definitions
+// evaluated (mitcad#5288).
+mod dressup_failed_in_file_5288_tests;
+// An angle dimension of a part saved before 2006, as the .sldprt reader
+// gives it, drives its sketch (mitcad#5458).
+mod sldprt_older_angle_5458_tests;

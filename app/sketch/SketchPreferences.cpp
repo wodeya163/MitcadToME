@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 
+#include "SketchFieldStyle.hpp" // kMinValueFieldCharacters (mitcad#5161)
 #include "mitcad_bridge/lib.h"
 
 namespace mitcad::sketch {
@@ -88,9 +89,24 @@ bool projectFaceOnCreate() {
   return qgetenv("MITCAD_SKETCH_PROJECT_FACE").trimmed() != "0";
 }
 
-void saveProjectFaceOnCreate(bool on) { QSettings().setValue(QLatin1String(kProjectFaceSetting), on); }
+// Saved or reset here, by Preferences or by Project's panel (mitcad#4700):
+// the other one shows it (SketchPreferenceNotifier::projectFaceChanged).
+void saveProjectFaceOnCreate(bool on) {
+  const bool before = projectFaceOnCreate();
+  QSettings().setValue(QLatin1String(kProjectFaceSetting), on);
+  if (on != before) {
+    emit SketchPreferenceNotifier::instance().projectFaceChanged(on);
+  }
+}
 
-void resetProjectFaceOnCreate() { QSettings().remove(QLatin1String(kProjectFaceSetting)); }
+void resetProjectFaceOnCreate() {
+  const bool before = projectFaceOnCreate();
+  QSettings().remove(QLatin1String(kProjectFaceSetting));
+  const bool after = projectFaceOnCreate();
+  if (after != before) {
+    emit SketchPreferenceNotifier::instance().projectFaceChanged(after);
+  }
+}
 
 // Hide a sketch when a feature uses it (mitcad#2393, mitcad#3414; the
 // setting itself in UsedSketchHiding.cpp).
@@ -125,6 +141,19 @@ int fitZoom() {
 void saveFitZoom(int percent) {
   QSettings().setValue(QLatin1String(kFitZoomSetting), std::clamp(percent, kMinFitZoom, kMaxFitZoom));
 }
+
+// Look at the sketch plane when a sketch opens (mitcad#5163).
+namespace {
+
+const char* const kLookAtOnOpenSetting = "sketch/lookAtOnOpen";
+
+} // namespace
+
+bool lookAtOnOpen() { return QSettings().value(QLatin1String(kLookAtOnOpenSetting), true).toBool(); }
+
+void saveLookAtOnOpen(bool on) { QSettings().setValue(QLatin1String(kLookAtOnOpenSetting), on); }
+
+void resetLookAtOnOpen() { QSettings().remove(QLatin1String(kLookAtOnOpenSetting)); }
 
 // Circle and arc dimensions (mitcad#3213).
 namespace {
@@ -297,6 +326,27 @@ void setSessionShowPoints(bool on) { sessionPoints() = on; }
 
 } // namespace mitcad::sketch
 
+// Show center points (mitcad#4705).
+namespace mitcad::sketch {
+
+namespace {
+
+const char* const kShowCenterPointsSetting = "sketch/showCenterPoints";
+
+} // namespace
+
+bool showCenterPoints() { return QSettings().value(QLatin1String(kShowCenterPointsSetting), true).toBool(); }
+
+void saveShowCenterPoints(bool on) {
+  const bool before = showCenterPoints();
+  QSettings().setValue(QLatin1String(kShowCenterPointsSetting), on);
+  if (on != before) {
+    emit SketchPreferenceNotifier::instance().centerPointsChanged(on);
+  }
+}
+
+} // namespace mitcad::sketch
+
 // Show Autoselect after sketching (mitcad#3797).
 namespace mitcad::sketch {
 
@@ -328,5 +378,169 @@ const char* const kLinkProjectedSetting = "sketch/linkProjectedGeometry";
 bool linkProjectionsByDefault() { return QSettings().value(QLatin1String(kLinkProjectedSetting), true).toBool(); }
 
 void saveLinkProjectionsByDefault(bool on) { QSettings().setValue(QLatin1String(kLinkProjectedSetting), on); }
+
+// Show axes (mitcad#4352), saved since mitcad#4630.
+namespace {
+
+const char* const kShowAxesSetting = "sketch/showAxes";
+
+} // namespace
+
+bool showSketchAxes() { return QSettings().value(QLatin1String(kShowAxesSetting), true).toBool(); }
+
+void saveShowSketchAxes(bool on) { QSettings().setValue(QLatin1String(kShowAxesSetting), on); }
+
+// Show dimensions and Show constraints (mitcad#5365).
+namespace {
+
+const char* const kShowDimensionsSetting = "sketch/showDimensions";
+const char* const kShowConstraintsSetting = "sketch/showConstraints";
+
+} // namespace
+
+bool showSketchDimensions() { return QSettings().value(QLatin1String(kShowDimensionsSetting), true).toBool(); }
+
+void saveShowSketchDimensions(bool on) { QSettings().setValue(QLatin1String(kShowDimensionsSetting), on); }
+
+bool showSketchConstraints() { return QSettings().value(QLatin1String(kShowConstraintsSetting), true).toBool(); }
+
+void saveShowSketchConstraints(bool on) { QSettings().setValue(QLatin1String(kShowConstraintsSetting), on); }
+
+} // namespace mitcad::sketch
+
+// Keep the selection after a constraint (mitcad#4537; the setting itself
+// in KeepSelection.cpp).
+namespace mitcad::sketch {
+
+void saveKeepSelectionAfterConstraint(bool on) {
+  if (storeKeepSelectionAfterConstraint(on)) {
+    emit SketchPreferenceNotifier::instance().keepSelectionChanged(on);
+  }
+}
+
+} // namespace mitcad::sketch
+
+// Project's Geometry Type (mitcad#4700, GitHub mitcad/Mitcad#1618).
+namespace mitcad::sketch {
+
+namespace {
+
+const char* const kProjectGeometryTypeSetting = "sketch/projectGeometryType";
+
+} // namespace
+
+bool projectAsConstruction() {
+  return QSettings().value(QLatin1String(kProjectGeometryTypeSetting)).toString() == QStringLiteral("construction");
+}
+
+void saveProjectAsConstruction(bool on) {
+  QSettings().setValue(QLatin1String(kProjectGeometryTypeSetting),
+                       on ? QStringLiteral("construction") : QStringLiteral("normal"));
+}
+
+// Pause alignment hints with (mitcad#4771).
+namespace {
+
+const char* const kHintPauseKeySetting = "sketch/alignmentHintsPauseKey";
+
+} // namespace
+
+QString hintPauseKeyId(HintPauseKey choice) {
+  switch (choice) {
+  case HintPauseKey::Alt:
+    return QStringLiteral("alt");
+  case HintPauseKey::Shift:
+    return QStringLiteral("shift");
+  case HintPauseKey::AltOrShift:
+    break;
+  }
+  return QStringLiteral("alt-or-shift");
+}
+
+HintPauseKey hintPauseKeyOf(const QString& id) {
+  if (id == QStringLiteral("alt")) {
+    return HintPauseKey::Alt;
+  }
+  if (id == QStringLiteral("shift")) {
+    return HintPauseKey::Shift;
+  }
+  return HintPauseKey::AltOrShift;
+}
+
+HintPauseKey hintPauseKey() {
+  return hintPauseKeyOf(QSettings().value(QLatin1String(kHintPauseKeySetting)).toString());
+}
+
+void saveHintPauseKey(HintPauseKey choice) {
+  QSettings().setValue(QLatin1String(kHintPauseKeySetting), hintPauseKeyId(choice));
+}
+
+Qt::KeyboardModifiers hintPauseKeys(HintPauseKey choice) {
+  switch (choice) {
+  case HintPauseKey::Alt:
+    return Qt::AltModifier;
+  case HintPauseKey::Shift:
+    return Qt::ShiftModifier;
+  case HintPauseKey::AltOrShift:
+    break;
+  }
+  return Qt::AltModifier | Qt::ShiftModifier;
+}
+
+bool pausesAlignmentHints(Qt::KeyboardModifiers modifiers) {
+  // Without either key nothing is read: the hover's moves stay cheap.
+  if ((modifiers & (Qt::AltModifier | Qt::ShiftModifier)) == Qt::NoModifier) {
+    return false;
+  }
+  return (modifiers & hintPauseKeys(hintPauseKey())) != Qt::NoModifier;
+}
+
+} // namespace mitcad::sketch
+
+// Dark value fields on a dark view (mitcad#5162).
+namespace mitcad::sketch {
+
+namespace {
+
+const char* const kDarkValueFieldsSetting = "sketch/darkValueFields";
+
+} // namespace
+
+bool darkValueFields() { return QSettings().value(QLatin1String(kDarkValueFieldsSetting), false).toBool(); }
+
+void saveDarkValueFields(bool on) {
+  const bool before = darkValueFields();
+  QSettings().setValue(QLatin1String(kDarkValueFieldsSetting), on);
+  if (on != before) {
+    emit SketchPreferenceNotifier::instance().darkValueFieldsChanged(on);
+  }
+}
+
+} // namespace mitcad::sketch
+
+// Value field width (mitcad#5161).
+namespace mitcad::sketch {
+
+namespace {
+
+const char* const kValueFieldCharactersSetting = "sketch/valueFieldCharacters";
+
+} // namespace
+
+int valueFieldCharacters() {
+  bool ok = false;
+  const int characters = QSettings().value(QLatin1String(kValueFieldCharactersSetting)).toInt(&ok);
+  return ok && characters > 0 ? std::max(characters, kMinValueFieldCharacters) : 0;
+}
+
+void saveValueFieldCharacters(int characters, int defaultCharacters) {
+  if (characters >= defaultCharacters) {
+    resetValueFieldCharacters();
+    return;
+  }
+  QSettings().setValue(QLatin1String(kValueFieldCharactersSetting), std::max(characters, kMinValueFieldCharacters));
+}
+
+void resetValueFieldCharacters() { QSettings().remove(QLatin1String(kValueFieldCharactersSetting)); }
 
 } // namespace mitcad::sketch

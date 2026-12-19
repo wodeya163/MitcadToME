@@ -278,6 +278,10 @@ fn modelled_threads_take_the_files_diameters() {
         "{spec}"
     );
     assert!(spec.contains(" flat ends"), "{spec}");
+    // Its faces whole over all the turns, as the file keeps them
+    // (mitcad#4833).
+    assert_eq!(def["whole_faces"], true, "{def}");
+    assert!(spec.contains(" whole faces"), "{spec}");
     // Without a history the angle is not measured.
     assert!(def.get("angle").is_none(), "{def}");
     let mut doc = Document::new(kernel());
@@ -313,6 +317,13 @@ fn modelled_threads_take_the_files_diameters() {
         "{spec}"
     );
     assert!(spec.contains(" flanks 27.5000 deg"), "{spec}");
+    // Its crests and roots rounded, as the file's bodies have them
+    // (mitcad#4160): r = 0.137329 P.
+    assert_eq!(def["rounded"], true, "{def}");
+    assert!(
+        spec.contains(&format!(" rounded {:.6}", 0.137329 * 25.4 / 19.0)),
+        "{spec}"
+    );
 }
 
 /// A thread sizes its face to the thread's major diameter first, as the
@@ -538,8 +549,12 @@ fn a_tapped_holes_modelled_thread_keeps_flat_ends() {
     assert_eq!(thread["faces"][0]["face"], "F3:hole0.wall", "{thread}");
     assert_eq!(thread["modeled"], true, "{thread}");
     assert_eq!(thread["ends"], "flat", "{thread}");
+    // Its faces whole over all the turns, as the file keeps them
+    // (mitcad#4833).
+    assert_eq!(thread["whole_faces"], true, "{thread}");
     let spec = doc.kernel().mock.specs.borrow().join("\n");
     assert!(spec.contains(" flat ends"), "{spec}");
+    assert!(spec.contains(" whole faces"), "{spec}");
 }
 
 /// A hole placed at distances from two edges of its face comes in at those

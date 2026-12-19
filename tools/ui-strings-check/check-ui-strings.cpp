@@ -23,8 +23,9 @@
 //   mitcad-check-ui-strings ... --spelling FILE.md...
 //                                  scans the prose of each Markdown file after
 //                                  --spelling for the British spellings only
-//                                  (a developer document, app/COMMANDS.md
-//                                  and COMMANDS-2.md, mitcad#1478: it names code, logs and keys
+//                                  (a developer document, app/COMMANDS.md with
+//                                  COMMANDS-2.md and COMMANDS-3.md, mitcad#1478:
+//                                  it names code, logs and keys
 //                                  the other rules would read as UI texts)
 //   mitcad-check-ui-strings --self-test
 //                                  checks the scan on planted sources
@@ -78,9 +79,9 @@ const Allowed kAllowed[] = {
     {"\"...\"", "Show Details...", "QMessageBox's own source text, looked up in Qt's translations"},
     {"\"...\"", "Hide Details...", "QMessageBox's own source text, looked up in Qt's translations"},
     {"deg", "The value to key (30 deg, 12 mm)", "an example of the expression typed in the field"},
-    {"modelling", "\"Surface modelling\"", "a heading of core's commands.md, quoted by its name in app/COMMANDS.md"},
+    {"modelling", "\"Surface modelling\"", "a heading of core's API reference, quoted by its name in app/COMMANDS.md"},
     {"centre", "\"Corners and centre lines on drawing views\"",
-     "a heading of core's commands.md, quoted by its name in app/COMMANDS.md"},
+     "a heading of core's API reference, quoted by its name in app/COMMANDS.md"},
 };
 
 // Objective-C literals that read as text but are not the frontend's own

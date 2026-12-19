@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Linked drawing views (mitcad#3661, `mitcad_model_drawing::def::LinkedView`;
-//! commands.md, "Linked drawing views"): a view of a linked design's own
+//! reference/drawing-views.md, "Linked drawing views"): a view of a linked design's own
 //! drawing placed on a sheet of this design, with its own place and scale.
 //!
 //! The view, its dimensions and its annotations stay defined in the linked
@@ -26,7 +26,8 @@ use serde_json::{Value, json};
 
 use super::ApiError;
 use super::drawings::{
-    BROKEN_BOX, DrawingsOps, NOT_CACHED, ScaleInput, cache_only, clear_of, scale_value, view_area,
+    BROKEN_BOX, DrawingsOps, NOT_CACHED, ScaleInput, cache_only, clear_of, scale_notation_of,
+    scale_value, view_area,
 };
 use mitcad_model::Document;
 use mitcad_model::drawing::def::DrawingUid;
@@ -36,7 +37,7 @@ use mitcad_model::{BookSource, SourceDrawing};
 use mitcad_model_drawing::DrawingCache;
 use mitcad_model_drawing::P2;
 use mitcad_model_drawing::annotate::group_bounds;
-use mitcad_model_drawing::compose::Bounds;
+use mitcad_model_drawing::compose::{Bounds, KeptStrokes};
 use mitcad_model_drawing::def::{Drawing, DrawingSheet, LinkedView};
 use mitcad_model_drawing::internal::LinkedDrawn;
 use mitcad_model_drawing::sheet::{Group, Item};
@@ -60,13 +61,18 @@ pub(super) struct AddLinkedViewCommand {
     /// clear of the other views, when left out.
     #[serde(default)]
     at: Option<P2>,
-    /// `"1:2"`, `"2:1"` or a number; the view's own scale in its drawing
+    /// `"1:2"`, `"2:1"`, an architectural scale (`"5/8\" = 1'"`, which it
+    /// keeps, mitcad#5188) or a number; the view's own scale in its drawing
     /// when left out (or `"parent"`).
     #[serde(default)]
     scale: Option<Value>,
     /// This design's folder; left out, the folder it was read from.
     #[serde(default)]
     base: Option<String>,
+    /// Its place on the sheet's grid while the drawing's Snap to Grid is
+    /// on (mitcad#4137), as a dragged linked view's.
+    #[serde(default)]
+    on_grid: bool,
 }
 
 /// The groups a linked view's own drawing draws that are not of the view:
@@ -100,6 +106,11 @@ pub(super) fn linked_drawn<K: Kernel>(
         .u32(linked.view)
         .option(linked.scale, |fp, s| {
             fp.f64(s);
+        })
+        // Its architectural notation (mitcad#5188), which a detail's
+        // label drawn with it writes.
+        .option(linked.scale_notation_text(), |fp, n| {
+            fp.str(&n);
         });
     let key = fp.finish();
     if let Some(kept) = doc.drawing_cache().linked_view(key) {
@@ -152,7 +163,15 @@ fn draw_in_source<K: Kernel>(
         .ok_or_else(|| format!("{named} is no longer in {} of {label}", drawing.name))?;
     let sheet = &drawing.sheets[si];
     let scale = linked.scale.unwrap_or_else(|| sheet.scale(view.id));
-    let mut alone: DrawingSheet = sheet.clone();
+    // Its architectural notation (mitcad#5188): the one chosen for it
+    // here, else its view's own in its drawing (a ratio chosen here has
+    // none).
+    let scale_notation = if linked.scale.is_some() {
+        linked.scale_notation_text()
+    } else {
+        sheet.scale_notation(view.id)
+    };
+    let mut alone = DrawingSheet::clone(sheet);
     // The view and the views it comes from, which it is worked out from.
     let mut lineage = vec![view.id];
     let mut parent = view.kind.parent();
@@ -166,6 +185,7 @@ fn draw_in_source<K: Kernel>(
         if v.id == view.id {
             v.place = [0.0, 0.0];
             v.scale = Some(scale);
+            v.scale_notation = scale_notation.clone();
         }
     }
     alone.notes.clear();
@@ -175,9 +195,9 @@ fn draw_in_source<K: Kernel>(
     alone.annotations.hole_table = false;
     alone.annotations.sketch_dimensions = false;
     let probe = Drawing {
-        sheets: vec![alone],
+        sheets: vec![alone.into()],
         revisions: Vec::new(),
-        ..drawing.clone()
+        ..Drawing::clone(drawing)
     };
     let drawn = source
         .draw_sheet(&probe, 0, None)
@@ -209,6 +229,19 @@ fn draw_in_source<K: Kernel>(
         .iter()
         .filter_map(|w| w.strip_prefix(&own).map(str::to_owned))
         .collect();
+    // Its strokes left off where it is shaded with Edges off (mitcad#4720):
+    // kept for the line work of the sheet that shows it, as for a view of
+    // that sheet's own design.
+    let kept_strokes = drawn
+        .composed
+        .kept_strokes
+        .into_iter()
+        .filter(|k| {
+            groups
+                .iter()
+                .any(|g| g.class == "view" && g.id.as_deref() == Some(k.group.as_str()))
+        })
+        .collect();
     Ok(LinkedDrawn {
         groups,
         bounds,
@@ -217,7 +250,9 @@ fn draw_in_source<K: Kernel>(
         label: sheet.label(view.id),
         sheet: si,
         scale,
+        scale_notation,
         warnings,
+        kept_strokes,
     })
 }
 
@@ -236,6 +271,29 @@ pub(super) fn placed_groups(linked: &LinkedView, drawn: &LinkedDrawn) -> Vec<Gro
                 move_item(item, by);
             }
             placed
+        })
+        .collect()
+}
+
+/// A linked view's strokes its design leaves off the sheet where it is
+/// shaded with Edges off (mitcad#4720), moved to its place and put under
+/// its view group's id `L<id>` ([`placed_groups`]), where the sheet's line
+/// work for the DXF and the DWG puts them back.
+pub(super) fn placed_kept_strokes(linked: &LinkedView, drawn: &LinkedDrawn) -> Vec<KeptStrokes> {
+    let by = linked.place;
+    drawn
+        .kept_strokes
+        .iter()
+        .map(|k| {
+            let mut items = k.items.clone();
+            for item in &mut items {
+                move_item(item, by);
+            }
+            KeptStrokes {
+                group: format!("L{}", linked.id),
+                at: k.at,
+                items,
+            }
         })
         .collect()
 }
@@ -307,7 +365,13 @@ pub(super) fn linked_view_json<K: Kernel>(
     match drawn {
         Some(Ok(d)) => {
             value["scale"] = json!(d.scale);
-            value["scale_text"] = json!(mitcad_model_drawing::scale_text(d.scale));
+            // An architectural scale as it was chosen (mitcad#5188), else
+            // its ratio.
+            value["scale_text"] = json!(
+                d.scale_notation
+                    .clone()
+                    .unwrap_or_else(|| mitcad_model_drawing::scale_text(d.scale))
+            );
             value["source_name"] = json!(d.drawing);
             value["source_kind"] = json!(d.kind);
             value["source_label"] = json!(d.label);
@@ -325,7 +389,11 @@ pub(super) fn linked_view_json<K: Kernel>(
             value["broken"] = json!(true);
             if let Some(scale) = linked.scale {
                 value["scale"] = json!(scale);
-                value["scale_text"] = json!(mitcad_model_drawing::scale_text(scale));
+                value["scale_text"] = json!(
+                    linked
+                        .scale_notation_text()
+                        .unwrap_or_else(|| mitcad_model_drawing::scale_text(scale))
+                );
             }
             if !linked.hidden {
                 let p = linked.place;
@@ -398,6 +466,12 @@ pub(super) fn add_linked_view<K: Kernel>(
             ));
         }
     };
+    // An architectural scale keeps its notation (mitcad#5188).
+    let scale_notation = c
+        .scale
+        .as_ref()
+        .and_then(scale_notation_of)
+        .filter(|_| scale.is_some());
     let id = old.next_view_id();
     let mut linked = LinkedView {
         id,
@@ -407,6 +481,7 @@ pub(super) fn add_linked_view<K: Kernel>(
         view: c.source_view,
         place: [0.0, 0.0],
         scale,
+        scale_notation,
         name: String::new(),
         hidden: false,
     };
@@ -442,6 +517,12 @@ pub(super) fn add_linked_view<K: Kernel>(
     };
     let center = b.center();
     linked.place = [middle[0] - center[0], middle[1] - center[1]];
+    // Snap to Grid (mitcad#4137): its place on the sheet's grid.
+    if c.on_grid
+        && let Some(step) = old.defaults.snapping_grid()
+    {
+        linked.place = mitcad_model_drawing::grid::on_grid(linked.place, [0.0, 0.0], step);
+    }
     let mut changed = old.clone();
     changed.sheets[si].linked.push(linked);
     changed.check().map_err(ApiError)?;
@@ -496,6 +577,9 @@ pub(super) fn edit_linked_view<K: Kernel>(
                 ));
             }
         };
+        // An architectural scale keeps its notation (mitcad#5188); any
+        // other scale writes its ratio.
+        view.scale_notation = scale_notation_of(scale).filter(|_| view.scale.is_some());
     }
     if let Some(h) = hidden {
         view.hidden = h;
@@ -588,6 +672,14 @@ mod tests {
         assert_eq!(c.sheet, 1);
         assert_eq!(c.source_view, 3);
         assert_eq!(c.at, Some([100.0, 80.0]));
+        assert!(!c.on_grid);
+        // Snap to Grid (mitcad#4137): its place on the sheet's grid.
+        let c: AddLinkedViewCommand = serde_json::from_value(json!({
+            "drawing": "D1", "source": "part.mitcad", "source_drawing": "D2",
+            "source_view": 3, "on_grid": true
+        }))
+        .unwrap();
+        assert!(c.on_grid);
         let error = serde_json::from_value::<AddLinkedViewCommand>(json!({
             "drawing": "D1", "source": "part.mitcad", "source_drawing": "D2", "source_view": 3,
             "frame": "component"
@@ -624,7 +716,17 @@ mod tests {
             label: None,
             sheet: 0,
             scale: 1.0,
+            scale_notation: None,
             warnings: Vec::new(),
+            kept_strokes: vec![KeptStrokes {
+                group: "view-1".to_owned(),
+                at: 0,
+                items: vec![Item::Line {
+                    pen: mitcad_model_drawing::sheet::Pen::Thin,
+                    a: [0.0, 5.0],
+                    b: [10.0, 5.0],
+                }],
+            }],
         };
         let linked = LinkedView {
             id: 7,
@@ -634,6 +736,7 @@ mod tests {
             view: 1,
             place: [100.0, 50.0],
             scale: None,
+            scale_notation: None,
             name: String::new(),
             hidden: false,
         };
@@ -650,6 +753,20 @@ mod tests {
         assert_eq!(
             sheet_box(&linked, &drawn),
             Some([[100.0, 50.0], [110.0, 55.0]])
+        );
+        // Its strokes left off with Edges off (mitcad#4720): moved with
+        // it, under its group's id, where they go in the group.
+        assert_eq!(
+            placed_kept_strokes(&linked, &drawn),
+            vec![KeptStrokes {
+                group: "L7".to_owned(),
+                at: 0,
+                items: vec![Item::Line {
+                    pen: mitcad_model_drawing::sheet::Pen::Thin,
+                    a: [100.0, 55.0],
+                    b: [110.0, 55.0],
+                }],
+            }]
         );
     }
 }

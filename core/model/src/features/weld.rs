@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Weld (mitcad#2644; commands.md "Weld"; the Build tab's Weld command): a
+//! Weld (mitcad#2644; reference/solid-features.md "weld"; the Build tab's Weld command): a
 //! weld between two parts as a feature of the 3D model. The first part
 //! (`body`) meets the second (`other`) along joint edges: edges of the
 //! first part that lie on the second (within the import's geometric
@@ -1955,6 +1955,7 @@ impl<K: Kernel> Evaluate<K> for WeldDef {
                             binormal: None,
                             end_scale: 1.0,
                             path_frame: None,
+                            tips: [None, None],
                         })
                         .map_err(kernel_error)?
                     }

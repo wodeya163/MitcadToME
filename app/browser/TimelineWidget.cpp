@@ -2,6 +2,7 @@
 #include "TimelineWidget.hpp"
 #include "framework/ModelMessages.hpp"
 #include "Bindings.hpp"
+#include "BrowserPreferences.hpp"
 #include "TimelineHistoryList.hpp"
 #include "TimelinePresentation.hpp"
 
@@ -33,6 +34,7 @@
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
+#include <QRegularExpression>
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -57,6 +59,7 @@
 #include "../framework/Icons.hpp"
 #include "../framework/PanelTree.hpp"
 #include "../framework/PlaceWatcher.hpp"
+#include "../framework/TestSync.hpp"
 #include "../framework/Theme.hpp"
 #include "../framework/UiSizes.hpp"
 #include "../platform/MacChrome.hpp"
@@ -196,6 +199,12 @@ public:
     int colour = -1; // index into the component colours (ComponentColors.hpp), -1 for the root
     int group = -1;  // index into the groups
     bool filtered = false; // a feature the filter hides (mitcad#98)
+    // A Build mount's cell (mitcad#4578): the mount it belongs to (index
+    // into the mounts, -1 none), and whether it is one of the members the
+    // cell stands for, hidden from the strip (the head, the mount's joint,
+    // is the cell).
+    int mount = -1;
+    bool mountMember = false;
   };
   // A timeline group (P9): its first and last item, folded or open.
   struct Group {
@@ -203,6 +212,16 @@ public:
     int first = 0;
     int last = 0;
     bool collapsed = false;
+  };
+  // A Build mount shown as one cell (mitcad#4578): the mounted component
+  // and its name, the cell (its joint's item) and every item it stands for
+  // in timeline order, the cell's own included. Its members need not be
+  // one run: a mount's refresh moves its points and holes to the marker.
+  struct Mount {
+    QString component;
+    QString name;
+    int head = -1;
+    QVector<int> members;
   };
 
   explicit TimelineStrip(TimelineWidget& owner) : QWidget(&owner), m_owner(owner) {
@@ -224,12 +243,13 @@ public:
     });
   }
 
-  void setItems(QVector<Item> items, int marker, QVector<Group> groups) {
+  void setItems(QVector<Item> items, int marker, QVector<Group> groups, QVector<Mount> mounts = {}) {
     setHover(-1);
     m_badgeHover = -1;
     QToolTip::hideText();
     m_items = std::move(items);
     m_groups = std::move(groups);
+    m_mounts = std::move(mounts);
     m_marker = std::clamp(marker, 0, static_cast<int>(m_items.size()));
     if (m_hasExternalSelection) {
       pruneExternalSelection();
@@ -311,6 +331,11 @@ public:
   // A boundary of the filtered view (mitcad#98): not between two features
   // it hides.
   bool shownBoundary(int g) const {
+    // Nor right before a member a mount's cell stands for (mitcad#4578):
+    // the marker passes it with the cell before it.
+    if (g > 0 && g < count() && m_items[g].mountMember) {
+      return false;
+    }
     return g <= 0 || g >= count() || !m_items[g].filtered || !m_items[g - 1].filtered;
   }
 
@@ -318,6 +343,7 @@ public:
   int marker() const { return m_marker; }
   const Item* item(int i) const { return i >= 0 && i < count() ? &m_items[i] : nullptr; }
   const QVector<Group>& groups() const { return m_groups; }
+  const QVector<Mount>& mounts() const { return m_mounts; }
   int indexOf(const QString& uid) const {
     for (int i = 0; i < count(); ++i) {
       if (m_items[i].feature.uid == uid) {
@@ -391,23 +417,81 @@ public:
   // stands for the group. Nor is one the filter hides.
   bool hidden(int i) const {
     const int g = m_items[i].group;
-    return m_items[i].filtered || (g >= 0 && m_groups[g].collapsed && i != m_groups[g].first);
+    return m_items[i].filtered || m_items[i].mountMember ||
+           (g >= 0 && m_groups[g].collapsed && i != m_groups[g].first);
   }
   bool filtered(int i) const { return m_items[i].filtered; }
   bool isHead(int i) const {
     const int g = m_items[i].group;
     return g >= 0 && m_groups[g].collapsed && i == m_groups[g].first;
   }
+  // The cell of a Build mount (mitcad#4578): its joint's item, shown for
+  // the whole mount.
+  bool isMountHead(int i) const {
+    return i >= 0 && i < count() && m_items[i].mount >= 0 && !m_items[i].mountMember;
+  }
+  // The cell a feature is drawn on (mitcad#4578): its own, a folded
+  // group's first cell, a Build mount's cell (or that one's group's);
+  // -1 for a feature the filter hides.
+  int shownCell(int i) const {
+    if (i < 0 || i >= count() || m_items[i].filtered) {
+      return -1;
+    }
+    if (m_items[i].mountMember && m_items[i].mount >= 0) {
+      const int head = m_mounts[m_items[i].mount].head;
+      return head == i ? -1 : shownCell(head);
+    }
+    if (hidden(i) && m_items[i].group >= 0) {
+      return m_groups[m_items[i].group].first;
+    }
+    return i;
+  }
+  const Mount* mountOf(int i) const {
+    return i >= 0 && i < count() && m_items[i].mount >= 0 ? &m_mounts[m_items[i].mount] : nullptr;
+  }
+  // The items a cell stands for: a folded group's run, a mount's members,
+  // else the cell's own item.
+  QVector<int> cellMembers(int i) const {
+    if (isHead(i)) {
+      QVector<int> run;
+      for (int k = i; k <= m_groups[m_items[i].group].last; ++k) {
+        run.append(k);
+      }
+      return run;
+    }
+    if (isMountHead(i)) {
+      return m_mounts[m_items[i].mount].members;
+    }
+    return {i};
+  }
+  // The mount cell's text (mitcad#4578): "Mount Bracket".
+  static QString mountLabel(const Mount& mount) { return tr("Mount %1").arg(mount.name); }
 
   QRect cell(int i) const {
     return QRect(m_left[static_cast<std::size_t>(i)], kTop, hidden(i) ? 0 : itemSide(), itemSide());
   }
   QRect markerRect() const { return QRect(m_markerX, 0, kMarkerSlot, height()); }
+  // Where item i shows (mitcad#4538): its cell, its folded group's cell, a
+  // Build mount's cell (mitcad#4578), or the mark of the filter's run it is
+  // in. A mount's member is hidden without a group: shownCell finds its
+  // cell (indexing the groups with its group -1 read out of bounds and
+  // ended MitCad after every Mount, 0.89.0-rc1).
+  QRect shownRect(int i) const {
+    if (i < 0 || i >= count()) {
+      return markerRect();
+    }
+    if (m_items[i].filtered) {
+      return QRect(m_left[static_cast<std::size_t>(i)], kTop, kRunMark, itemSide());
+    }
+    const int shown = shownCell(i);
+    return cell(shown >= 0 ? shown : i);
+  }
+  bool draggingMarker() const { return m_dragMarker; }
   // The fx badge on the icon of a feature suppressed by a condition
   // (mitcad#809; its card, mitcad#862), as boundIcon draws it; empty for
   // another feature.
   QRect badgeRect(int i) const {
-    if (hidden(i) || isHead(i) || m_items[i].feature.suppressedWhen.isEmpty()) {
+    if (hidden(i) || isHead(i) || isMountHead(i) || m_items[i].feature.suppressedWhen.isEmpty()) {
       return QRect();
     }
     const int margin = (itemSide() - iconSide()) / 2;
@@ -432,8 +516,7 @@ public:
     if (index < 0 || index >= count()) {
       return features;
     }
-    const int last = isHead(index) ? m_groups[m_items[index].group].last : index;
-    for (int i = index; i <= last; ++i) {
+    for (const int i : cellMembers(index)) {
       const auto& feature = m_items[i].feature;
       if (i < m_marker && feature.succeeded() && !feature.suppressed) features << feature.uid;
     }
@@ -443,6 +526,9 @@ public:
   // a folded group's name and size. Logged when it changes; another
   // presentation of the timeline shows the same (mitcad#1076).
   QString cellToolTip(int i, bool logged = true) {
+    if (isMountHead(i)) {
+      return mountToolTip(i, logged);
+    }
     const DocumentSnapshot::Feature& feature = m_items[i].feature;
     const QString title = QStringLiteral("<b>%1</b>").arg(feature.name.toHtmlEscaped());
     // The feature's details (its kind, component and sizes), then its
@@ -490,10 +576,74 @@ public:
     if (!isHead(i) && feature.autoFix > 0) {
       state += QStringLiteral("<br>%1").arg(autoFixHint(feature.autoFix).toHtmlEscaped());
     }
+    // A linked point or hole of a mount out of date (mitcad#4374): the
+    // model's words, and the fix its context menu has.
+    if (!isHead(i) && !feature.staleMount.isEmpty()) {
+      state += QStringLiteral("<br>%1<br>%2")
+                   .arg(noticeLevelText(NoticeLevel::Warning, modelMessage(feature.staleMount)).toHtmlEscaped(),
+                        tr("Right-click it and choose Bring the Holes Along.").toHtmlEscaped());
+    }
     const QString tip = isHead(i) ? state : details + state;
     if (logged && tip != m_loggedTip) {
       m_loggedTip = tip;
       QString plain = isHead(i) ? state : title + state;
+      plain.replace(QStringLiteral("<br>"), QStringLiteral(": "));
+      plain.remove(QStringLiteral("<b>")).remove(QStringLiteral("</b>"));
+      qDebug().noquote() << QStringLiteral("Timeline tooltip: %1").arg(plain);
+      // Its details as shown, lines joined by " | " (mitcad#4296: what a
+      // sketch lies on, the last line), for UI tests.
+      if (!isHead(i)) {
+        QString shown = details;
+        shown.replace(QStringLiteral("<br>"), QStringLiteral(" | "));
+        shown.remove(QRegularExpression(QStringLiteral("<[^>]*>")));
+        shown.replace(QStringLiteral("&lt;"), QStringLiteral("<"))
+            .replace(QStringLiteral("&gt;"), QStringLiteral(">"))
+            .replace(QStringLiteral("&quot;"), QStringLiteral("\""))
+            .replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+        qDebug().noquote() << QStringLiteral("Timeline tooltip details: %1").arg(shown);
+      }
+    }
+    return tip;
+  }
+  // A mount cell's tooltip (mitcad#4578), for the presentations that show
+  // one (the strip itself shows the mount's list instead): its name, how
+  // many features it stands for and what a click does, then the worst
+  // state among them in words and its holes out of date.
+  QString mountToolTip(int i, bool logged) {
+    const Mount& mount = m_mounts[m_items[i].mount];
+    QString tip = QStringLiteral("<b>%1</b>").arg(mountLabel(mount).toHtmlEscaped());
+    tip += tr("<br>%n feature(s); click to edit the mount", nullptr, static_cast<int>(mount.members.size()));
+    bool off = true;
+    QString problem;
+    QString stale; // the model's words of its holes out of date (mitcad#4374)
+    FeatureState worst = FeatureState::Ok;
+    for (const int k : mount.members) {
+      const DocumentSnapshot::Feature& member = m_items[k].feature;
+      off = off && (member.suppressed || k >= m_marker);
+      if (stale.isEmpty() && !member.staleMount.isEmpty()) {
+        stale = member.staleMount;
+      }
+      const FeatureState state = featureState(member.shownStatus());
+      if (state > worst && !member.error.isEmpty()) {
+        worst = state;
+        problem = noticeLevelText(featureStateLevel(state), member.error);
+      }
+    }
+    if (!problem.isEmpty()) {
+      tip += QStringLiteral("<br>%1").arg(problem.toHtmlEscaped());
+    } else if (off) {
+      tip += tr("<br>Rolled back");
+    }
+    // Its points and holes out of date (mitcad#4374): the cell carries
+    // their mark, and its menu the fix (mitcad#4578).
+    if (!stale.isEmpty()) {
+      tip += QStringLiteral("<br>%1<br>%2")
+                 .arg(noticeLevelText(NoticeLevel::Warning, modelMessage(stale)).toHtmlEscaped(),
+                      tr("Right-click it and choose Bring the Holes Along.").toHtmlEscaped());
+    }
+    if (logged && tip != m_loggedTip) {
+      m_loggedTip = tip;
+      QString plain = tip;
       plain.replace(QStringLiteral("<br>"), QStringLiteral(": "));
       plain.remove(QStringLiteral("<b>")).remove(QStringLiteral("</b>"));
       qDebug().noquote() << QStringLiteral("Timeline tooltip: %1").arg(plain);
@@ -524,6 +674,26 @@ public:
       return;
     }
     const QString uid = m_items[i].feature.uid;
+    // A click on a mount's cell edits the mount (mitcad#4578): its joint
+    // is a feature Mount Component edits (CommandDef::editsMade). Shift and
+    // Ctrl select as on any cell. The cell stays selected, so that Delete
+    // then removes the mount.
+    // A command whose input takes the mounted component (mitcad#4606: a
+    // pattern of components) gets it instead.
+    if (isMountHead(i) && !shift && !toggle && m_owner.m_mountCellPicks && m_owner.m_mountCellPicks(uid)) {
+      qDebug().noquote() << QStringLiteral("Timeline mount %1 clicked: picked for the command")
+                                .arg(m_mounts[m_items[i].mount].name);
+      select(uid);
+      emit m_owner.featuresClicked(QStringList{uid});
+      return;
+    }
+    if (isMountHead(i) && !shift && !toggle) {
+      qDebug().noquote() << QStringLiteral("Timeline mount %1 clicked: edit the mount")
+                                .arg(m_mounts[m_items[i].mount].name);
+      select(uid);
+      emit m_owner.editRequested(uid);
+      return;
+    }
     if (toggle && !shift) {
       const QStringList before = selectedRun();
       m_externalSelected = QSet<QString>(before.begin(), before.end());
@@ -568,6 +738,13 @@ public:
   // Whether item `item` dragged can go to an index; the model's reason when
   // not (asked once per item and index while dragging).
   bool canMove(int item, int index, QString* reason) {
+    // A mount's cell stands for features in several places (mitcad#4578).
+    if (isMountHead(item)) {
+      if (reason != nullptr) {
+        *reason = tr("A mount's cell does not move: Mount Component keeps its features where they are.");
+      }
+      return false;
+    }
     const qint64 key = (static_cast<qint64>(item) << 32) | static_cast<quint32>(index);
     auto cached = m_reorder.constFind(key);
     if (cached == m_reorder.cend()) {
@@ -687,14 +864,25 @@ protected:
       const DocumentSnapshot::Feature& feature = item.feature;
       const QRectF rect = QRectF(cell(i)).adjusted(0.5, 0.5, -0.5, -0.5);
       const bool head = isHead(i);
+      // A mount's cell (mitcad#4578): as a folded group's, for every
+      // feature the mount made.
+      const bool mountHead = isMountHead(i);
       // A folded group shows the worst of its features.
       timeline::CellState state;
       bool off = true;
-      const int last = head ? m_groups[item.group].last : i;
-      for (int k = i; k <= last; ++k) {
+      bool memberSelected = false;
+      bool edited = false; // the sketch sketch mode edits (mitcad#5214)
+      for (const int k : cellMembers(i)) {
         const DocumentSnapshot::Feature& member = m_items[k].feature;
+        memberSelected = memberSelected || (mountHead && run.contains(member.uid));
+        edited = edited || (!m_owner.m_editedFeature.isEmpty() && member.uid == m_owner.m_editedFeature);
         // An acknowledged warning is painted as ok (mitcad#1935).
         state.state = std::max(state.state, featureState(member.shownStatus()));
+        // A linked point or hole of a mount out of date (mitcad#4374):
+        // marked as a warning, its menu brings the holes along.
+        if (!member.staleMount.isEmpty()) {
+          state.state = std::max(state.state, FeatureState::Warning);
+        }
         state.acknowledged = state.acknowledged || member.warningAcknowledged();
         // An import note on a feature that is not built (mitcad#170), or
         // infos of one that is (mitcad#1106).
@@ -705,14 +893,17 @@ protected:
         // The owner's mark (mitcad#1704).
         state.marked = state.marked || m_marked.contains(member.uid);
       }
-      state.selected = run.contains(feature.uid);
+      state.selected = run.contains(feature.uid) || memberSelected || edited;
       state.hovered = i == m_hover;
       state.rolledBack = off;
       // The status ring stays inside the selection's (mitcad#961).
       const timeline::CellLook look = timeline::cellLook(state, cells);
       timeline::paintCellFrame(painter, QRectF(cell(i)), look);
       if (state.state != FeatureState::Ok || state.noted || state.acknowledged) {
-        cellLines.insert(head ? m_groups[item.group].name : feature.name, timeline::describeCell(state, look));
+        cellLines.insert(head        ? m_groups[item.group].name
+                         : mountHead ? mountLabel(m_mounts[item.mount])
+                                     : feature.name,
+                         timeline::describeCell(state, look));
       }
       // No band while None is chosen in Component colors (mitcad#4122).
       if (item.colour >= 0 && componentColorsShown()) {
@@ -723,17 +914,19 @@ protected:
       }
       painter.setOpacity(off ? kStateDimOpacity : 1.0);
       // With the thin outline (mitcad#2092), as the toolbar's buttons.
-      QIcon icon = themeIcon(head ? QStringLiteral("folder") : featureIcon(feature.type), IconBackdrop::Palette,
-                             kThinOutlineWeight);
+      QIcon icon = themeIcon(head        ? QStringLiteral("folder")
+                             : mountHead ? QStringLiteral("build-mount")
+                                         : featureIcon(feature.type),
+                             IconBackdrop::Palette, kThinOutlineWeight);
       // Suppressed when a condition holds (mitcad#809): an fx badge.
-      if (!head && !feature.suppressedWhen.isEmpty()) {
+      if (!head && !mountHead && !feature.suppressedWhen.isEmpty()) {
         icon = boundIcon(icon);
       }
       const QPixmap pixmap = icon.pixmap(QSize(iconSide(), iconSide()), devicePixelRatioF());
       const int margin = (itemSide() - iconSide()) / 2;
       painter.drawPixmap(cell(i).left() + margin, kTop + margin, pixmap);
       painter.setOpacity(1.0);
-      if (!head && feature.suppressed) {
+      if (!head && !mountHead && feature.suppressed) {
         painter.setPen(QPen(strikeColor(palette()), 1.6));
         painter.drawLine(rect.bottomLeft() + QPointF(4, -4), rect.topRight() + QPointF(-4, 4));
       }
@@ -778,6 +971,10 @@ protected:
   }
 
   void mousePressEvent(QMouseEvent* event) override {
+    // Another press, anywhere: no slow second click waits (mitcad#4576; a
+    // quick second click is a double-click, mouseDoubleClickEvent).
+    m_owner.cancelSlowRename();
+    m_renamePress = false;
     if (event->button() != Qt::LeftButton) {
       QWidget::mousePressEvent(event);
       return;
@@ -817,6 +1014,11 @@ protected:
     m_dragItem = false;
     m_shift = event->modifiers().testFlag(Qt::ShiftModifier);
     m_toggle = event->modifiers().testFlag(Qt::ControlModifier);
+    // A plain press on the cell of the feature that is already the only
+    // one selected: perhaps the slow second click that renames it
+    // (mitcad#4576), decided at the release.
+    m_renamePress = m_press >= 0 && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier &&
+                    m_owner.slowRenameTarget(m_items[m_press].feature.uid);
   }
 
   void mouseMoveEvent(QMouseEvent* event) override {
@@ -830,8 +1032,13 @@ protected:
       return;
     }
     if (m_press >= 0 && (event->buttons() & Qt::LeftButton)) {
+      // A mount's cell is not dragged (mitcad#4578).
+      if (isMountHead(m_press)) {
+        return;
+      }
       if (!m_dragItem && (at - m_pressAt).manhattanLength() > kDragPixels) {
         m_dragItem = true;
+        m_renamePress = false; // a drag, no slow second click (mitcad#4576)
         setCursor(Qt::ClosedHandCursor);
       }
       if (m_dragItem) {
@@ -875,12 +1082,16 @@ protected:
     if (m_dragMarker) {
       m_dragMarker = false;
       emit m_owner.markerDragFinished(m_dragPosition);
+      // Released out of view: the marker comes into view (mitcad#4538).
+      m_owner.followMarker(QStringLiteral("drag"));
       return;
     }
     const int pressed = m_press;
     const bool dragged = m_dragItem;
     const int index = dragged ? dropIndex(event->position().x()) : -1;
     const int pressedGroup = m_pressGroup;
+    const bool renamePress = m_renamePress;
+    m_renamePress = false;
     m_press = -1;
     m_pressGroup = -1;
     m_dragItem = false;
@@ -906,10 +1117,20 @@ protected:
     }
     if (itemAt(event->position().toPoint()) == pressed) {
       clickItem(pressed, m_shift, m_toggle);
+      // The slow second click (mitcad#4576): renamed once the time for a
+      // double-click has passed, when the feature is still the one
+      // selected.
+      if (renamePress) {
+        m_owner.armSlowRename(uid);
+      }
     }
   }
 
   void mouseDoubleClickEvent(QMouseEvent* event) override {
+    // A double-click keeps its own action: no slow second click
+    // (mitcad#4576).
+    m_owner.cancelSlowRename();
+    m_renamePress = false;
     const QPoint at = event->position().toPoint();
     const int i = itemAt(at);
     if (event->button() != Qt::LeftButton) {
@@ -925,6 +1146,12 @@ protected:
       m_owner.setGroupCollapsed(m_groups[m_items[i].group].name, false);
       return;
     }
+    // A mount's cell: its first click opened the mount's edit already
+    // (mitcad#4578).
+    if (i >= 0 && isMountHead(i)) {
+      m_press = -1;
+      return;
+    }
     if (i >= 0) {
       m_press = -1;
       emit m_owner.editRequested(m_items[i].feature.uid);
@@ -932,6 +1159,7 @@ protected:
   }
 
   void contextMenuEvent(QContextMenuEvent* event) override {
+    m_owner.cancelSlowRename();
     const int i = itemAt(event->pos());
     const int group = i >= 0 && isHead(i) ? m_items[i].group : (i < 0 ? groupAt(event->pos()) : -1);
     if (group >= 0) {
@@ -945,6 +1173,7 @@ protected:
   }
 
   void keyPressEvent(QKeyEvent* event) override {
+    m_owner.cancelSlowRename(); // a key before it: no slow second click
     if (event->matches(QKeySequence::Find)) {
       m_owner.openSearch(); // Ctrl+F, Cmd+F on macOS (mitcad#179)
       return;
@@ -970,8 +1199,20 @@ protected:
     if (event->type() == QEvent::Hide || event->type() == QEvent::WindowDeactivate) {
       setHover(-1);
       QToolTip::hideText();
+      // Hidden or its window left: no slow second click (mitcad#4576).
+      m_owner.cancelSlowRename();
+      m_renamePress = false;
+    }
+    // The keyboard taken by another control, a click or Tab elsewhere
+    // (mitcad#4576); not when a command or the selection's own code moves
+    // it.
+    if (event->type() == QEvent::FocusOut &&
+        TimelineWidget::focusTakenAway(static_cast<QFocusEvent*>(event)->reason())) {
+      m_owner.cancelSlowRename();
     }
     if (event->type() == QEvent::WindowBlocked) {
+      m_owner.cancelSlowRename();
+      m_renamePress = false;
       // A modal dialog took the input (a long computation's progress, P7),
       // and with it the release: the marker stays where it was dragged to,
       // a feature being dragged where it was.
@@ -985,6 +1226,7 @@ protected:
       if (m_dragMarker) {
         m_dragMarker = false;
         emit m_owner.markerDragFinished(m_dragPosition);
+        m_owner.followMarker(QStringLiteral("drag"));
       }
     }
     if (event->type() == QEvent::ToolTip) {
@@ -1015,6 +1257,20 @@ protected:
         QToolTip::hideText();
         return true;
       }
+      // A mount's cell: the list of what the mount contains, above the
+      // timeline, instead of a tooltip (mitcad#4578).
+      if (isMountHead(i) && !m_dragItem && !m_dragMarker) {
+        QToolTip::hideText();
+        const QRect at = cell(i);
+        emit m_owner.mountListRequested(m_items[i].feature.uid, QRect(mapToGlobal(at.topLeft()), at.size()));
+        return true;
+      }
+      // A 2D sketch's cell: its work steps above it too (mitcad#5214); the
+      // window shows them while Sketch steps is Above the timeline.
+      if (m_owner.itemIsStepsSketch(i) && !m_dragItem && !m_dragMarker) {
+        const QRect at = cell(i);
+        emit m_owner.sketchStepsRequested(m_items[i].feature.uid, QRect(mapToGlobal(at.topLeft()), at.size()));
+      }
       QToolTip::showText(help->globalPos(), cellToolTip(i), this, cell(i));
       return true;
     }
@@ -1023,6 +1279,17 @@ protected:
 
 private:
   void setHover(int index) {
+    // The pointer left a mount's cell (mitcad#4578): its list closes unless
+    // the pointer goes on into it.
+    if (m_hover != index && isMountHead(m_hover)) {
+      emit m_owner.mountHoverLeft();
+    }
+    // The pointer left a 2D sketch's cell (mitcad#5214): its steps go
+    // unless the pointer goes on into them.
+    if (m_hover != index && m_hover >= 0 && m_owner.itemIsStepsSketch(m_hover)) {
+      emit m_owner.sketchHoverLeft();
+    }
+    m_owner.restOnSketch(index >= 0 && m_owner.itemIsStepsSketch(index) ? m_items[index].feature.uid : QString());
     m_hover = index;
     m_hoverTimer.stop();
     const QStringList features = hoverFeaturesAt(index);
@@ -1039,6 +1306,7 @@ private:
   TimelineWidget& m_owner;
   QVector<Item> m_items;
   QVector<Group> m_groups;
+  QVector<Mount> m_mounts; // the Build mounts shown as one cell each (mitcad#4578)
   std::vector<int> m_left; // where each cell starts
   std::vector<int> m_runs; // where the marks of hidden runs are (mitcad#98)
   int m_markerX = kPad;
@@ -1060,6 +1328,8 @@ private:
   int m_press = -1;
   QPoint m_pressAt;
   bool m_dragItem = false;
+  // The press may be the slow second click that renames (mitcad#4576).
+  bool m_renamePress = false;
   int m_dropIndex = -1;
   bool m_dropAllowed = true;
   QHash<qint64, QString> m_reorder; // item and index (canMove): why not (empty: allowed)
@@ -1089,7 +1359,11 @@ TimelineWidget::TimelineWidget(const CommandContext& model, QWidget* parent)
       setFlatCardButton(step);
     }
     step->setFocusPolicy(Qt::NoFocus);
-    connect(step, &QToolButton::clicked, this, [this, position] { emit markerRequested(position()); });
+    // The marker it moved comes into view (mitcad#4538).
+    connect(step, &QToolButton::clicked, this, [this, position] {
+      emit markerRequested(position());
+      followMarker(QStringLiteral("playback"));
+    });
     layout->addWidget(step);
     m_buttons.append({QString::fromLatin1(id), step});
     m_buttonIcons.append(static_cast<int>(icon));
@@ -1266,7 +1540,77 @@ TimelineWidget::TimelineWidget(const CommandContext& model, QWidget* parent)
   m_list = new TimelineHistoryList(*this);
   m_list->hide();
   m_outer->addWidget(m_list, 1);
+  // A sketch's work steps above the timeline (mitcad#5214): what is placed
+  // by the cells or rows follows their scrolling, and the window hears the
+  // selection a click makes.
+  connect(scrollBar, &QScrollBar::valueChanged, this, &TimelineWidget::cellsMoved);
+  connect(m_list->verticalScrollBar(), &QScrollBar::valueChanged, this, &TimelineWidget::cellsMoved);
+  connect(this, &TimelineWidget::featuresClicked, this, [this] { noteSelection(); });
+  // The slow second click that renames (mitcad#4576): asked once the
+  // double-click interval has passed, when the feature is still the only
+  // one selected and the timeline shown.
+  m_slowRenameTimer = new QTimer(this);
+  m_slowRenameTimer->setSingleShot(true);
+  connect(m_slowRenameTimer, &QTimer::timeout, this, [this] {
+    const QString uid = std::exchange(m_slowRename, QString());
+    const int i = m_strip->indexOf(uid);
+    if (i < 0 || !isVisible() || !slowRenameTarget(uid)) {
+      if (i >= 0) {
+        qDebug().noquote() << QStringLiteral("Timeline slow click on %1 cancelled").arg(m_strip->item(i)->feature.name);
+      }
+      return;
+    }
+    qDebug().noquote() << QStringLiteral("Timeline slow click renames %1").arg(m_strip->item(i)->feature.name);
+    emit renameClicked(uid);
+  });
+  TestSync::watch(m_slowRenameTimer); // UI tests wait for the rename to start
   applyPalette();
+}
+
+bool TimelineWidget::slowRenameTarget(const QString& uid) const {
+  const int i = m_strip->indexOf(uid);
+  // Not a folded group's cell, nor a Build mount's (mitcad#4578: a click
+  // edits the mount, whose name is its component's).
+  if (i < 0 || m_strip->hidden(i) || m_strip->isHead(i) || m_strip->isMountHead(i)) {
+    return false;
+  }
+  // No rename editor open: the strip's, or the History list's.
+  if (!m_editing.isEmpty() || m_list->editing()) {
+    return false;
+  }
+  return m_strip->selectedRun() == QStringList{uid};
+}
+
+void TimelineWidget::armSlowRename(const QString& uid) {
+  const int i = m_strip->indexOf(uid);
+  if (i < 0 || !slowRenameTarget(uid)) {
+    return;
+  }
+  m_slowRename = uid;
+  qDebug().noquote() << QStringLiteral("Timeline slow click on %1").arg(m_strip->item(i)->feature.name);
+  m_slowRenameTimer->start(QApplication::doubleClickInterval());
+}
+
+void TimelineWidget::cancelSlowRename() {
+  if (m_slowRename.isEmpty()) {
+    return;
+  }
+  const QString uid = std::exchange(m_slowRename, QString());
+  m_slowRenameTimer->stop();
+  const int i = m_strip->indexOf(uid);
+  qDebug().noquote() << QStringLiteral("Timeline slow click on %1 cancelled")
+                            .arg(i >= 0 ? m_strip->item(i)->feature.name : uid);
+}
+
+void TimelineWidget::followSlowRename() {
+  if (!m_slowRename.isEmpty() && !slowRenameTarget(m_slowRename)) {
+    cancelSlowRename();
+  }
+}
+
+bool TimelineWidget::focusTakenAway(Qt::FocusReason reason) {
+  return reason == Qt::MouseFocusReason || reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason ||
+         reason == Qt::ActiveWindowFocusReason || reason == Qt::ShortcutFocusReason;
 }
 
 // ---------------------------------------------------------------------------
@@ -1278,6 +1622,7 @@ void TimelineWidget::setPresentation(Presentation presentation) {
   }
   m_presentation = presentation;
   const bool list = presentation == Presentation::List;
+  cancelSlowRename();
   cancelEditing();
   m_list->cancelRename();
   // The search's field: in the bar's row beside its button (Strip), on a
@@ -1306,6 +1651,10 @@ void TimelineWidget::setPresentation(Presentation presentation) {
 }
 
 bool TimelineWidget::listMarkerDragging() const { return m_list != nullptr && m_list->markerDragging(); }
+
+bool TimelineWidget::markerDragging() const {
+  return (m_strip != nullptr && m_strip->draggingMarker()) || listMarkerDragging();
+}
 
 int TimelineWidget::listContentHeight() const {
   if (m_presentation != Presentation::List) {
@@ -1337,6 +1686,38 @@ QVector<TimelineWidget::GroupRange> TimelineWidget::groupRanges() const {
     ranges.append(GroupRange{group.name, group.first, group.last, group.collapsed});
   }
   return ranges;
+}
+
+bool TimelineWidget::itemIsMountHead(int i) const { return m_strip->isMountHead(i); }
+
+bool TimelineWidget::itemIsMountMember(int i) const {
+  const TimelineStrip::Item* item = m_strip->item(i);
+  return item != nullptr && item->mountMember;
+}
+
+QString TimelineWidget::itemMountLabel(int i) const {
+  const TimelineStrip::Mount* mount = m_strip->mountOf(i);
+  return mount != nullptr ? TimelineStrip::mountLabel(*mount) : QString();
+}
+
+QVector<int> TimelineWidget::itemCellMembers(int i) const { return m_strip->cellMembers(i); }
+
+bool TimelineWidget::isMountCell(const QString& uid) const { return m_strip->isMountHead(m_strip->indexOf(uid)); }
+
+void TimelineWidget::previewFeatures(const QStringList& uids) {
+  // Only what is built before the marker shows, as the cells' own hover.
+  QStringList features;
+  for (const QString& uid : uids) {
+    const int i = m_strip->indexOf(uid);
+    const TimelineStrip::Item* item = m_strip->item(i);
+    if (item != nullptr && i < m_strip->marker() && item->feature.succeeded() && !item->feature.suppressed) {
+      features << uid;
+    }
+  }
+  if (features != m_hoveredFeatures) {
+    m_hoveredFeatures = features;
+    emit featuresHovered(features);
+  }
 }
 
 int TimelineWidget::markerPosition() const { return m_strip->marker(); }
@@ -1371,6 +1752,7 @@ void TimelineWidget::followList() {
   if (m_presentation == Presentation::List) {
     m_list->updateMarks();
   }
+  noteSelection(); // mitcad#5214
 }
 
 void TimelineWidget::changeEvent(QEvent* event) {
@@ -1442,7 +1824,32 @@ void TimelineWidget::refreshComponentColors() {
   }
 }
 
+namespace {
+
+// The feature just before a snapshot's marker; empty at the start.
+QString featureBeforeMarker(const DocumentSnapshot& snapshot) {
+  const int marker = snapshot.marker;
+  return marker > 0 && marker <= snapshot.features.size() ? snapshot.features[marker - 1].uid : QString();
+}
+
+} // namespace
+
 void TimelineWidget::rebuild(const DocumentSnapshot& snapshot) {
+  // The follow (mitcad#4538): the marker moved while Undo or Redo
+  // refreshes, or a feature that was not there before just before the
+  // marker (a command's OK). Not a design opened (nothing was there), nor
+  // a marker moved otherwise (an edit's roll back and forward, a drag in
+  // progress) or an older feature changed, deleted or restored.
+  QString follow;
+  const QString newest = featureBeforeMarker(snapshot);
+  if (!m_markerMoveCause.isEmpty() &&
+      (snapshot.marker != m_snapshot.marker || newest != featureBeforeMarker(m_snapshot))) {
+    follow = m_markerMoveCause;
+  } else if (!newest.isEmpty() && !m_snapshot.features.isEmpty() &&
+             std::none_of(m_snapshot.features.cbegin(), m_snapshot.features.cend(),
+                          [&newest](const DocumentSnapshot::Feature& feature) { return feature.uid == newest; })) {
+    follow = QStringLiteral("added");
+  }
   m_snapshot = snapshot;
   m_componentColorsDark = isDarkPalette(palette());
   m_guardTexts.clear();
@@ -1508,7 +1915,7 @@ void TimelineWidget::rebuild(const DocumentSnapshot& snapshot) {
     // A new-component operation is marked in the colour of the component
     // it makes (mitcad#2185), which its bodies are in.
     const int colour = colours.value(feature.markComponent(), -1);
-    items.append({feature, colour, -1, filtered});
+    items.append({feature, colour, -1, filtered, -1, false});
     marks << QStringLiteral("%1 %2").arg(feature.name, colour < 0 ? QStringLiteral("root") : shownColour(colour));
   }
   const QString markLine = QStringLiteral("Timeline feature colors: %1")
@@ -1516,6 +1923,20 @@ void TimelineWidget::rebuild(const DocumentSnapshot& snapshot) {
   if (markLine != m_loggedFeatureColors) {
     m_loggedFeatureColors = markLine;
     qDebug().noquote() << markLine;
+  }
+  // The linked points and holes of mounts out of date it marks
+  // (mitcad#4374), for UI tests: "Timeline holes out of date: Point3, Hole2".
+  QStringList stale;
+  for (const DocumentSnapshot::Feature& feature : snapshot.features) {
+    if (!feature.staleMount.isEmpty()) {
+      stale << feature.name;
+    }
+  }
+  const QString staleLine = QStringLiteral("Timeline holes out of date: %1")
+                                .arg(stale.isEmpty() ? QStringLiteral("none") : stale.join(QStringLiteral(", ")));
+  if (staleLine != m_loggedStaleMounts) {
+    m_loggedStaleMounts = staleLine;
+    qDebug().noquote() << staleLine;
   }
   // Timeline groups (P9): runs of features, folded or open; with a filter,
   // of the features it shows (a group with none is not shown).
@@ -1542,11 +1963,83 @@ void TimelineWidget::rebuild(const DocumentSnapshot& snapshot) {
     groups.append({group.name, first, last, m_collapsed.contains(group.name)});
   }
   m_collapsed.intersect(names); // groups that are gone
-  m_strip->setItems(std::move(items), snapshot.marker, std::move(groups));
+  // Build mounts (mitcad#4578): one cell each, at the mount's joint, for
+  // every feature the mount made (the build_mounts query: its joint, its
+  // points and holes, its hardware's derived parts and joints) and what it
+  // packed with them (its component's setup frames, a copy's features). Read from
+  // the mount's record, not from a timeline group: the members need not be
+  // one run. A mount whose joint the filter hides is hidden whole.
+  QVector<TimelineStrip::Mount> mounts;
+  QStringList mountLines;
+  for (const QJsonValue& value : snapshot.buildMounts) {
+    const QJsonObject entry = value.toObject();
+    const QString joint = entry.value(QStringLiteral("joint")).toString();
+    if (joint.isEmpty() || !index.contains(joint)) {
+      continue;
+    }
+    QStringList uids{joint};
+    for (const QJsonValue& add : entry.value(QStringLiteral("adds")).toArray()) {
+      if (add.toString().startsWith(QLatin1Char('F'))) {
+        uids << add.toString();
+      }
+    }
+    for (const QJsonValue& part : entry.value(QStringLiteral("hardware")).toArray()) {
+      for (const char* key : {"part", "joint"}) {
+        const QString uid = part.toObject().value(QLatin1String(key)).toString();
+        if (!uid.isEmpty()) {
+          uids << uid;
+        }
+      }
+    }
+    // A container for what the mount did: the component's mount setup
+    // frames it holds and, for a copy the mount made, the copy's own
+    // features (the model names each once, in its earliest mount).
+    for (const char* key : {"setup", "component_features"}) {
+      for (const QJsonValue& uid : entry.value(QLatin1String(key)).toArray()) {
+        uids << uid.toString();
+      }
+    }
+    TimelineStrip::Mount mount;
+    mount.component = entry.value(QStringLiteral("component")).toString();
+    mount.name = entry.value(QStringLiteral("name")).toString();
+    mount.head = index.value(joint);
+    for (const QString& uid : std::as_const(uids)) {
+      const auto at = index.constFind(uid);
+      if (at == index.cend() || items[*at].mount >= 0 || mount.members.contains(*at)) {
+        continue; // not in the timeline, or another mount's already
+      }
+      mount.members.append(*at);
+    }
+    std::sort(mount.members.begin(), mount.members.end());
+    const int k = static_cast<int>(mounts.size());
+    // Its members follow its joint's filter: the cell is shown or hidden
+    // whole.
+    const bool headFiltered = items[mount.head].filtered;
+    for (const int member : std::as_const(mount.members)) {
+      items[member].mount = k;
+      items[member].mountMember = member != mount.head;
+      if (items[member].filtered != headFiltered) {
+        hidden += headFiltered ? 1 : -1;
+        items[member].filtered = headFiltered;
+      }
+    }
+    mountLines << QStringLiteral("%1 (%2 features)").arg(mount.name).arg(mount.members.size());
+    mounts.append(std::move(mount));
+  }
+  const QString mountLine = QStringLiteral("Timeline mounts: %1")
+                                .arg(mountLines.isEmpty() ? QStringLiteral("none") : mountLines.join(QStringLiteral(", ")));
+  if (mountLine != m_loggedMounts) {
+    m_loggedMounts = mountLine;
+    qDebug().noquote() << mountLine;
+  }
+  m_strip->setItems(std::move(items), snapshot.marker, std::move(groups), std::move(mounts));
   if (m_strip->indexOf(m_strip->selected()) < 0 ||
       (!m_strip->selected().isEmpty() && m_strip->filtered(m_strip->indexOf(m_strip->selected())))) {
     m_strip->select(QString());
   }
+  // A slow second click whose feature is gone, hidden or no longer the
+  // only one selected renames nothing (mitcad#4576).
+  followSlowRename();
   if (m_searching) {
     updateMatches(); // the features, their names and states may have changed
   }
@@ -1568,7 +2061,47 @@ void TimelineWidget::rebuild(const DocumentSnapshot& snapshot) {
   if (m_presentation == Presentation::List) {
     m_list->rebuild();
   }
+  if (!follow.isEmpty()) {
+    followMarker(follow); // before the layout's log, which shows where it scrolled
+  }
   QTimer::singleShot(0, this, &TimelineWidget::logLayout);
+}
+
+void TimelineWidget::followMarker(const QString& cause) {
+  const bool asked = !m_followCause.isEmpty();
+  m_followCause = cause;
+  if (!asked) {
+    // Once the scroll area has taken the strip's new width; watched, so that
+    // a UI test's next click waits for it.
+    TestSync::singleShot(0, this, [this] { showMarker(); });
+  }
+}
+
+void TimelineWidget::showMarker() {
+  const QString cause = std::exchange(m_followCause, QString());
+  if (cause.isEmpty() || m_strip->draggingMarker() || listMarkerDragging()) {
+    return;
+  }
+  const int marker = m_strip->marker();
+  const auto* newest = m_strip->item(marker - 1);
+  const QString after = newest != nullptr ? newest->feature.name : QStringLiteral("the start");
+  if (m_presentation == Presentation::List) {
+    m_list->showMarker(cause, after);
+    return;
+  }
+  // The feature before the marker (or what stands for it), then the marker,
+  // with the margin of a selection's scroll.
+  if (marker > 0) {
+    const QRect shown = m_strip->shownRect(marker - 1);
+    m_scroll->ensureVisible(shown.center().x(), shown.center().y(), itemSide() * 2, 0);
+  }
+  const QRect at = m_strip->markerRect();
+  m_scroll->ensureVisible(at.center().x(), at.center().y(), itemSide() * 2, 0);
+  const QScrollBar* bar = m_scroll->horizontalScrollBar();
+  qDebug().noquote() << QStringLiteral("Timeline follow (%1): marker after %2, scrolled to %3 of %4")
+                            .arg(cause, after)
+                            .arg(bar->value())
+                            .arg(bar->maximum());
 }
 
 const QString TimelineWidget::kActiveFilter = QStringLiteral("active");
@@ -1823,6 +2356,9 @@ void TimelineWidget::setSelectedFeatures(const QStringList& uids) {
       m_scroll->ensureVisible(cell.center().x(), cell.center().y(), itemSide() * 2, 0);
     }
   }
+  // Another selection (the Browser's rows, the view): no slow second click
+  // renames (mitcad#4576).
+  followSlowRename();
   followList();
   if (after != before && !after.isEmpty() && m_presentation == Presentation::List) {
     m_list->scrollToFeature(after.first());
@@ -1845,13 +2381,11 @@ void TimelineWidget::setMarkedFeatures(const QStringList& uids) {
       continue;
     }
     logged << QStringLiteral("%1 %2").arg(feature.uid, feature.name);
-    // A folded group's member shows on its first cell; a feature the
-    // filter hides has none.
-    int shown = i;
-    if (m_strip->hidden(i) && !m_strip->filtered(i)) {
-      shown = m_strip->groups()[m_strip->item(i)->group].first;
-    }
-    if (m_strip->hidden(shown)) {
+    // A folded group's member shows on its first cell, a Build mount's
+    // member on the mount's cell (mitcad#4578); a feature the filter hides
+    // has none.
+    const int shown = m_strip->shownCell(i);
+    if (shown < 0 || m_strip->hidden(shown)) {
       continue;
     }
     last = shown;
@@ -1880,17 +2414,27 @@ void TimelineWidget::selectFeature(const QString& uid) {
     qDebug().noquote() << QStringLiteral("Timeline filter cleared to show %1").arg(m_strip->item(at)->feature.name);
     setFilter(QString(), m_subcomponents, false); // not the user's choice for the next window
   }
-  // A feature in a folded group opens it.
+  // A feature in a folded group opens it; a Build mount's member shows on
+  // the mount's cell (mitcad#4578), which a folded group opens for too.
   int i = m_strip->indexOf(uid);
-  if (i >= 0 && m_strip->hidden(i)) {
-    setGroupCollapsed(m_strip->groups()[m_strip->item(i)->group].name, false);
-    i = m_strip->indexOf(uid);
+  const auto openGroupOf = [this](int k) {
+    if (k >= 0 && m_strip->hidden(k) && !m_strip->filtered(k) && m_strip->item(k)->group >= 0) {
+      setGroupCollapsed(m_strip->groups()[m_strip->item(k)->group].name, false);
+    }
+  };
+  if (const TimelineStrip::Mount* mount = i >= 0 && m_strip->item(i)->mountMember ? m_strip->mountOf(i) : nullptr) {
+    openGroupOf(mount->head);
+  } else {
+    openGroupOf(i);
   }
+  i = m_strip->indexOf(uid);
   m_strip->select(i >= 0 ? uid : QString());
   if (i >= 0) {
-    const QRect cell = m_strip->cell(i);
+    const int shown = m_strip->shownCell(i);
+    const QRect cell = m_strip->cell(shown >= 0 ? shown : i);
     m_scroll->ensureVisible(cell.center().x(), cell.center().y(), itemSide() * 2, 0);
   }
+  followSlowRename();
   followList();
   if (i >= 0 && m_presentation == Presentation::List) {
     m_list->scrollToFeature(uid);
@@ -1900,6 +2444,9 @@ void TimelineWidget::selectFeature(const QString& uid) {
 QString TimelineWidget::selectedFeature() const { return m_strip->selected(); }
 
 void TimelineWidget::startRename(const QString& uid) {
+  // F2 or the menu's Rename before a slow second click's wait ended
+  // (mitcad#4576): one editor.
+  cancelSlowRename();
   if (m_presentationRenamer) {
     m_presentationRenamer(uid);
     return;
@@ -2008,6 +2555,11 @@ void TimelineWidget::logLayout() {
       continue; // in a folded group
     }
     const QPoint at = GlassCard::mapToHost(m_strip, m_strip->cell(i).center());
+    // A mount's cell by its mount (mitcad#4578).
+    if (const TimelineStrip::Mount* mount = m_strip->mountOf(i); mount != nullptr && m_strip->isMountHead(i)) {
+      lines << QStringLiteral("Timeline mount %1 at %2,%3").arg(mount->name).arg(at.x()).arg(at.y());
+      continue;
+    }
     lines << QStringLiteral("Timeline %1 at %2,%3").arg(m_strip->item(i)->feature.name).arg(at.x()).arg(at.y());
     // A feature's fx badge (mitcad#862).
     if (const QRect badge = m_strip->badgeRect(i); !badge.isEmpty()) {
@@ -2469,6 +3021,10 @@ void TimelineWidget::showSearchMenu(const QPoint& globalPosition) {
 }
 
 bool TimelineWidget::eventFilter(QObject* watched, QEvent* event) {
+  // Read-only while a sketch is edited with its steps above (mitcad#5214).
+  if (m_readOnly && readOnlyEvent(watched, event)) {
+    return true;
+  }
   // The rename editor kept inside the visible timeline as it changes size
   // (mitcad#1742).
   if (event->type() == QEvent::Resize && m_scroll != nullptr && watched == m_scroll->viewport()) {
@@ -2582,6 +3138,138 @@ void TimelineWidget::resizeEvent(QResizeEvent* event) {
   if (m_searchList != nullptr && m_searchList->isVisible()) {
     placeSearchList();
   }
+}
+
+// ---------------------------------------------------------------------------
+// A sketch's work steps above the timeline (mitcad#5214)
+
+bool TimelineWidget::itemIsStepsSketch(int i) const {
+  const TimelineStrip::Item* item = m_strip->item(i);
+  if (item == nullptr || m_strip->isHead(i) || m_strip->isMountHead(i) || item->mountMember) {
+    return false;
+  }
+  return item->feature.isAnySketch() && !item->feature.isSpatialSketch();
+}
+
+void TimelineWidget::noteSelection() {
+  const QStringList run = m_strip->selectedRun();
+  if (run == m_noticedSelection) {
+    return;
+  }
+  m_noticedSelection = run;
+  emit selectedFeaturesChanged(run);
+}
+
+void TimelineWidget::setEditedFeature(const QString& uid) {
+  if (uid == m_editedFeature) {
+    return;
+  }
+  m_editedFeature = uid;
+  m_strip->update();
+  if (m_presentation == Presentation::List) {
+    m_list->updateMarks();
+    m_list->viewport()->update();
+  }
+  const int i = uid.isEmpty() ? -1 : m_strip->indexOf(uid);
+  if (i >= 0) {
+    // In sight: its cell (or the one standing for it), or its row.
+    const QRect cell = m_strip->shownRect(i);
+    m_scroll->ensureVisible(cell.center().x(), cell.center().y(), itemSide() * 2, 0);
+    if (m_presentation == Presentation::List) {
+      m_list->scrollToFeature(uid);
+    }
+  }
+  qDebug().noquote() << QStringLiteral("Timeline edited mark: %1")
+                            .arg(i >= 0 ? m_strip->item(i)->feature.name : QStringLiteral("none"));
+}
+
+void TimelineWidget::setReadOnly(bool readOnly) {
+  if (readOnly == m_readOnly) {
+    return;
+  }
+  m_readOnly = readOnly;
+  if (readOnly) {
+    // Ahead of the strip's and the list's own handling (a filter installed
+    // again is moved to the front, not added twice).
+    m_strip->installEventFilter(this);
+    m_list->installEventFilter(this);
+    m_list->viewport()->installEventFilter(this);
+    // No rename editor or slow click waits on, no search list over it.
+    cancelSlowRename();
+    cancelEditing();
+    m_list->cancelRename();
+  }
+  // The playback buttons move the marker.
+  for (const auto& button : std::as_const(m_buttons)) {
+    button.second->setEnabled(!readOnly);
+  }
+  qDebug().noquote() << QStringLiteral("Timeline read-only: %1")
+                            .arg(readOnly ? QStringLiteral("on") : QStringLiteral("off"));
+}
+
+bool TimelineWidget::readOnlyEvent(QObject* watched, QEvent* event) {
+  const bool ours = watched == m_strip || watched == m_list || watched == m_list->viewport();
+  if (!ours) {
+    return false;
+  }
+  switch (event->type()) {
+  case QEvent::MouseButtonPress:
+  case QEvent::MouseButtonDblClick:
+    qDebug().noquote() << QStringLiteral("Timeline read-only: click not taken");
+    return true;
+  case QEvent::MouseButtonRelease:
+  case QEvent::ContextMenu:
+  case QEvent::KeyPress:
+  case QEvent::DragEnter:
+  case QEvent::Drop:
+    return true;
+  case QEvent::MouseMove:
+    // A move with a button held (a drag) moves nothing; the hover's plain
+    // move goes on.
+    return static_cast<QMouseEvent*>(event)->buttons() != Qt::NoButton;
+  default:
+    return false;
+  }
+}
+
+void TimelineWidget::restOnSketch(const QString& uid) {
+  if (uid == m_sketchRestUid) {
+    return;
+  }
+  m_sketchRestUid = uid;
+  if (m_sketchRest == nullptr) {
+    m_sketchRest = new QTimer(this);
+    m_sketchRest->setSingleShot(true);
+    TestSync::watch(m_sketchRest); // UI tests wait for the card to come
+    connect(m_sketchRest, &QTimer::timeout, this, [this] {
+      const QRect anchor = featureAnchor(m_sketchRestUid);
+      if (!m_sketchRestUid.isEmpty() && !anchor.isEmpty()) {
+        emit sketchStepsRequested(m_sketchRestUid, anchor);
+      }
+    });
+  }
+  m_sketchRest->stop();
+  // Only while the steps show above the timeline: no wait otherwise.
+  if (!uid.isEmpty() && sketchStepsPlace() == SketchStepsPlace::Above) {
+    const int wait = style()->styleHint(QStyle::SH_ToolTip_WakeUpDelay, nullptr, this);
+    m_sketchRest->start(wait > 0 ? wait : 700);
+  }
+}
+
+QRect TimelineWidget::featureAnchor(const QString& uid) const {
+  const int i = uid.isEmpty() ? -1 : m_strip->indexOf(uid);
+  if (i < 0) {
+    return QRect();
+  }
+  if (m_presentation == Presentation::List) {
+    const QRect row = m_list->featureRect(uid);
+    return row.isEmpty() ? QRect() : QRect(m_list->viewport()->mapToGlobal(row.topLeft()), row.size());
+  }
+  // The cell standing for it, as much of it as the strip shows.
+  const QRect cell = m_strip->shownRect(i);
+  const QRect sight(m_strip->mapFrom(m_scroll->viewport(), QPoint(0, 0)), m_scroll->viewport()->size());
+  const QRect shown = cell.intersected(sight);
+  return shown.isEmpty() ? QRect() : QRect(m_strip->mapToGlobal(shown.topLeft()), shown.size());
 }
 
 } // namespace mitcad

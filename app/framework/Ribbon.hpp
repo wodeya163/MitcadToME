@@ -22,6 +22,7 @@
 #include "ToolbarPins.hpp"
 
 class QAction;
+class QContextMenuEvent;
 class QEvent;
 class QHBoxLayout;
 class QMenu;
@@ -59,7 +60,7 @@ class CommandRegistry;
 // GitHub #1005: its own buttons, split and menu buttons and pins alike, the
 // order kept in the user's layout layer; the group's menu keeps its order).
 // The tabs' menu (mitcad#1975), from a right-click on a tab or the + after
-// the last one: the model tabs with ticks (Solid, Surface, Sheet Parts,
+// the last one: the model tabs with ticks (Solid, Surface, Mesh, Sheet Parts,
 // Build, Make and Manage; each shown by default, Start and the modes'
 // tabs never hidden; the user's layout layer keeps the hidden ones), then
 // Customize Toolbar… (the tab's commands, each with a check box: a button
@@ -100,7 +101,7 @@ public:
   // SHEET for a cut sheet, mitcad#853), the model's tabs hidden, so that
   // the toolbar is one row; closed, they come back with the tab the
   // drawing was opened from shown. Logs "Ribbon tabs: DRAWING (shown
-  // DRAWING)", "Ribbon tabs: START, SOLID, SURFACE, SHEET PARTS, ASSEMBLY, BUILD,
+  // DRAWING)", "Ribbon tabs: START, SOLID, SURFACE, MESH, SHEET PARTS, ASSEMBLY, BUILD,
   // MAKE_PRINT, MAKE_LASER, MAKE_CNC, MANAGE (shown BUILD)".
   void setDrawingMode(bool open, bool cutSheet = false);
   // The Render workspace (the selector's, mitcad#1990, mitcad#2082): its RENDER tab alone
@@ -130,6 +131,12 @@ public:
   // its family's variant while the palette's choices are shared.
   QString splitVariant(const QString& path) const;
   void noteToolbarVariant(const QString& id);
+  // The sketch tool that runs (mitcad#4711: its command id, "" for none):
+  // a family's split button shows and names the variant while it runs,
+  // whether the palette's choices are shared or not, and its usual variant
+  // again once it ends. Applied once the events of the change are handled
+  // (a tool switch ends one tool before the next starts).
+  void showRunningVariant(const QString& id);
 
   // A tab's groups in the application's layout, in order.
   static QStringList groups(const QString& tab);
@@ -186,6 +193,12 @@ public:
   // while the group has the command (QuickAccessSettings::choose). Off (no
   // Qt quick-access group), no such entry.
   void setQuickAccessEntries(bool on) { m_quickAccessEntries = on; }
+  // The window's menu of its panels (mitcad#5007, the Docked layout): with
+  // it set, the tabs' menu that a right-click on an empty part of the
+  // toolbar panel opens ends with a separator and the entries of the menu
+  // it returns (a new menu the ribbon owns, or none). Unset (Floating), the
+  // tabs' menu alone.
+  void setPanelMenu(std::function<QMenu*()> panels) { m_panelMenu = std::move(panels); }
 
   Presentation presentation() const { return m_presentation; }
   // The workspace tabs. In the Mac presentation the bar is not part of the
@@ -287,7 +300,7 @@ public:
   QRect panelCutout() const { return m_panelCutout; }
 
   // The workspaces of the toolbar panel (setPanel, mitcad#1990): DESIGN
-  // (SOLID, SURFACE, SHEET PARTS, ASSEMBLY, BUILD and MANAGE), MAKE (MAKE_PRINT,
+  // (SOLID, SURFACE, MESH, SHEET PARTS, ASSEMBLY, BUILD and MANAGE), MAKE (MAKE_PRINT,
   // MAKE_LASER and MAKE_CNC: manufacturing, the owner 18.11.2026), RENDER (its
   // RENDER tab, while the workspace is chosen: setRenderMode) and DRAWING
   // (a drawing's or a cut sheet's tab, while one is open). The tab row
@@ -322,7 +335,9 @@ public:
   // each entry's place, "Ribbon workspace entry MAKE at x,y".
   void openWorkspaceMenu();
   // setPanel: the model's workspace's tab shown last (the Start page left
-  // by the design's tab), else the first tab there.
+  // by the design's tab), else the first tab there; never START (the first
+  // model tab instead, mitcad#5067). The tab bar's current tab; no
+  // tabChanged when it is that tab already (MainWindow::keepStartPageInStep).
   void showWorkspaceTab();
   // The title row's Home (setPanel): where the Start tab is shown from, so
   // logged as the START tab's place ("Ribbon tab START at x,y").
@@ -380,8 +395,11 @@ public:
   // the + button, the one shown: the model tabs with ticks, Customize
   // Toolbar… and Reset Toolbar. Logged as "Ribbon tabs menu SOLID: Solid |
   // Surface | ... | - | Customize Toolbar… | Reset Toolbar" and, with the
-  // ticks, "Ribbon tabs menu shown: SOLID, SURFACE, ...".
-  void showTabsMenu(const QString& tab, const QPoint& global);
+  // ticks, "Ribbon tabs menu shown: SOLID, SURFACE, ...". From an empty part
+  // of the toolbar panel (`fromPanel`, mitcad#5007) the window's panels
+  // follow when setPanelMenu gave them, logged as "Ribbon panel menu SOLID:
+  // Solid | ... | Reset Toolbar | - | Browser | ...".
+  void showTabsMenu(const QString& tab, const QPoint& global, bool fromPanel = false);
   // Customize Toolbar… of a tab: a dialog of every command of its groups
   // (in a submenu as "Pattern › Rectangular Pattern"), each with a check
   // box, ticked when the command has a button on the toolbar (its own in
@@ -491,6 +509,9 @@ public:
 
 protected:
   void showEvent(QShowEvent* event) override;
+  // A right-click on an empty part of the toolbar panel (mitcad#5007): the
+  // tabs' menu of the tab shown; elsewhere (a control) ignored, as before.
+  void contextMenuEvent(QContextMenuEvent* event) override;
 
 private:
   // A group and the widths needed to collapse its complete pinned row.
@@ -581,6 +602,12 @@ private:
   // window's toolbar follows. The Select group's filter buttons have no
   // menu of their own and stay where the others leave them.
   void orderRow(const QString& place, QWidget* row);
+  // The gaps of a group's row (mitcad#4622, CommandDef::spacedApart): a
+  // kKeptApartGap gap widget (`ribbonApartGap`) between a button kept apart
+  // and each button beside it, made again after the buttons were ordered
+  // or the pins made again. Logged with the layout as `Ribbon button gap
+  // <left id> <right id> <px>`.
+  void spaceApart(QWidget* row);
   static QStringList rowKeys(const QWidget* row, bool shown = false);
   QStringList defaultRowKeys(const QString& place, const QWidget* row) const;
   QStringList groupRowKeys(const QString& tab, const QString& group) const;
@@ -651,6 +678,15 @@ private:
   // Customize Toolbar… and Reset Toolbar of `tab` in a menu (the tabs' menu,
   // a command row's menu).
   void addToolbarEntries(QMenu* menu, const QString& tab);
+  // Whether `at` (the ribbon's coordinates) is an empty part of the toolbar
+  // panel (mitcad#5007): the tab row's free room, the page around and
+  // between the group cards, a card's room that is no button or name; not
+  // a control (a button, the tabs, the search field, the workspace
+  // selector, a tab's own row or content).
+  bool isEmptyPart(const QPoint& at) const;
+  // An empty spot of the shown page, in the ribbon's coordinates, or (-1,
+  // -1): the room after the last group, else the margin under the groups.
+  QPoint pageFreePoint() const;
   // The places logLayout logs: the tabs, the group menus, the split buttons.
   QStringList layoutLines() const;
   // When groups do not fit, collapse pinned rows from the right. Complete
@@ -757,6 +793,9 @@ private:
   };
   QHash<QString, SplitFamily> m_splitFamilies;
   void applySplitVariant(const QString& path);
+  // showRunningVariant's tool, and whether its application is queued.
+  QString m_runningVariant;
+  bool m_runningVariantQueued = false;
   QHash<QWidget*, QList<GroupInfo>> m_groupsOfPage;
   QHash<QWidget*, QWidget*> m_classicPages;
   bool m_groupCards = false; // setGroupCards
@@ -782,6 +821,7 @@ private:
   ToolbarPins m_pins;         // mitcad#1001
   std::function<bool(const QString&)> m_navigationBarPinned; // mitcad#1589
   bool m_quickAccessEntries = false;                         // setQuickAccessEntries
+  std::function<QMenu*()> m_panelMenu;                       // setPanelMenu (mitcad#5007)
   QHash<QString, QWidget*> m_pageOfTab;        // the row of groups, by tab
   QPointer<QToolButton> m_pinDrag;             // the pinned button pressed
   QPoint m_pinDragStart;                       // where (global)

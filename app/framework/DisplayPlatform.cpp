@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Qt's platform plugin on Linux (mitcad#2031): see DisplayPlatform.hpp.
 #include "framework/DisplayPlatform.hpp"
+#include "framework/EndRoutines.hpp"
+#include "framework/OutsideProgram.hpp"
 
 #include <QList>
 #include <QStringList>
 #include <QtGlobal>
 
+#include <cstdio>
+#include <cstdlib>
 #include <utility>
 
 namespace mitcad {
@@ -35,11 +39,13 @@ DisplayEnvironment displayEnvironment() {
   environment.xcbGlIntegration = qEnvironmentVariable("QT_XCB_GL_INTEGRATION");
   environment.waylandDisplay = qEnvironmentVariable("WAYLAND_DISPLAY");
   environment.waylandOptIn = qEnvironmentVariable("MITCAD_WAYLAND") == QLatin1String("1");
+  environment.graphicsTried = qEnvironmentVariable(kGraphicsTriedVariable);
   return environment;
 }
 
 DisplayPlatformChoice chooseDisplayPlatform(const DisplayEnvironment& environment, bool occtUsesEgl) {
   DisplayPlatformChoice choice;
+  choice.graphicsTried = environment.graphicsTried;
   if (!occtUsesEgl) {
     // OCCT's OpenGL driver uses GLX: Qt must use X11 also on Wayland
     // desktops and WSLg, with Qt's default (GLX) integration.
@@ -74,16 +80,18 @@ DisplayPlatformChoice chooseDisplayPlatform(const DisplayEnvironment& environmen
   // integration, unless the user chose one.
   if (mayUseXcb(platforms) && environment.xcbGlIntegration.isEmpty()) {
     choice.xcbGlIntegration = kXcbEgl;
+  } else if (mayUseXcb(platforms)) {
+    choice.environmentXcbGlIntegration = environment.xcbGlIntegration;
   }
   return choice;
 }
 
 void applyDisplayPlatform(const DisplayPlatformChoice& choice) {
   if (!choice.platform.isEmpty()) {
-    qputenv("QT_QPA_PLATFORM", choice.platform.toLocal8Bit());
+    setOwnVariable("QT_QPA_PLATFORM", choice.platform.toLocal8Bit());
   }
   if (!choice.xcbGlIntegration.isEmpty()) {
-    qputenv("QT_XCB_GL_INTEGRATION", choice.xcbGlIntegration.toLocal8Bit());
+    setOwnVariable("QT_XCB_GL_INTEGRATION", choice.xcbGlIntegration.toLocal8Bit());
   }
 }
 
@@ -94,6 +102,15 @@ QString displayPlatformDescription(const DisplayPlatformChoice& choice, const QS
   }
   if (platformName == kXcb && !choice.xcbGlIntegration.isEmpty()) {
     reason += QStringLiteral("; OpenGL through %1").arg(choice.xcbGlIntegration);
+  } else if (platformName == kXcb && !choice.environmentXcbGlIntegration.isEmpty()) {
+    // Set before the start (mitcad#5171): a report's line tells the
+    // integration Qt ran with in any case.
+    reason += QStringLiteral("; OpenGL through %1 (QT_XCB_GL_INTEGRATION)").arg(choice.environmentXcbGlIntegration);
+  }
+  const QStringList tried = choice.graphicsTried.split(QLatin1Char(','), Qt::SkipEmptyParts);
+  if (!tried.isEmpty()) {
+    reason += QStringLiteral("; started again after the graphics check failed on %1")
+                  .arg(tried.join(QStringLiteral(" and ")));
   }
   return QStringLiteral("%1 (%2)").arg(platformName, reason);
 }
@@ -147,5 +164,47 @@ QString graphicsFallbackNote(const QString& earlier, const QString& failure, con
 QString graphicsStartFailure() {
   return qEnvironmentVariable(kGraphicsFallbackVariable);
 }
+
+// mitcad#4344: see DisplayPlatform.hpp.
+namespace {
+
+bool& keptWindows() {
+  static bool keep = false;
+  return keep;
+}
+
+QString& runDisplayPlatform() {
+  static QString text;
+  return text;
+}
+
+} // namespace
+
+bool keepsDocumentWindows(const QString& platformName, const QString& eglVendor, const QString& testSetting) {
+  if (testSetting == QLatin1String("1")) {
+    return true;
+  }
+  if (testSetting == QLatin1String("0")) {
+    return false;
+  }
+  return platformName == QLatin1String("wayland") && eglVendor.contains(QLatin1String("NVIDIA"), Qt::CaseInsensitive);
+}
+
+void setKeptDocumentWindows(bool keep) { keptWindows() = keep; }
+
+bool keptDocumentWindows() { return keptWindows(); }
+
+void endWithKeptDocumentWindows(int code) {
+  if (!keptDocumentWindows()) {
+    return;
+  }
+  runEndRoutinesNow();
+  std::fflush(nullptr);
+  std::_Exit(code);
+}
+
+void setDisplayPlatformLine(const QString& text) { runDisplayPlatform() = text; }
+
+QString displayPlatformLine() { return runDisplayPlatform(); }
 
 } // namespace mitcad

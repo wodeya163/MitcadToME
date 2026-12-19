@@ -11,22 +11,35 @@
 //! set on the occurrence overrides the component's for that occurrence
 //! only.
 
+use std::collections::HashMap;
+
 use serde_json::{Value, json};
 
+use super::physical_decimals::ValueStyle;
+use super::property_references::{FilledText, NumberReference, filled_warning};
 use super::{DocState, Document, MaterialSource, ModelError, PartsListRow, invalid};
 use crate::drawing::DecimalSeparator;
-use crate::ids::ComponentUid;
-use crate::kernel::Kernel;
+use crate::ids::{BodyUid, ComponentUid, OccurrenceUid};
+use crate::kernel::{Kernel, MassProperties};
 use crate::properties::{
     BOM_SET, BOM_STRUCTURE_KEY, BaseType, COMPUTED_SET, DisplayUnit, LIBRARY_SET, Property,
     PropertyFilter, PropertyOwner, PropertyStore, PropertyType, PropertyValue, Source, check_key,
-    check_set_name, format_value, format_value_with_decimals, is_physical_quantity, parse_value,
-    same_name,
+    check_own_decimals, check_set_name, format_value, parameter_reference, parse_value, same_name,
+    takes_own_decimals,
 };
 
 /// The keys the document works out (in [`COMPUTED_SET`]); `Kind` a
-/// component's form and origin (mitcad#1980).
-const COMPUTED_KEYS: [&str; 6] = ["Volume", "Area", "Mass", "Length", "Material", "Kind"];
+/// component's form and origin (mitcad#1980); `Thickness` a sheet metal
+/// body's and its component's (mitcad#4504).
+const COMPUTED_KEYS: [&str; 7] = [
+    "Volume",
+    "Area",
+    "Mass",
+    "Length",
+    "Material",
+    "Kind",
+    "Thickness",
+];
 
 /// The set of a component's standing rows (mitcad#2138), the one a
 /// component brought in from the web stores its part number in
@@ -67,6 +80,9 @@ pub(crate) struct ShownProperty {
     /// Where `library` comes from: a library, or worked out (a BOM
     /// Structure the user chose over the one worked out, mitcad#1985).
     pub library_source: Source,
+    /// A stored value that refers to other values, filled in
+    /// (mitcad#4504); none for any other.
+    pub filled: Option<FilledText>,
 }
 
 /// A change of an own type: what is given changes.
@@ -198,6 +214,24 @@ impl<K: Kernel> Document<K> {
     ) -> Result<PropertyValue, ModelError> {
         let store = &self.state.properties;
         let base = store.base_of(ty).map_err(invalid)?;
+        // A number or quantity written as one parameter reference
+        // (mitcad#5434): kept as written, its parameter's unit fitting the
+        // type and its value one the own type allows.
+        if takes_own_decimals(base)
+            && let Value::String(text) = input
+            && let Some(name) = parameter_reference(text)
+        {
+            let current = self.check_parameter_reference(base, name)?;
+            if let (Some(own), Some(current)) = (store.own_type(ty), current)
+                && !own.allows(&PropertyValue::Number(current))
+            {
+                return Err(invalid(format!(
+                    "{} does not allow the parameter's value",
+                    own.name
+                )));
+            }
+            return Ok(PropertyValue::Text(text.trim().to_owned()));
+        }
         let context = self.parameters().context();
         let shown = match unit.filter(|_| base.is_quantity()) {
             Some(unit) => Some(DisplayUnit::parse(base, unit).map_err(invalid)?),
@@ -234,7 +268,12 @@ impl<K: Kernel> Document<K> {
     /// given, else the property's, else what the value is (text, integer,
     /// number, yes/no); its value the one given, else the own type's
     /// default. A user's value over an imported one keeps the imported
-    /// value, so the property shows that it was changed. One undo step.
+    /// value, so the property shows that it was changed. `decimals`
+    /// (mitcad#4791): `Some(Some(n))` gives a number or quantity its own
+    /// decimals, `Some(None)` takes them away, None keeps the property's
+    /// (an occurrence's new value over its component's takes the
+    /// component's); given without a value, the value stays. One undo
+    /// step.
     #[allow(clippy::too_many_arguments)]
     pub fn set_property(
         &mut self,
@@ -245,12 +284,16 @@ impl<K: Kernel> Document<K> {
         value: Option<&Value>,
         unit: Option<&str>,
         source: Source,
+        decimals: Option<Option<u8>>,
     ) -> Result<Property, ModelError> {
         self.check_property_owner(owner)?;
         check_set_name(set).map_err(invalid)?;
         check_key(key).map_err(invalid)?;
         // The print sets keep the key map's keys and types (mitcad#640).
         if let Some(print) = crate::print_profile::print_set_of(set) {
+            if decimals.is_some() {
+                return Err(invalid("print settings have no decimals of their own"));
+            }
             return self.set_print_property(owner, print, key, value, source);
         }
         // An occurrence's own value over its component's takes the
@@ -331,12 +374,17 @@ impl<K: Kernel> Document<K> {
             }
         };
         let base = store.base_of(&ty).map_err(invalid)?;
+        let value_given = value.is_some();
         let value = match value {
             Some(value) => self.property_value_of(&ty, value, unit)?,
             None => match (
                 store.own_type(&ty).and_then(|t| t.default.clone()),
                 &existing,
             ) {
+                // Only its decimals change (mitcad#4791): the value stays.
+                (_, Some(existing)) if decimals.is_some() && same_name(&existing.ty, &ty) => {
+                    existing.value.clone()
+                }
                 (Some(default), _) => default,
                 (None, Some(existing)) if same_name(&existing.ty, &ty) => existing.value.clone(),
                 _ => return Err(invalid(format!("{key} needs a value"))),
@@ -371,6 +419,9 @@ impl<K: Kernel> Document<K> {
         } else {
             value
         };
+        // A value that refers to other values (mitcad#4504) never back to
+        // itself.
+        self.check_reference_circle(owner, set, key, &value)?;
         // A plain number's label: the one given, else the property's.
         let label = if base == BaseType::Number {
             unit.map(str::to_owned)
@@ -378,8 +429,38 @@ impl<K: Kernel> Document<K> {
         } else {
             None
         };
+        // Its own decimals (mitcad#4791): the ones given, else the
+        // property's, else (an occurrence's own value over its
+        // component's) the component's; none for a type that has none.
+        let decimals_given = decimals.is_some();
+        let decimals = match decimals {
+            Some(Some(decimals)) => {
+                check_own_decimals(base, decimals).map_err(invalid)?;
+                Some(decimals)
+            }
+            Some(None) => None,
+            None => match &existing {
+                Some(existing) => existing.decimals,
+                None => match owner {
+                    PropertyOwner::Occurrence(o) => self
+                        .assembly()
+                        .occurrence(o)
+                        .and_then(|o| {
+                            self.state.properties.get(
+                                PropertyOwner::Component(o.component),
+                                set,
+                                key,
+                            )
+                        })
+                        .and_then(|p| p.decimals),
+                    _ => None,
+                },
+            }
+            .filter(|_| takes_own_decimals(base)),
+        };
         let mut property = Property::new(key, base, value, source).with_unit(label);
         property.ty = ty;
+        property.decimals = decimals;
         if let Some(existing) = &existing
             && source == Source::User
             && existing.source != Source::User
@@ -392,7 +473,11 @@ impl<K: Kernel> Document<K> {
             property.source = existing.source;
             property.imported = (!imported.same(&property.value)).then_some(imported);
         }
-        let label = format!("Set {key}");
+        let label = if value_given || !decimals_given {
+            format!("Set {key}")
+        } else {
+            format!("Decimals of {key}")
+        };
         let stored = property.clone();
         let set = set.to_owned();
         self.apply_with(|state| {
@@ -443,7 +528,7 @@ impl<K: Kernel> Document<K> {
             let Ok(base) = store.base_of(&property.ty) else {
                 continue;
             };
-            let Ok(value) = property.value.clone().conform(base) else {
+            let Ok(value) = property.value.clone().conform_stored(base) else {
                 continue;
             };
             property.value = value;
@@ -568,10 +653,19 @@ impl<K: Kernel> Document<K> {
         }
         for (owner, set, key) in &uses {
             let property = store.get(*owner, set, key).expect("listed by uses_of");
-            if !ty.allows(&property.value) {
+            // A parameter reference by its parameter's value (mitcad#5434);
+            // one that is not filled in by none.
+            let value = match self.state.number_reference(property) {
+                Some(NumberReference::Value(v)) => Some(PropertyValue::Number(v)),
+                Some(_) => None,
+                None => Some(property.value.clone()),
+            };
+            if let Some(value) = value
+                && !ty.allows(&value)
+            {
                 return Err(invalid(format!(
                     "{owner} {set} / {key} has the value {}, which {} would not allow",
-                    format_value(base, &property.value, None, None),
+                    format_value(base, &value, None, None),
                     ty.name
                 )));
             }
@@ -627,9 +721,10 @@ impl<K: Kernel> Document<K> {
     // What the document works out.
 
     /// The values the document works out for an owner (never stored): a
-    /// body's volume, area, mass and material, a component's volume and
-    /// mass (its own bodies), a BUILD member's length and its Kind, when
-    /// `computed`; a component's library data and its BOM Structure always
+    /// body's volume, area, mass and material, a component's volume, area
+    /// and mass (with its sub-components', mitcad#4789), a BUILD member's
+    /// length and its Kind, when `computed`; a component's library data
+    /// and its BOM Structure always
     /// (cheap; mitcad#1985). `row`: the component's parts list row, when
     /// the caller has it.
     fn derived_properties(
@@ -649,6 +744,7 @@ impl<K: Kernel> Document<K> {
                     overrides: false,
                     library: None,
                     library_source: Source::Library,
+                    filled: None,
                 });
             };
         let number = PropertyValue::Number;
@@ -695,6 +791,17 @@ impl<K: Kernel> Document<K> {
                         Source::Computed,
                     );
                 }
+                // A sheet metal body has its Sheet Rules' thickness
+                // (mitcad#4504).
+                if let Some(thickness) = self.sheet_thickness(b) {
+                    push(
+                        COMPUTED_SET,
+                        "Thickness",
+                        BaseType::Length,
+                        number(thickness),
+                        Source::Computed,
+                    );
+                }
             }
             PropertyOwner::Component(c) => {
                 self.component_library_values(c, row, &mut push);
@@ -720,13 +827,94 @@ impl<K: Kernel> Document<K> {
                 overrides: false,
                 library: None,
                 library_source: Source::Library,
+                filled: None,
             });
         }
         out
     }
 
-    /// A component's computed values: its volume and mass (its own
-    /// bodies), a BUILD member's length and its Kind (mitcad#1980).
+    /// The values the document works out for an owner, alone (no library
+    /// data, no BOM Structure): what a property's reference to a computed
+    /// value reads (mitcad#4504). An occurrence's are its component's.
+    pub(super) fn computed_values(&self, owner: PropertyOwner) -> Vec<Property> {
+        let owner = match owner {
+            PropertyOwner::Occurrence(o) => match self.assembly().occurrence(o) {
+                Some(occurrence) => PropertyOwner::Component(occurrence.component),
+                None => return Vec::new(),
+            },
+            other => other,
+        };
+        match owner {
+            PropertyOwner::Component(c) => {
+                let mut out = Vec::new();
+                self.component_computed_values(c, None, &mut |_, key, base, value, source| {
+                    out.push(Property::new(key, base, value, source));
+                });
+                out
+            }
+            _ => self
+                .derived_properties(owner, true, None)
+                .into_iter()
+                .filter(|shown| shown.property.source == Source::Computed)
+                .map(|shown| shown.property)
+                .collect(),
+        }
+    }
+
+    /// The thickness of a sheet metal body at the marker (mitcad#4504): its
+    /// Sheet Rules'; none for another body.
+    fn sheet_thickness(&self, body: BodyUid) -> Option<f64> {
+        if !self.is_sheet_metal_body(body) {
+            return None;
+        }
+        let result = self.last_result();
+        let state = result.sheets.get(&body)?;
+        result
+            .sheet_rules
+            .get(&state.value.rules)
+            .map(|rules| rules.value.thickness)
+    }
+
+    /// The bodies a component's computed Volume, Area and Mass count
+    /// (mitcad#4789): its own and those of every occurrence below it, at
+    /// every depth, each placement once (a component placed twice counts
+    /// twice), linked components' included, hidden ones too (a total of
+    /// the design, not of the view). Each with the occurrence path from
+    /// the root its material is looked up by (none for the root's own
+    /// bodies), as Physical Properties takes them: a machined occurrence
+    /// counts its pieces, a linked design's envelope its shared body.
+    /// The component's first placement stands for it; a component placed
+    /// nowhere counts its own bodies alone.
+    fn counted_bodies(&self, c: ComponentUid) -> Vec<(BodyUid, Option<Vec<OccurrenceUid>>)> {
+        let assembly = self.assembly();
+        let Ok(placed) = crate::links::first_path(assembly, c, None) else {
+            return self
+                .component_bodies(c)
+                .into_iter()
+                .map(|body| (body, None))
+                .collect();
+        };
+        let machined = &self.result.machined;
+        let bodies = |path: &[OccurrenceUid], component: ComponentUid| {
+            machined.shown(path, self.component_bodies(component))
+        };
+        // Where the bodies are placed does not change what they measure.
+        assembly
+            .instances_at(
+                &|_| crate::transform::Transform::IDENTITY,
+                &self.result.joints.flexed,
+                &bodies,
+            )
+            .into_iter()
+            .filter(|i| i.path.starts_with(&placed))
+            .map(|i| (i.body, (!i.path.is_empty()).then_some(i.path)))
+            .collect()
+    }
+
+    /// A component's computed values: its volume, area and mass (its
+    /// bodies and those of the occurrences below it, mitcad#4789,
+    /// [`Document::counted_bodies`]), a BUILD member's length and its Kind
+    /// (mitcad#1980), its sheet metal bodies' thickness (mitcad#4504).
     fn component_computed_values(
         &self,
         c: ComponentUid,
@@ -735,18 +923,43 @@ impl<K: Kernel> Document<K> {
     ) {
         let number = PropertyValue::Number;
         let mut volume = 0.0;
+        let mut area = 0.0;
         let mut kg = 0.0;
         let mut measured = 0;
         let mut without_material = 0;
+        // Its own sheet metal bodies' thicknesses (mitcad#4504): one when
+        // they all have the same.
+        let mut thicknesses: Vec<f64> = Vec::new();
+        // The design's bodies, each measured once however often it is
+        // placed; bodies of imports in progress are no bodies of the
+        // design.
+        let mut shapes: HashMap<BodyUid, (&K::Shape, Option<MassProperties>)> = HashMap::new();
         for body in self.bodies() {
-            if self.body_component(body.uid) != Some(c) {
-                continue;
+            if self.body_component(body.uid) == Some(c)
+                && let Some(thickness) = self.sheet_thickness(body.uid)
+                && !thicknesses.iter().any(|t| (t - thickness).abs() < 1e-9)
+            {
+                thicknesses.push(thickness);
             }
-            let Ok(mass) = self.kernel().mass_properties(body.shape) else {
+            shapes.insert(body.uid, (body.shape, None));
+        }
+        for (body, path) in self.counted_bodies(c) {
+            let Some((shape, measure)) = shapes.get_mut(&body) else {
                 continue;
             };
-            let (material, source) = self.body_material(body.uid, None);
+            let mass = match *measure {
+                Some(mass) => mass,
+                None => match self.kernel().mass_properties(*shape) {
+                    Ok(mass) => {
+                        *measure = Some(mass);
+                        mass
+                    }
+                    Err(_) => continue,
+                },
+            };
+            let (material, source) = self.body_material(body, path.as_deref());
             volume += mass.volume;
+            area += mass.area;
             if source == MaterialSource::Default {
                 without_material += 1;
             } else {
@@ -757,7 +970,8 @@ impl<K: Kernel> Document<K> {
         if measured > 0 {
             let s = Source::Computed;
             push(COMPUTED_SET, "Volume", BaseType::Volume, number(volume), s);
-            // No mass while a body has no material (mitcad#1817).
+            push(COMPUTED_SET, "Area", BaseType::Area, number(area), s);
+            // No mass while a counted body has no material (mitcad#1817).
             if without_material == 0 {
                 push(COMPUTED_SET, "Mass", BaseType::Mass, number(kg), s);
             }
@@ -770,6 +984,15 @@ impl<K: Kernel> Document<K> {
                 BaseType::Length,
                 number(length.1),
                 s,
+            );
+        }
+        if let [thickness] = thicknesses.as_slice() {
+            push(
+                COMPUTED_SET,
+                "Thickness",
+                BaseType::Length,
+                number(*thickness),
+                Source::Computed,
             );
         }
         push(
@@ -874,6 +1097,10 @@ impl<K: Kernel> Document<K> {
         let mut shown: Vec<ShownProperty> = Vec::new();
         for group in self.state.properties.sets(owner) {
             for property in &group.properties {
+                // A value that refers to other values, filled in
+                // (mitcad#4504); a number's parameter reference with the
+                // property's own decimals and unit (mitcad#5434).
+                let filled = self.filled_property(owner, property, ValueStyle::SHOWN);
                 shown.push(ShownProperty {
                     set: group.name.clone(),
                     property: property.clone(),
@@ -882,6 +1109,7 @@ impl<K: Kernel> Document<K> {
                     overrides: false,
                     library: None,
                     library_source: Source::Library,
+                    filled,
                 });
             }
         }
@@ -963,13 +1191,23 @@ impl<K: Kernel> Document<K> {
             .as_deref()
             .or_else(|| own.and_then(|t| t.unit.as_deref()));
         let text = |v: &PropertyValue| format_value(base, v, unit, label);
+        // A value that refers to other values shows them filled in
+        // (mitcad#4504); a number or quantity with its own or the design's
+        // decimals, grouped by three when the design says so (mitcad#4791).
+        let shown_text = match &shown.filled {
+            Some(filled) => filled.text.clone(),
+            None => {
+                self.state
+                    .value_text(base, &p.value, p.decimals, unit, label, ValueStyle::SHOWN)
+            }
+        };
         let mut value = json!({
             "set": shown.set,
             "key": p.key,
             "type": p.ty,
             "base": base.as_str(),
             "value": p.value.to_json(),
-            "text": text(&p.value),
+            "text": shown_text,
             "source": p.source.as_str(),
             "read_only": shown.read_only,
             "inherited": shown.inherited,
@@ -983,6 +1221,30 @@ impl<K: Kernel> Document<K> {
                     value["unit"] = json!(label);
                 }
             }
+        }
+        // The value as written, and the names it refers to that name
+        // nothing (mitcad#4504).
+        if let Some(filled) = &shown.filled {
+            value["written"] = json!(text(&p.value));
+            if !filled.missing.is_empty() {
+                value["missing"] = json!(filled.missing);
+            }
+            // Also a number's parameter whose unit does not fit
+            // (mitcad#5434).
+            if let Some(warning) = filled_warning(filled) {
+                value["warning"] = json!(warning);
+            }
+        } else {
+            // A number shown rounded or grouped (mitcad#4791) is edited as
+            // its value, ungrouped.
+            let plain = text(&p.value);
+            if plain != value["text"] {
+                value["edit_text"] = json!(plain);
+            }
+        }
+        // Its own decimals (mitcad#4791).
+        if let Some(decimals) = p.decimals {
+            value["decimals"] = json!(decimals);
         }
         // What the source gave, where the value differs from it.
         if let Some(imported) = &p.imported {
@@ -1145,7 +1407,53 @@ impl<K: Kernel> Document<K> {
             .find(|s| {
                 same_name(&s.property.key, name) && set.is_none_or(|set| same_name(set, &s.set))
             })
-            .and_then(|s| self.property_json(s)["text"].as_str().map(str::to_owned))
+            .map(|s| self.shown_text(owner, s, ValueStyle::SHOWN))
+    }
+
+    /// [`Document::owner_property_text`] with its numbers never grouped
+    /// (mitcad#4791): what a bill of materials' CSV export writes.
+    pub fn owner_property_text_plain(&self, owner: PropertyOwner, key: &str) -> Option<String> {
+        let (set, name) = set_and_key(key);
+        self.level_properties(owner, false, None)
+            .iter()
+            .filter(|s| !s.read_only)
+            .find(|s| {
+                same_name(&s.property.key, name) && set.is_none_or(|set| same_name(set, &s.set))
+            })
+            .map(|s| self.shown_text(owner, s, ValueStyle::PLAIN))
+    }
+
+    /// A shown property's value of `owner`'s level as text in `style`
+    /// (mitcad#4791): a value that refers to others filled in
+    /// (mitcad#4504); a number or quantity with its own decimals, else a
+    /// mass, area or volume with the design's; a number with the style's
+    /// separator, grouped by three when the style and the design's
+    /// Thousands separator say so; a text, a whole number or a yes/no as
+    /// it is.
+    fn shown_text(&self, owner: PropertyOwner, shown: &ShownProperty, style: ValueStyle) -> String {
+        let p = &shown.property;
+        if let Some(filled) = &shown.filled {
+            return if style == ValueStyle::SHOWN {
+                filled.text.clone()
+            } else {
+                self.filled_property(owner, p, style)
+                    .map_or_else(|| filled.text.clone(), |f| f.text)
+            };
+        }
+        let store = &self.state.properties;
+        let base = store.base_of(&p.ty).unwrap_or(BaseType::Text);
+        let label = p
+            .unit
+            .as_deref()
+            .or_else(|| store.own_type(&p.ty).and_then(|t| t.unit.as_deref()));
+        self.state.value_text(
+            base,
+            &p.value,
+            p.decimals,
+            self.property_unit(&p.ty),
+            label,
+            style,
+        )
     }
 
     /// A component's standing rows (mitcad#2138): `Part number` and
@@ -1178,6 +1486,7 @@ impl<K: Kernel> Document<K> {
                 overrides: false,
                 library: None,
                 library_source: Source::Library,
+                filled: None,
             };
             let mut value = self.property_json(&shown);
             value["standing"] = json!(true);
@@ -1254,7 +1563,17 @@ impl<K: Kernel> Document<K> {
                 }
                 let base = store.base_of(&p.ty).unwrap_or(BaseType::Text);
                 let unit = self.property_unit(&p.ty);
-                if !filter.matches(base, &p.value, unit, &context) {
+                // A value that refers to others by what it shows
+                // (mitcad#4504); a number's parameter reference by the
+                // parameter's value (mitcad#5434).
+                let filled = match self.state.number_reference(p) {
+                    Some(NumberReference::Value(v)) => Some(PropertyValue::Number(v)),
+                    _ => shown
+                        .filled
+                        .as_ref()
+                        .map(|f| PropertyValue::Text(f.text.clone())),
+                };
+                if !filter.matches(base, filled.as_ref().unwrap_or(&p.value), unit, &context) {
                     continue;
                 }
                 let mut found = self.property_level_header(owner);
@@ -1288,7 +1607,9 @@ impl<K: Kernel> Document<K> {
     }
 
     /// The text of a component's property for a parts list column: `key`
-    /// is `Key` or `Set/Key`; stored, library and computed values alike.
+    /// is `Key` or `Set/Key`; stored, library and computed values alike,
+    /// as Property Sets shows them (own decimals, the design's decimals,
+    /// grouped by three when the design says so, mitcad#4791).
     pub fn component_property_text(
         &self,
         component: ComponentUid,
@@ -1296,6 +1617,18 @@ impl<K: Kernel> Document<K> {
         key: &str,
     ) -> Option<String> {
         self.component_property_of(component, Some(row), key)
+    }
+
+    /// [`Document::component_property_text`] with its numbers never
+    /// grouped (mitcad#4791): what a bill of materials' CSV export writes,
+    /// so that a spreadsheet reads them as numbers.
+    pub fn component_property_text_plain(
+        &self,
+        component: ComponentUid,
+        row: &PartsListRow,
+        key: &str,
+    ) -> Option<String> {
+        self.component_property_with(component, Some(row), key, ValueStyle::PLAIN)
     }
 
     /// [`Document::component_property_text`] as a drawing's parts list
@@ -1311,27 +1644,23 @@ impl<K: Kernel> Document<K> {
         key: &str,
         separator: DecimalSeparator,
     ) -> Option<String> {
-        self.component_property_with(
-            component,
-            Some(row),
-            key,
-            self.physical_decimals(),
-            separator,
-        )
+        self.component_property_with(component, Some(row), key, ValueStyle::shown(separator))
     }
 
     /// A mass in kilograms as the design's properties write it (its mass
     /// unit), for a drawing's title block (mitcad#707 phase 4): with the
     /// design's decimals of physical quantities when it has them
-    /// (mitcad#3189) and the drawing's decimal `separator` (mitcad#4118).
+    /// (mitcad#3189), the drawing's decimal `separator` (mitcad#4118) and
+    /// its digits grouped by three when the design says so (mitcad#4791).
     pub fn mass_text(&self, kg: f64, separator: DecimalSeparator) -> String {
-        separator.write(&format_value_with_decimals(
+        self.state.value_text(
             BaseType::Mass,
             &PropertyValue::Number(kg),
+            None,
             self.property_unit(BaseType::Mass.as_str()),
             None,
-            self.physical_decimals(),
-        ))
+            ValueStyle::shown(separator),
+        )
     }
 
     /// [`Document::component_property_of`] as a drawing's title block
@@ -1345,7 +1674,7 @@ impl<K: Kernel> Document<K> {
         key: &str,
         separator: DecimalSeparator,
     ) -> Option<String> {
-        self.component_property_with(component, None, key, self.physical_decimals(), separator)
+        self.component_property_with(component, None, key, ValueStyle::shown(separator))
     }
 
     /// [`Document::component_stored_property`] as a drawing's title block
@@ -1358,43 +1687,35 @@ impl<K: Kernel> Document<K> {
         key: &str,
         separator: DecimalSeparator,
     ) -> Option<String> {
-        self.component_level_text_with(
-            component,
-            None,
-            key,
-            false,
-            self.physical_decimals(),
-            separator,
-        )
+        self.component_level_text_with(component, None, key, false, ValueStyle::shown(separator))
     }
 
     /// The text of a component's property, `Key` or `Set/Key`: stored,
-    /// library and computed values alike; its parts list row looked up
-    /// when not given (a drawing's title block, mitcad#707 phase 4).
+    /// library and computed values alike, as Property Sets shows them;
+    /// its parts list row looked up when not given (a drawing's title
+    /// block, mitcad#707 phase 4).
     pub fn component_property_of(
         &self,
         component: ComponentUid,
         row: Option<&PartsListRow>,
         key: &str,
     ) -> Option<String> {
-        self.component_property_with(component, row, key, None, DecimalSeparator::Point)
+        self.component_property_with(component, row, key, ValueStyle::SHOWN)
     }
 
-    /// [`Document::component_property_of`] with a mass, area or volume
-    /// number given `decimals` (none: its text as the queries give it),
-    /// a number value written with `separator`.
+    /// [`Document::component_property_of`] with its numbers in `style`
+    /// (mitcad#4791).
     fn component_property_with(
         &self,
         component: ComponentUid,
         row: Option<&PartsListRow>,
         key: &str,
-        decimals: Option<u8>,
-        separator: DecimalSeparator,
+        style: ValueStyle,
     ) -> Option<String> {
         let (set, name) = set_and_key(key);
         let computed = set.is_none_or(|s| same_name(s, COMPUTED_SET))
             && COMPUTED_KEYS.iter().any(|k| same_name(k, name));
-        self.component_level_text_with(component, row, key, computed, decimals, separator)
+        self.component_level_text_with(component, row, key, computed, style)
     }
 
     /// The text of a component's own property, `Key` or `Set/Key`: stored
@@ -1412,53 +1733,30 @@ impl<K: Kernel> Document<K> {
         key: &str,
         computed: bool,
     ) -> Option<String> {
-        self.component_level_text_with(component, row, key, computed, None, DecimalSeparator::Point)
+        self.component_level_text_with(component, row, key, computed, ValueStyle::SHOWN)
     }
 
-    /// [`Document::component_level_text`] with a mass, area or volume
-    /// number given `decimals` (none: its text as the queries give it);
-    /// a number value written with a drawing's decimal `separator`
-    /// (mitcad#4118), a text, a whole number or a yes/no as it is.
+    /// [`Document::component_level_text`] with its numbers in `style`
+    /// ([`Document::shown_text`]): a drawing's decimal separator
+    /// (mitcad#4118), grouped or not (mitcad#4791); a value that refers to
+    /// others filled in with them (mitcad#4504); a text, a whole number or
+    /// a yes/no as it is.
     fn component_level_text_with(
         &self,
         component: ComponentUid,
         row: Option<&PartsListRow>,
         key: &str,
         computed: bool,
-        decimals: Option<u8>,
-        separator: DecimalSeparator,
+        style: ValueStyle,
     ) -> Option<String> {
         let (set, name) = set_and_key(key);
         let owner = PropertyOwner::Component(component);
-        let store = &self.state.properties;
         self.level_properties(owner, computed, row)
             .iter()
             .find(|s| {
                 same_name(&s.property.key, name) && set.is_none_or(|set| same_name(set, &s.set))
             })
-            .map(|s| {
-                let p = &s.property;
-                let base = store.base_of(&p.ty).unwrap_or(BaseType::Text);
-                let text = match (&p.value, decimals) {
-                    (PropertyValue::Number(_), Some(_)) if is_physical_quantity(base) => {
-                        format_value_with_decimals(
-                            base,
-                            &p.value,
-                            self.property_unit(&p.ty),
-                            None,
-                            decimals,
-                        )
-                    }
-                    _ => self.property_json(s)["text"]
-                        .as_str()
-                        .unwrap_or("")
-                        .to_owned(),
-                };
-                match p.value {
-                    PropertyValue::Number(_) => separator.write(&text),
-                    _ => text,
-                }
-            })
+            .map(|s| self.shown_text(owner, s, style))
     }
 
     /// What a BUILD part's lists show of it, as properties to store in the

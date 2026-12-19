@@ -27,6 +27,16 @@
 //! one of the file's outlines near it, all of them lines and polynomial
 //! B-splines of degree three at most (exact Bézier pieces), and at least
 //! one lies beyond the geometric tolerance from the installed font's.
+//!
+//! A text whose font is not installed (mitcad#5030: a font of another
+//! system) is laid out with the substitute font, whose letters stand
+//! elsewhere and are shaped otherwise: no file outline lies near them. Its
+//! contours take the file's outlines about the text by their order along
+//! it instead ([`in_order_counterparts`]): the glyphs in turn, each with as
+//! many letters' pieces (an outline with its counters) as its own contours
+//! make. In the substitute glyphs' frames the file's letters are laid out
+//! where the file has them, as above, so the text is drawn with the file's
+//! letters whatever fonts the computer has.
 
 use mitcad_model::kernel::FontGlyphs;
 use mitcad_model::sketch::geometry::Curve2;
@@ -370,6 +380,403 @@ pub(crate) fn counterparts(
     Some(found)
 }
 
+/// How far beyond the substitute font's letters (mitcad#5030) the file's
+/// may lie and still be the text's: this share of the text's height, plus
+/// [`SUBSTITUTE_STRETCH`] of the substitute text's extent (another font's
+/// advances lay the letters out shorter or longer).
+const SUBSTITUTE_REACH: f64 = 2.0;
+
+/// See [`SUBSTITUTE_REACH`].
+const SUBSTITUTE_STRETCH: f64 = 0.25;
+
+/// The largest ratio of the areas of a file's letter contour and the
+/// substitute font's contour it stands for: another font's letters, the
+/// same characters at the same height.
+const AREA_RATIO: f64 = 3.0;
+
+/// The most contours of one glyph matched by their places (all their
+/// orders are tried).
+const MAX_PERMUTED: usize = 6;
+
+/// A closed outline as points along it, with its signed area and the
+/// middle of its bounds.
+struct Ring {
+    points: Vec<[f64; 2]>,
+    area: f64,
+    centre: [f64; 2],
+}
+
+fn ring(points: Vec<[f64; 2]>) -> Ring {
+    let n = points.len();
+    let area = (0..n)
+        .map(|i| {
+            let (a, b) = (points[i], points[(i + 1) % n]);
+            a[0] * b[1] - b[0] * a[1]
+        })
+        .sum::<f64>()
+        / 2.0;
+    let (lo, hi) = bounds(&points);
+    Ring {
+        centre: [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0],
+        points,
+        area,
+    }
+}
+
+/// Whether a point lies inside a closed polygon (even-odd).
+fn inside(p: [f64; 2], polygon: &[[f64; 2]]) -> bool {
+    let n = polygon.len();
+    (0..n)
+        .filter(|&i| {
+            let (a, b) = (polygon[i], polygon[(i + 1) % n]);
+            (a[1] > p[1]) != (b[1] > p[1])
+                && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+        })
+        .count()
+        % 2
+        == 1
+}
+
+/// Letters' pieces: each outer outline's index with the indices of the
+/// counters directly inside it.
+type LetterParts = Vec<(usize, Vec<usize>)>;
+
+/// The letters' pieces of a set of closed outlines: each outline that is
+/// no counter (inside an even number of the others) with the counters
+/// directly inside it, as indices into `rings`. None where an outline lies
+/// in another oddly (outlines that cross).
+fn letter_parts(rings: &[&Ring]) -> Option<LetterParts> {
+    // Each ring's innermost container (the smallest one around its first
+    // point) and how many contain it.
+    let mut parent: Vec<Option<usize>> = Vec::with_capacity(rings.len());
+    let mut depth: Vec<usize> = Vec::with_capacity(rings.len());
+    for (i, r) in rings.iter().enumerate() {
+        let probe = *r.points.first()?;
+        let around: Vec<usize> = (0..rings.len())
+            .filter(|&j| j != i && inside(probe, &rings[j].points))
+            .collect();
+        depth.push(around.len());
+        parent.push(around.into_iter().min_by(|&a, &b| {
+            rings[a]
+                .area
+                .abs()
+                .partial_cmp(&rings[b].area.abs())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        }));
+    }
+    let mut parts: LetterParts = depth
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| *d % 2 == 0)
+        .map(|(i, _)| (i, Vec::new()))
+        .collect();
+    for (i, (d, p)) in depth.iter().zip(&parent).enumerate() {
+        if d % 2 == 1 {
+            let p = (*p)?;
+            if depth[p] + 1 != *d {
+                return None;
+            }
+            parts.iter_mut().find(|(o, _)| *o == p)?.1.push(i);
+        }
+    }
+    Some(parts)
+}
+
+/// Where a point lies along a polyline: the length along it to the point's
+/// foot, before its start and past its end along its first and last
+/// segments.
+fn along(p: [f64; 2], line: &[[f64; 2]]) -> f64 {
+    if line.len() < 2 {
+        return 0.0;
+    }
+    let last = line.len() - 2;
+    let mut best = (f64::INFINITY, 0.0);
+    let mut run = 0.0;
+    for (i, w) in line.windows(2).enumerate() {
+        let (a, b) = (w[0], w[1]);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let len = d[0].hypot(d[1]);
+        let mut t = if len > 0.0 {
+            ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (len * len)
+        } else {
+            0.0
+        };
+        if i > 0 {
+            t = t.max(0.0);
+        }
+        if i < last {
+            t = t.min(1.0);
+        }
+        let foot = [a[0] + t * d[0], a[1] + t * d[1]];
+        let off = dist(p, foot);
+        if off < best.0 {
+            best = (off, run + t * len);
+        }
+        run += len;
+    }
+    best.1
+}
+
+/// The order of `theirs` that puts each next to the one of `ours` at the
+/// same index, by their places relative to their own groups' middles
+/// (`our_middle`, `their_middle`): the order of the least sum of
+/// distances, all of them tried. None for more than [`MAX_PERMUTED`] or
+/// lists of other lengths.
+fn by_places(
+    ours: &[[f64; 2]],
+    our_middle: [f64; 2],
+    theirs: &[[f64; 2]],
+    their_middle: [f64; 2],
+) -> Option<Vec<usize>> {
+    let n = ours.len();
+    if n != theirs.len() || n > MAX_PERMUTED {
+        return None;
+    }
+    let rel = |p: [f64; 2], m: [f64; 2]| [p[0] - m[0], p[1] - m[1]];
+    let mut order: Vec<usize> = (0..n).collect();
+    let mut best: Option<(f64, Vec<usize>)> = None;
+    // Every order (Heap's algorithm).
+    let mut c = vec![0usize; n];
+    let mut consider = |order: &[usize]| {
+        let sum: f64 = (0..n)
+            .map(|i| {
+                dist(
+                    rel(ours[i], our_middle),
+                    rel(theirs[order[i]], their_middle),
+                )
+            })
+            .sum();
+        if best.as_ref().is_none_or(|(s, _)| sum < *s) {
+            best = Some((sum, order.to_vec()));
+        }
+    };
+    consider(&order);
+    let mut i = 1;
+    while i < n {
+        if c[i] < i {
+            if i % 2 == 0 {
+                order.swap(0, i);
+            } else {
+                order.swap(c[i], i);
+            }
+            consider(&order);
+            c[i] += 1;
+            i = 1;
+        } else {
+            c[i] = 0;
+            i += 1;
+        }
+    }
+    best.map(|(_, o)| o)
+}
+
+/// The middle of the bounds of points.
+fn middle(points: &[[f64; 2]]) -> [f64; 2] {
+    let (lo, hi) = bounds(points);
+    [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0]
+}
+
+/// Whether two areas are near enough in size ([`AREA_RATIO`]).
+fn alike(a: f64, b: f64) -> bool {
+    let (a, b) = (a.abs(), b.abs());
+    a > 0.0 && b > 0.0 && a <= AREA_RATIO * b && b <= AREA_RATIO * a
+}
+
+/// The file's outline of each placed contour, as [`counterparts`] gives
+/// them, for a text whose font is not installed (mitcad#5030): the
+/// substitute font's letters stand elsewhere and are shaped otherwise, so
+/// no outline lies near its contour. The file's letters are those of the
+/// outlines about the substitute text (within [`SUBSTITUTE_REACH`]), taken
+/// in their order along the text (along the line through the substitute
+/// glyphs' middles): each glyph takes as many letters' pieces as its own
+/// contours make (an outline with its counters), in that order, each piece
+/// its own by its place in the glyph and each counter by its place in the
+/// piece. None where the counts differ anywhere, or a piece's area is not
+/// near its counterpart's ([`AREA_RATIO`]); the trace says which, with the
+/// places and areas of both sides' contours (mitcad#5104).
+pub(crate) fn in_order_counterparts(
+    contours: &[PlacedContour],
+    outlines: &[Outline],
+    height: f64,
+) -> Option<Vec<(usize, f64)>> {
+    match in_order(contours, outlines, height) {
+        Ok(found) => Some(found),
+        Err(why) => {
+            if crate::tracing() {
+                eprintln!("import:   the file's letters not matched in order: {why}");
+            }
+            None
+        }
+    }
+}
+
+/// A ring's place and size for the trace: the middle of its bounds, its
+/// signed area and its bounds (mm).
+fn ring_text(r: &Ring) -> String {
+    let (lo, hi) = bounds(&r.points);
+    format!(
+        "[{:.4}, {:.4}] area {:.5} within [{:.4}, {:.4}]..[{:.4}, {:.4}]",
+        r.centre[0], r.centre[1], r.area, lo[0], lo[1], hi[0], hi[1]
+    )
+}
+
+/// [`in_order_counterparts`], with why it finds none.
+fn in_order(
+    contours: &[PlacedContour],
+    outlines: &[Outline],
+    height: f64,
+) -> Result<Vec<(usize, f64)>, String> {
+    let ours: Vec<Ring> = contours
+        .iter()
+        .map(|c| ring(contour_points(&c.parts)))
+        .collect();
+    // The glyphs' contours, in the text's order.
+    let mut glyphs: std::collections::BTreeMap<u32, Vec<usize>> = std::collections::BTreeMap::new();
+    for (i, c) in contours.iter().enumerate() {
+        let mitcad_model::topo::CurveId::Glyph { glyph, .. } = c.id else {
+            return Err(format!("contour {i} is no glyph's"));
+        };
+        glyphs.entry(glyph).or_default().push(i);
+    }
+    let everything: Vec<[f64; 2]> = ours.iter().flat_map(|r| r.points.clone()).collect();
+    if everything.is_empty() {
+        return Err("the text has no contour".to_owned());
+    }
+    let (lo, hi) = bounds(&everything);
+    let reach = SUBSTITUTE_REACH * height + SUBSTITUTE_STRETCH * dist(lo, hi);
+    let all: Vec<Ring> = outlines.iter().map(|o| ring(outline_points(o))).collect();
+    // Both sides' contours, for a trace of why they do not match.
+    let sides = || {
+        let mut text = format!(
+            "the text within [{:.4}, {:.4}]..[{:.4}, {:.4}], reach {reach:.4}; its contours:",
+            lo[0], lo[1], hi[0], hi[1]
+        );
+        for (i, c) in contours.iter().enumerate() {
+            let glyph = match c.id {
+                mitcad_model::topo::CurveId::Glyph { glyph, .. } => glyph.to_string(),
+                _ => "-".to_owned(),
+            };
+            text.push_str(&format!(" #{i} glyph {glyph} {};", ring_text(&ours[i])));
+        }
+        text.push_str(" the file's outlines:");
+        for (i, r) in all.iter().enumerate() {
+            text.push_str(&format!(" #{i} {};", ring_text(r)));
+        }
+        text
+    };
+    let theirs: Vec<(usize, &Ring)> = all
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| {
+            let (l, h) = bounds(&r.points);
+            (0..2).all(|a| l[a] >= lo[a] - reach && h[a] <= hi[a] + reach)
+        })
+        .collect();
+    let their_rings: Vec<&Ring> = theirs.iter().map(|(_, r)| *r).collect();
+    let Some(mut their_parts) = letter_parts(&their_rings) else {
+        return Err(format!(
+            "the file's outlines about the text cross ({})",
+            sides()
+        ));
+    };
+    // Each glyph's pieces (indices into `ours`) and its middle.
+    let mut our_glyphs: Vec<(LetterParts, [f64; 2])> = Vec::new();
+    for (glyph, list) in &glyphs {
+        let rings: Vec<&Ring> = list.iter().map(|&i| &ours[i]).collect();
+        let Some(parts) = letter_parts(&rings) else {
+            return Err(format!("the contours of glyph {glyph} cross ({})", sides()));
+        };
+        let parts: LetterParts = parts
+            .into_iter()
+            .map(|(o, holes)| (list[o], holes.into_iter().map(|h| list[h]).collect()))
+            .collect();
+        let points: Vec<[f64; 2]> = list.iter().flat_map(|&i| ours[i].points.clone()).collect();
+        our_glyphs.push((parts, middle(&points)));
+    }
+    let count: usize = our_glyphs.iter().map(|(parts, _)| parts.len()).sum();
+    if count != their_parts.len() {
+        return Err(format!(
+            "the text's glyphs make {count} letters' pieces, the file's {} outlines within \
+             reach of {} make {} ({})",
+            theirs.len(),
+            all.len(),
+            their_parts.len(),
+            sides()
+        ));
+    }
+    let path: Vec<[f64; 2]> = our_glyphs.iter().map(|(_, m)| *m).collect();
+    their_parts.sort_by(|a, b| {
+        along(their_rings[a.0].centre, &path)
+            .partial_cmp(&along(their_rings[b.0].centre, &path))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let mut found: Vec<Option<(usize, f64)>> = vec![None; contours.len()];
+    let mut pair = |our: usize, their: usize| -> Result<(), String> {
+        let (o, t) = (&ours[our], their_rings[their]);
+        if found[our].is_some() {
+            return Err(format!("contour {our} paired twice"));
+        }
+        if !alike(o.area, t.area) {
+            return Err(format!(
+                "contour {our}'s area {:.5} and the file's outline {}'s {:.5} differ more than \
+                 {AREA_RATIO} times",
+                o.area, theirs[their].0, t.area
+            ));
+        }
+        found[our] = Some((theirs[their].0, apart(&o.points, &t.points)));
+        Ok(())
+    };
+    let mut next = 0;
+    for (g, (parts, _)) in our_glyphs.iter().enumerate() {
+        let run = &their_parts[next..next + parts.len()];
+        next += parts.len();
+        let our_centres: Vec<[f64; 2]> = parts.iter().map(|(o, _)| ours[*o].centre).collect();
+        let their_centres: Vec<[f64; 2]> =
+            run.iter().map(|(o, _)| their_rings[*o].centre).collect();
+        let Some(order) = by_places(
+            &our_centres,
+            middle(&our_centres),
+            &their_centres,
+            middle(&their_centres),
+        ) else {
+            return Err(format!(
+                "glyph {g} (counted from 0) has {} pieces, which have no order among the \
+                 file's ({})",
+                parts.len(),
+                sides()
+            ));
+        };
+        for (k, (our_outer, our_holes)) in parts.iter().enumerate() {
+            let (their_outer, their_holes) = &run[order[k]];
+            pair(*our_outer, *their_outer).map_err(|e| format!("{e} ({})", sides()))?;
+            let a: Vec<[f64; 2]> = our_holes.iter().map(|h| ours[*h].centre).collect();
+            let b: Vec<[f64; 2]> = their_holes.iter().map(|h| their_rings[*h].centre).collect();
+            let Some(holes) = by_places(
+                &a,
+                ours[*our_outer].centre,
+                &b,
+                their_rings[*their_outer].centre,
+            ) else {
+                return Err(format!(
+                    "contour {our_outer} has {} counters, the file's outline {} has {} ({})",
+                    a.len(),
+                    theirs[*their_outer].0,
+                    b.len(),
+                    sides()
+                ));
+            };
+            for (j, h) in our_holes.iter().enumerate() {
+                pair(*h, their_holes[holes[j]]).map_err(|e| format!("{e} ({})", sides()))?;
+            }
+        }
+    }
+    found
+        .into_iter()
+        .enumerate()
+        .map(|(i, f)| f.ok_or_else(|| format!("contour {i} has no counterpart")))
+        .collect()
+}
+
 /// The signed area of an outline's control polygon (positive
 /// counter-clockwise): its direction.
 fn turning(outline: &[Piece]) -> f64 {
@@ -605,8 +1012,9 @@ impl<K: crate::ImportKernel> crate::Importer<'_, K> {
     /// font draws them beyond the geometric tolerance from the file's, read
     /// from the history's state after the item in the planes of
     /// [`letter_planes`] (the face the extrusion starts from is in the
-    /// replay by now). The sketch is edited so; the note for the item's
-    /// report when a text changed.
+    /// replay by now). A text whose font is not installed takes them
+    /// always, matched by their order along it (mitcad#5030). The sketch
+    /// is edited so; the note for the item's report when a text changed.
     pub(crate) fn file_letters(
         &mut self,
         index: i64,
@@ -615,32 +1023,7 @@ impl<K: crate::ImportKernel> crate::Importer<'_, K> {
         if !self.oracle.enabled {
             return None;
         }
-        let named = d.other.get("_f3d_text_profiles")?;
-        let sketch = d.profile.iter().flatten().find_map(|r| match r {
-            mitcad_dump::Reference::Profile(p) => p.sketch_timeline_index.flatten(),
-            _ => None,
-        })?;
-        let info = self.sketches.get(&sketch)?;
-        let uid = info.uid;
-        let numbers: Vec<u32> = named["texts"]
-            .as_array()?
-            .iter()
-            .filter_map(|t| info.ids.get(t.as_str()?))
-            .filter_map(|n| n.strip_prefix('t')?.parse::<u32>().ok())
-            .collect();
-        let mitcad_model::FeatureDef::Sketch(def) = &self.doc.feature(uid)?.def else {
-            return None;
-        };
-        let texts: Vec<SketchText> = def
-            .texts
-            .iter()
-            .filter(|t| numbers.contains(&t.id.0))
-            .filter(|t| t.glyphs.is_none() && t.code.is_none() && t.font_file.is_none())
-            .cloned()
-            .collect();
-        if texts.is_empty() {
-            return None;
-        }
+        let (uid, numbers, texts) = self.extruded_texts(d)?;
         let output = self.doc.sketch_output(uid)?;
         let (frame, solved) = (output.frame, output.solved.clone());
         let planes = letter_planes(d, self.start_face_offset(d, &frame));
@@ -652,13 +1035,19 @@ impl<K: crate::ImportKernel> crate::Importer<'_, K> {
         let mut own: Vec<(mitcad_model::EntityUid, StoredGlyphs)> = Vec::new();
         let mut cut: Vec<(f64, Vec<Outline>)> = Vec::new();
         let mut edges: Option<Vec<Curve3>> = None;
+        // Texts whose font is not installed that took the file's letters.
+        let mut substituted = 0;
         for t in &texts {
             let n = t.id.0;
+            // A font that is not installed lays the text out with the
+            // substitute font (mitcad#5030): its letters are matched with
+            // the file's by their order along the text.
             let installed = match mitcad_model::sketch::def::installed_glyphs(t, self.doc.kernel())
             {
-                Ok(Some(g)) if !g.fallback => g,
+                Ok(Some(g)) => g,
                 _ => continue,
             };
+            let substitute = installed.fallback;
             let Ok(contours) = installed_contours(t, &installed, &solved.points, &solved.curves)
             else {
                 continue;
@@ -684,7 +1073,12 @@ impl<K: crate::ImportKernel> crate::Importer<'_, K> {
                         cut.len() - 1
                     }
                 };
-                if let Some(f) = counterparts(&contours, &cut[k].1, near(t.height)) {
+                let pairs = if substitute {
+                    in_order_counterparts(&contours, &cut[k].1, t.height)
+                } else {
+                    counterparts(&contours, &cut[k].1, near(t.height))
+                };
+                if let Some(f) = pairs {
                     found = Some((k, f));
                     break;
                 }
@@ -699,10 +1093,15 @@ impl<K: crate::ImportKernel> crate::Importer<'_, K> {
             let worst = found.iter().map(|(_, d)| *d).fold(0.0, f64::max);
             if crate::tracing() {
                 eprintln!(
-                    "import: text t{n}: the file's letters, {offset:.4} mm off the sketch's plane, lie up to {worst:.4} mm from the installed font's"
+                    "import: text t{n}: the file's letters, {offset:.4} mm off the sketch's plane, lie up to {worst:.4} mm from the {} font's",
+                    if substitute {
+                        "substitute"
+                    } else {
+                        "installed"
+                    }
                 );
             }
-            if worst <= crate::refs::geometric_tolerance() {
+            if !substitute && worst <= crate::refs::geometric_tolerance() {
                 continue;
             }
             let matched = Matched {
@@ -718,7 +1117,10 @@ impl<K: crate::ImportKernel> crate::Importer<'_, K> {
                 &solved.curves,
                 limit,
             ) {
-                Ok(g) => own.push((t.id, g)),
+                Ok(g) => {
+                    substituted += usize::from(substitute);
+                    own.push((t.id, g));
+                }
                 Err(e) => {
                     if crate::tracing() {
                         eprintln!("import: text t{n}: the file's letters not taken: {e}");
@@ -741,6 +1143,9 @@ impl<K: crate::ImportKernel> crate::Importer<'_, K> {
             })
         });
         match edited {
+            Ok(_) if substituted == count => Some(format!(
+                "texts drawn with the file's own letters ({count}), their font not installed"
+            )),
             Ok(_) => Some(format!(
                 "texts drawn with the file's own letters ({count}), which the installed font \
                  draws otherwise"
@@ -752,6 +1157,60 @@ impl<K: crate::ImportKernel> crate::Importer<'_, K> {
                 None
             }
         }
+    }
+
+    /// The texts the extrusion `d` names in its profiles
+    /// (`_f3d_text_profiles`) that the installed fonts draw (no letters,
+    /// code or font file of their own): their sketch, their numbers and
+    /// them; None when there are none.
+    fn extruded_texts(
+        &self,
+        d: &mitcad_dump::ExtrudeDetail,
+    ) -> Option<(mitcad_model::FeatureUid, Vec<u32>, Vec<SketchText>)> {
+        let named = d.other.get("_f3d_text_profiles")?;
+        let sketch = d.profile.iter().flatten().find_map(|r| match r {
+            mitcad_dump::Reference::Profile(p) => p.sketch_timeline_index.flatten(),
+            _ => None,
+        })?;
+        let info = self.sketches.get(&sketch)?;
+        let uid = info.uid;
+        let numbers: Vec<u32> = named["texts"]
+            .as_array()?
+            .iter()
+            .filter_map(|t| info.ids.get(t.as_str()?))
+            .filter_map(|n| n.strip_prefix('t')?.parse::<u32>().ok())
+            .collect();
+        let mitcad_model::FeatureDef::Sketch(def) = &self.doc.feature(uid)?.def else {
+            return None;
+        };
+        let texts: Vec<SketchText> = def
+            .texts
+            .iter()
+            .filter(|t| numbers.contains(&t.id.0))
+            .filter(|t| t.glyphs.is_none() && t.code.is_none() && t.font_file.is_none())
+            .cloned()
+            .collect();
+        (!texts.is_empty()).then_some((uid, numbers, texts))
+    }
+
+    /// The fonts the texts of the extrusion `d` ask for that are not
+    /// installed, so that a substitute font's letters stand in for theirs
+    /// (mitcad#4196): their names, each once, in the order of the texts.
+    pub(crate) fn fonts_not_installed(&self, d: &mitcad_dump::ExtrudeDetail) -> Vec<String> {
+        let Some((_, _, texts)) = self.extruded_texts(d) else {
+            return Vec::new();
+        };
+        let mut fonts: Vec<String> = Vec::new();
+        for t in texts.iter().filter(|t| !t.font.trim().is_empty()) {
+            let substituted = matches!(
+                mitcad_model::sketch::def::installed_glyphs(t, self.doc.kernel()),
+                Ok(Some(g)) if g.fallback
+            );
+            if substituted && !fonts.contains(&t.font) {
+                fonts.push(t.font.clone());
+            }
+        }
+        fonts
     }
 
     /// The offset along the sketch's normal (`frame`) of the plane of the

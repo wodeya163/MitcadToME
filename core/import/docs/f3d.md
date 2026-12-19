@@ -12,7 +12,9 @@ Entry points:
   report.json] [--design <doc>] [--dump dump.json] [--no-verify]
   [--no-fallback] [--no-compare] [--time-limit S] [--hang-limit S]
   [--threads N] [--references DIR]... [--no-references] [--json]`;
-  `--bodies-only` imports the bodies without the history;
+  `--bodies-only` imports the bodies without the history; `--last-item N`
+  replays the timeline up to item N, the items after it taking the file's
+  bodies as after a stop (mitcad#4951);
 - the document command `{"cmd": "import_f3d", "path": …}` and
   `Document::import_f3d_timeline(path, json)`, implemented in
   `core/ffi/src/f3d_import.rs`;
@@ -41,6 +43,7 @@ Entry points:
 | `appearances.rs` | The file's appearances and physical materials on the replayed bodies and faces ([*Appearances and materials*](f3d-appearances.md#appearances-and-materials) below, mitcad#228). |
 | `scaffold.rs` | What the imports share (mitcad#583): the rewriting of the `$k` placeholders in a candidate's definitions (a placeholder is a whole `$k`, or `$k` followed by `:` or `.`; `$12` is the thirteenth feature, never the second followed by a 2), the core of a candidate (its definitions; the `.f3d` and FreeCAD candidates add their own fields) and the end of an import (notes on the timeline, one undo step; used by the FreeCAD and `.solidcraft` imports). |
 | `unchanged.rs` | Extrusions that changed nothing in the file and the earlier extrusion whose tool holds theirs, for a later mirror of them (mitcad#2711, [*Items that failed in the file*](f3d-history.md) in the history). |
+| `failed_dressups.rs` | Fillets and chamfers that failed in the file, skipped without evaluating their definitions, which cannot leave the bodies as they were (mitcad#5288, [*Items that failed in the file*](f3d-history.md) in the history). |
 
 ## Crashes
 
@@ -130,6 +133,16 @@ memory cannot be caught: a fillet with a strip 1e-4 wide did, hence the
   planes at tangency weights 1 and 2), and is held to the plain
   tolerance; a constant one with its decoded tangency weight counts its
   inputs as read. MitCad's quintic removed 19 % less than the file there.
+- A tangent (G1) fillet set of a constant radius or chord length whose
+  decoded tangency weight is not 1 comes with that `tangency_weight`
+  (mitcad#4862): the stored blends of such a set are not rolling balls but
+  the conic through the rolling ball's contact points, tangent to both
+  faces, whose middle weight is the weight times the circular arc's in
+  every section across the edge (a design's three blends of weight 2: each
+  section a degree-raised conic to 1e-5, its middle weight 2 sin(phi / 2)
+  within a few per cent, phi the angle the faces' tangents meet at). The
+  set's curvature byte is 0 there; the weight alone tells it. Held to the
+  plain tolerance; its inputs count as read with the weight decoded.
 - A chamfer's blend corner cuts the bevels across twice their largest
   distance from the vertex; where those cuts end in one plane, the plane
   closes the corner and cuts the faces between the bevels too, as the
@@ -140,7 +153,7 @@ memory cannot be caught: a fillet with a strip 1e-4 wide did, hence the
   tolerance below holds.
 - Asymmetric fillets (G2 ones too), setback
   corners, and chamfers with miter or blend corners are translated, but
-  MitCad builds them by its own rules (`commands.md`, `fillet`,
+  MitCad builds them by its own rules (`reference/dress-ups.md`, `fillet`,
   `chamfer`), so they match the history within the looser conventions
   tolerance (a match is kept with a warning). Which face takes which
   offset of an asymmetric fillet is the set's flip (decoded from the
@@ -159,9 +172,15 @@ memory cannot be caught: a fillet with a strip 1e-4 wide did, hence the
   options, a fillet's corners, each set's continuity, tangency weight and
   tangent chain, and a chamfer's corners since mitcad#154; before, it gave
   constant radii only and the import built the defaults.
-- Replace face needs the history (for its faces) and its target in the
-  replay: a surface body the replay lacks makes it fall back unless the
-  target face is planar (then a fixed plane).
+- Replace face needs its target in the replay: a surface body the
+  replay lacks makes it fall back unless the target face is planar (then
+  a fixed plane). The stream decoder names its faces and tangent chain
+  (mitcad#4376, `f3d-history.md`); where the replay has no face of those
+  named, or they fail, the history gives them. With the tangent chain on
+  the file carries the faces tangent to those replaced along with them
+  (rounds raised with the top they round): replayed with `carry_tangent`
+  (mitcad#4429), which needs the faces replaced flat and parallel to a
+  planar target.
 - Threads of older writers (thread class versions before 5) are not
   decoded, nor whether a thread is right- or left-handed (right-handed is
   taken).
@@ -274,9 +293,24 @@ pinned, free; with and without the derived offsets and the projections):
 
 Each attempt is checked as the sketch itself: the file's positions within
 1e-4 mm, or within the geometric tolerance with the file's regions (the
-active constraints'). Inactive ones keep their parameters and carry
+active constraints'), from the solved points (`linked::regions_kept`) or
+from the solver's own curves, radii included
+(`linked::regions_kept_by_curves`, mitcad#4168). Where a solve within the
+tolerance changes the regions, the touches the file's numbers hold to
+1e-6 mm and no constraint does (a circle its sizes put on a line, a line
+ending tangentially on an arc's end, the touch point on both curves
+within the geometric tolerance; a curve's end on another curve between
+its ends, `sketch::touches`) and that the solve lost (farther apart than
+1e-6 mm in its curves) are held by a tangent or coincident constraint of
+their own, and level 0 is
+tried once more with them (after every variant without); the note says
+how many were added (`… places where the file's sizes make curves touch
+held by added constraints (inferred from the file's geometry) …`). A
+sketch whose sizes hold a line tangent to an arc by a double root solves
+only to micrometres there, and lifted such a circle off its line, joining
+the two regions it parts. Inactive ones keep their parameters and carry
 `inactive_reason` "not met in the imported file"; the sketch view draws
-them pink and offers Activate (commands.md, *Inactive constraints and
+them pink and offers Activate (reference/sketch-constraints.md, *Inactive constraints and
 dimensions*). Patterns and offsets the file's positions do not keep cannot
 be inactive: they are left out. The note names each inactive one (`1
 constraint inactive, not met in the file: coincident k7 (p3 on c5)`), and
@@ -333,7 +367,7 @@ degrees about X), with Reorient Design (`mitcad-import-replay`'s
 `upright`). That is a rewrite of the definitions, not a move: the design
 stays parametric, sketches go onto the turned origin planes with their
 frames, and coordinates, exports and views all agree on Z up. It is part
-of the import's undo step and is reported as `upright` (commands.md,
+of the import's undo step and is reported as `upright` (reference/import-export.md,
 *The design's length unit and up direction*). Where Reorient Design
 refuses (a feature that would fail turned, a body that would not be where
 the turn takes it) the design stays as modelled, with a warning. The
@@ -488,7 +522,7 @@ distance to a face above (`import-replay/src/face_dimensions.rs`): a
 sketch's plane, or, for a construction plane, to the plane's guide line on
 the sketch's plane: a linked Intersect of the plane (`{"datum": "yz"}` or
 `{"datum": "F5"}`, as [construction planes as sketch
-references](../../model-api/src/commands.md#construction-planes-axes-and-points-as-sketch-references-mitcad3238) make it), which follows the
+references](../../model-api/src/reference/construction-measure.md#construction-planes-axes-and-points-as-sketch-references) make it), which follows the
 plane when it moves. The line's distance to a face may also be to a
 construction plane now.
 
@@ -523,7 +557,7 @@ sketch partial; a size change then let the rectangle move freely, its
 region split on the projected outline, and the rounding after the cut lost
 its edges. A horizontal or vertical distance whose value is negative now
 comes in signed (`"signed": true`, `b - a` is the value itself, see
-`commands.md`), its points ordered so that the file's points meet it
+`reference/README.md`), its points ordered so that the file's points meet it
 (`import-replay/src/sketch.rs`, `axis_distance`); one whose value is not
 negative keeps the plain form.
 
@@ -536,7 +570,7 @@ its cut found nothing and the chamfer after it lost its edges. A linked
 curve that no edge made a projection of now becomes a linked projection of
 an earlier sketch's curve (`{"source": {"sketch": "F15", "curve": "c34"}}`,
 [Projecting another sketch's curves and
-points](../../model-api/src/commands-2.md#projecting-another-sketchs-curves-and-points))
+points](../../model-api/src/reference/sketch-projections.md#projecting-another-sketchs-curves-and-points))
 when the curve and its points lie where that curve projects (within 1e-6
 mm) and it is the only such curve of the sketches of its component before
 it, their own curves before their reference and construction ones
@@ -607,3 +641,308 @@ between circles and to a point, from the file's value) and
 `f3d.models_loft` (`diff_dim_kind_tangent_distance` under
 `MITCAD_F3D_MODELS`: every item parametric from the streams and from the
 dump, the volume within 1e-6).
+
+## Offset dimensions to lines off the sketch's plane (mitcad#4123)
+
+An offset dimension (`SketchOffsetDimension`) between a line of the sketch
+and a linked line of an edge that lies off the sketch's plane (an edge of
+another component a fraction of a millimetre above the plane) holds in the
+file the distance in space between the two lines, both parallel to the
+plane. MitCad's `line_distance` and `point_line_distance` measure in the
+plane, and the import held the file's value there: a corpus design's lines
+moved 2.1 µm, the body extruded from them was that much off the file's, a
+later sketch's curves projected from it no longer met that sketch's own
+lines, its largest region was open and the extrusion of it touched no
+body.
+
+The value is now the one in the plane that gives the file's distance in
+space (`sketch.rs`, `offset_in_space`): for the height `h` between the two
+entities (the file's sketch-space heights of its points and of its lines
+that run parallel to the plane), `sqrt((d16)^2 - (h)^2)` of the file's
+parameter, or that number for a dimension without one. Entities at one
+height, a driven dimension and a value that does not reach across the
+height stay as they were. The height is the file's: a later change of how
+far the edge lies off the plane does not follow. The item's note counts
+such dimensions ("offset dimensions to lines off the sketch's plane held
+as the file's distances in space").
+
+Tests: `sketch::offset_in_space_tests` (`mitcad-import-replay`: the
+design's own numbers, a 0.5 mm offset to a line 0.0457 mm off the plane,
+come in at the file's 0.4979 mm in the plane; lines in the plane, a value
+shorter than the height and a driven dimension as they were; the
+parameter's expression evaluates to the distance in the plane) and
+`f3d.corpus_designs` (`c3e08097` and `bd57969c` under `MITCAD_F3D_BACKUP`,
+two versions of the design: every item parametric but those that build
+nothing, the stored bodies' volumes within 1e-5 and 1e-6).
+
+## Distances and lengths between points off the sketch's plane (mitcad#4176)
+
+A sketch of the file may hold points and lines of its own that leave its
+plane (a backup corpus design's sketch on a slanted construction plane
+has a line from a point 20.78 mm below the plane to one 9.96 mm below
+it). The import keeps a point's x and y. An aligned linear dimension
+(`SketchLinearDimension`, neither horizontal nor vertical) between two
+such points, or a line's length, holds in the file the distance in space
+between the ends; MitCad's `distance` and `length` measure in the plane,
+and the import held the file's 40 mm there: the solve moved a point
+1.49 mm, the dimension came in inactive and the sketch partial.
+
+The value is now the one in the plane that gives the file's distance in
+space, as for offsets above (`sketch.rs`, `linear_in_space`): for the
+height `h` between the two ends (the file's sketch-space heights of its
+points), `sqrt((d40)^2 - (h)^2)` of the file's parameter, or that number.
+Ends at one height, a driven dimension, a value that does not reach
+across the height and horizontal or vertical distances (which measure
+along the sketch's axes) stay as they were. The item's note counts such
+dimensions ("distances or lengths between points off the sketch's plane
+held as the file's distances in space").
+
+Tests: `sketch::linear_in_space_tests` (`mitcad-import-replay`: the
+design's own numbers, a 40 mm distance and the line's length between
+ends 10.82 mm apart in height, come in at the file's 38.51 mm in the
+plane; ends at one height and a vertical distance as they were; the
+parameter's expression, a driven dimension and a value shorter than the
+height).
+
+## Angles on linked lines that a projection turns (mitcad#4232)
+
+An angle dimension between two lines measures one of the four sectors
+where the lines cross; the import reads which from the file's positions
+and the value's text position (`reverse_a`, `reverse_b`: a line's
+direction reversed, mitcad#296), on the lines as the file draws them. A
+linked line that becomes a projection of its edge is turned where the
+file draws it against the edge's direction (the projection's line runs as
+the edge does). The angle's flag stayed as it was read on the file's
+line, so on the turned line it measured the supplement: a corpus design's
+sketch had a 30° angle between a linked line along the top of a face,
+drawn from right to left, and a line of its own from the face's left
+corner downwards; the import's angle measured 150°, which the file's
+positions do not meet, and the sketch came in partly with the angle
+inactive and its reference curves unlocked.
+
+Wherever the import turns a line (a linked line made a projection of its
+edge, a fixed copy of such a line that follows the same edge, a linked
+line that follows a curve of an earlier sketch), the flag of the turned
+line in each angle on it is flipped (`linked.rs`, `turn_line`), so that
+the angle keeps the file's sector. Offsets of the line alone keep their
+side as before (mitcad#3766).
+
+Tests: `linked::tests::the_angle_on_a_linked_line_the_projection_turns_keeps_its_side`
+(`mitcad-import-replay`: the design's case, 30° kept on the turned line;
+an angle naming the line second flips its second flag; a length on the
+line and an angle on other lines stay) and `f3d.corpus_designs`
+(`4365a039` under `MITCAD_F3D_BACKUP`).
+
+## Mid planes of a sketch the file no longer has (mitcad#4227)
+
+A mid plane made between a face and the plane of a sketch's profile keeps
+its place when the sketch is deleted afterwards: the file keeps the plane
+where it was, its face input, and a profile source that still names the
+sketch's object, which the file no longer has. The decoder dropped the
+whole definition when one input did not decode, and the plane came in
+partly, fixed where the file has it (a corpus design's construction plane
+between a wall face of a room and the plane of a deleted sketch).
+
+The decoder now keeps such an input as a profile of no sketch
+(`f3d-design`, `deleted_profile_source`): a source whose sketch id names no
+object of the stream. The replay finds the missing plane by mirroring
+(`import-replay`, `features/deleted_sketch_planes.rs`): the other input's
+plane mirrored about the plane the file stores is where the sketch lay, and
+the origin planes, planar faces and construction planes of the replay lying
+there (within the import's geometric tolerance) are the input's
+candidates, each paired with the other input as a mid plane and checked
+against the file's plane like any other definition. The missing input is
+inferred, so the item's inputs are counted as inferred; where no plane of
+the replay lies there, the plane stays fixed as before. Only mid planes:
+another definition with such an input keeps the fixed plane.
+
+Tests: `a_mid_plane_keeps_the_profile_of_a_deleted_sketch`
+(`mitcad-f3d-design`: the input of a missing sketch is a profile of no
+sketch, an existing sketch's keeps its sketch),
+`deleted_sketch_mid_plane_4227_tests` (`mitcad-import`: a mid plane of an
+offset plane and a deleted sketch's plane comes in as the mid plane of the
+offset plane and the XY plane, parametric with inferred inputs; one whose
+mirrored plane meets no plane stays fixed),
+`deleted_sketch_planes::tests` (`mitcad-import-replay`: the mirroring) and
+`f3d.corpus_designs` (`143d219b` under `MITCAD_F3D_BACKUP`).
+
+## Sketches whose own lines leave their plane (mitcad#4223)
+
+A sketch of the file may draw its own lines out of its plane: lines from
+two corners of a square in the plane up to an apex 225.97 mm above it,
+and a line between two points on them at 145 mm, with a plane through
+the two rising lines and a 2 mm panel extruded from the trapezoid they
+close with the square's side. A planar sketch keeps only its points' x
+and y (`sketch.rs`, `translate`), which flattened those lines into the
+plane: the plane through them came out as the sketch's own plane (kept as
+a fixed plane), and the panel's loop bounded no region (the item fell
+back).
+
+Such a sketch now comes in as a 3D sketch (`sketch/lift.rs`). It is made
+as the planar sketch first (its translation, the levels of inactive
+constraints, the check against the file's x and y), then turned into a 3D
+sketch in place as the 3D Sketch check box does
+(`Document::convert_sketch_to_spatial`: every id, region and relation
+kept), and its own points off the plane (`lifted_points`: more than
+1e-6 mm off it, not reference points and not of reference curves, when
+one of them is a point of one of its own curves, and its own points are
+not all at one height) leave the On Sketch Plane relation and go to the
+file's heights. A sketch whose own points all lie at one height off its
+plane (a lid's sketch 16 mm under its construction plane, its lines on
+projections of a circuit board's edges) is a planar sketch in a parallel
+plane: nothing of it leans out, and it stays the planar sketch, moved
+along its normal into its plane. One height is within the import's
+geometric tolerance (0.01 mm by default, mitcad#224; mitcad#4382: other
+saves of that lid keep one end of an own line 0.03 mm long 2.8e-5 mm
+higher than the rest, the file's rounding). As a 3D sketch its projections would
+follow their source edges in space and pull points on them off the
+file's places (up to 1.6 mm in that design). The in-plane relations that
+name them and have a form in space the file's geometry keeps become that
+form (`spatial_relations`): a point on a line on the line in space, a
+midpoint the middle of the line in space, equal lines equal in true
+length; the others stay in-plane relations on the points' x and y. The
+sketch is kept where every point solves to the file's place within
+1e-4 mm, else the planar sketch stays and the item is partial ("its
+curves that leave its plane flattened into it"). The note says "a 3D
+sketch: <n> of its points off its plane where the file has them".
+
+A plane through two of its lines then takes the lines in space. An
+extrusion whose decoded loops (`_f3d_profile_loops`) are curves of such a
+sketch that leave its plane takes them as a profile of curves
+(`profile_curves`, reference/sketch-3d.md "A 3D sketch's loop in a plane of its
+own"), which lies in the loops' own plane and goes along its normal
+(`off_plane_profiles`). Where the end of one of the loop's lines lies
+inside another (the top line's ends on the rising lines), the cut line
+may keep either part: each way is a candidate (`loop_portions`, at most
+16), and the history settles which.
+
+An aligned distance between lifted ends or a lifted line’s length keeps
+its original parameter or value. The spatial sketch measures the line
+between the ends, adding a construction line when none connects the two
+points. Its planar translation uses the projected distance until the
+sketch is lifted. An included reference point coincident in space with a
+lifted end goes to the same height. Included reference curves still
+divide the sketch's planar profiles by their projections. Pipe and Sweep
+read a path from the spatial sketch at its solved positions.
+
+Tests: `sketch::lift::tests` (`mitcad-import-replay`: the reported
+sketch's decoded points, the relations' forms in space, the portions of
+the panel's loop), `spatial_loop_plane_4223_tests`
+(`mitcad-model-tests-features-extrude`), the reported panel in
+`cli.f3d_straight_run_chamfer`, and `f3d.corpus_designs` for the
+reported design once it comes in fully parametric.
+
+## Tangency ends, angular sectors and fixed points the file stores (mitcad#4377)
+
+Three facts of a sketch decide which solution the solver takes, and the
+import read or guessed them only in part:
+
+- **Tangency ends.** A tangent or smooth relation of the tangency class
+  (`24DB790E`) stores three bytes before its sketch reference: for its
+  two curves in their stored order, the end each touches at (1 its stored
+  start, 0 its end) and whether their directions agree there. The decoder
+  gives them as the constraint's `_f3d.tangency`; the replay makes the
+  point where both named ends are (one point, or two within the
+  import's 0.01 mm) the `tangent`'s or `smooth`'s `at` (reference/README.md,
+  mitcad#783), so that where the curves meet at more than one point the
+  tangent holds at the file's. Named ends that are apart, a whole circle
+  and a tangency of the shared class (no bytes) keep the relation as
+  before. The side the tangent keeps follows the sketch's geometry when
+  it is added, which is the file's, so the direction byte is kept in
+  `_f3d` only.
+- **Angular sectors.** An angular dimension stores its measurement after
+  its operands: the angle, a quadrant, two points of each line and a
+  point of its arc (`_f3d.angular`, `mitcad_dump::AngularMeasurement`;
+  read only when the angle is what the quadrant says of the points, to
+  1e-6 rad). The replay takes the angle's side from it
+  (`stored_angle_side`): the quadrant reverses neither ray, the first, both
+  or the second, and of that side and the opposite one (the same angle)
+  the one the stored arc point is in. The text position decides only
+  for a file without the measurement (mitcad#296).
+- **Fixed points.** A sketch point with flag lane 3 set and lanes 4 and 5
+  clear (class version 11) is a point the user fixed, besides the
+  sketch's origin (lanes 3 and 5, mitcad#641): `isFixed`, a fixed point of
+  the sketch (`point_is_fixed`).
+
+Tests: `sketch::relations_tests` (`mitcad-f3d-decode`: the lanes of the
+reference model `con_fix`'s fixed points, the bytes of `con_smooth`'s
+smooth relation, the measurement of `dim_angular`, and the forms not
+read) and `sketch::stored_relations_tests` (`mitcad-import-replay`: the
+tangent's `at` at the named ends, none for ends apart or without the
+bytes; the stored sector against the text's guess; a fixed point).
+
+## Faces lying on each other, facing opposite ways (mitcad#4383)
+
+A face input of the file is found among the replay's faces through its
+point (`point_on_face`), the closest in area first
+(`refs::resolve_face_where`). Two faces can pass through the point with
+the same area: a split's two pieces have their split faces on each other,
+facing opposite ways. A face facing the way the file's face does
+(`normal_at_point`) now goes before one facing the other way, within
+the exact pass and within the geometric tolerance alike. A shell that
+removed the split face of a split's corner piece had been given the other,
+larger piece.
+
+Tests: `split_face_side_4383_tests` (`mitcad-import`).
+
+## The stored tangency, angular and fixed-point facts measured on the corpus (mitcad#4546)
+
+mitcad#4377's three sketch facts were measured with the import lab: the
+38 files of the sketch-dims fallback class (the coverage run of
+8.12.2026) imported in full, and the 1069 files of that coverage run
+(the corpus, its inserted documents and the 509 reference models)
+decoded with the replay cut short after a second (`--time-limit 1
+--no-references`), which is enough for the decoder's lanes and the
+sketches it reached:
+
+- **The class.** The item each file failed on first in the 8.12 run (a
+  sketch, a construction plane or an assembly relation) comes in
+  parametric in 37 of the 38 files; the one left is a construction plane
+  held fixed (`a fixed plane`), which none of the three facts touch. Of
+  those first items only two sketches hold one of the facts (the smooth
+  relation of `con_smooth` and an angle of quadrant 1); both come in
+  parametric and the features on them verify. What the files still lack
+  belongs to other classes: a joint that moves an inserted component by
+  1.7 mm, fillets and a revolve that fall back, and final bodies that
+  differ from the file's (for example a face the file keeps as one plane
+  that the replay keeps as two, within micrometres).
+- **Angular sectors.** 264 stored measurements in 108 files: quadrant 0
+  111, 1 50, 2 52, 3 51. 254 lie in the sector of their own arc point,
+  which the decoder does not use to read the quadrant, so the reading of
+  quadrant 1 as "the first ray reversed" and 3 as "the second" stands on
+  48 and 51 samples (and a design whose quadrant-1 sketch the next
+  feature verifies on). The others: one standard screw's 11.7° angle
+  (quadrant 0, its arc drawn in sector 1, in 7 copies of the screw), two
+  41° angles of one design (quadrant 1, arcs in sectors 0 and 2) and a
+  180° angle (its arc point on the lines). Each of those designs comes in
+  with the file's solids, so the quadrant decides (the stored angle is the
+  one the quadrant's rays make, which the decoder checks) and the arc
+  point only picks between a side and the one opposite it.
+- **Tangency bytes.** Five files store them: `con_smooth`, a gear in three
+  versions (two relations each, `1 0 1`, held at the named ends) and a
+  hanger (`0 0 0`, the named ends apart, so the tangent holds where the
+  curves touch, as before; its sketch is parametric and its extrusion
+  verifies). Every other tangency is of the shared relation class. No
+  sketch needs the direction byte; it stays in `_f3d`.
+- **Fixed points.** No point sets lane 1 or 2 together with lane 3, and
+  lane 2 is never set; lane 1 is set on 1608 points without lane 3, which
+  the rule leaves free. Lane 3 alone (a point the user fixed) is only on
+  the two fixed points of `con_fix`. Lanes 3 and 4 together (1314 points,
+  139 of them with lane 0 too) are taken as free; no stored data of the
+  corpus says whether they are fixed (the design dumps beside the corpus
+  hold no `isFixed`); in the class's files they are in one inserted
+  document, whose sketches come in parametric and whose first difference
+  from the file is a face split, not a sketch that moved. The decoder's
+  rule is unchanged.
+
+The import's trace (`MITCAD_IMPORT_TRACE`) prints what this was measured
+from: `f3d: sketch object …: point … lanes […]` for each sketch point with
+lane 3 set and lane 5 clear, or with lane 1 or 2 set (and whether the
+decoder takes it as fixed), `import:   fixed point …` for each point the
+replay fixes off the sketch's origin, `import:   tangency …: bytes […]`
+for each relation with tangency bytes and the `at` it gave, and
+`import:   angle …: stored quadrant … (arc in sector …)` with the sector
+the stored arc point lies in (`stored_arc_sector`).
+
+Tests: `a_stored_arc_point_names_its_sector`
+(`sketch::stored_relations_tests`, `mitcad-import-replay`).

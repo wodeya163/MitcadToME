@@ -38,6 +38,7 @@ fn op(contours: Vec<Contour>, side: Side, bottom: f64, step_down: f64) -> Contou
         heights: Heights {
             clearance: 10.0,
             retract: 2.0,
+            feed: None,
         },
         stock_to_leave: 0.0,
         cutting: Cutting {
@@ -136,12 +137,14 @@ fn the_stock_simulation_cuts_the_v_bits_groove() {
     .unwrap();
     let mut program = Program::new("Engraving", 15.0);
     program.operations.push(ProgramOp {
+        copy: None,
         name: "Contour 1".into(),
         tool,
         spindle_rpm: 18000.0,
         spindle: SpindleDirection::Cw,
         coolant: Coolant::Off,
         toolpath: p,
+        notes: String::new(),
     });
     let start = HeightMap::of_box(
         &Bounds {

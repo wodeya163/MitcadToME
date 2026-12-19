@@ -12,11 +12,13 @@ mod spaces;
 mod tutorials;
 // The Community library (mitcad#2776).
 mod libraries;
+// Open from the Community without an account or a fork (mitcad#2983).
+mod community_open;
 
 pub use activity::seeded_activity;
 pub use community::{seeded_community, seeded_links};
 pub use feedback::seeded_feedback;
-pub use libraries::seeded_libraries;
+pub use libraries::{seeded_libraries, seeded_library_versions};
 pub use spaces::{seeded_groups, seeded_groups_pro};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -686,6 +688,9 @@ impl World {
         // The Community library's tree, catalogue and pages are public
         // (mitcad#2776).
         if let Some(response) = self.libraries_public(request, &parts) {
+            return response;
+        }
+        if let Some(response) = self.public_feedback_policy(request, &parts) {
             return response;
         }
         let Some(me) = self.caller(request) else {
@@ -1655,6 +1660,8 @@ impl World {
             // The Community library's curator and state (mitcad#2776).
             "library-review" => self.library_review_control(&body),
             "libraries" => self.libraries_control(),
+            // The service renders a library's pictures again (mitcad#4684).
+            "library-previews" => self.library_previews_control(&body),
             _ => Response::error(404, "not_found", "no such control", None),
         }
     }

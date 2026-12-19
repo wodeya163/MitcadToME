@@ -148,6 +148,17 @@ struct BrowserNode {
     // name; its eye its `visible` (drawn faint in the view). Edit and a
     // double-click open Points Profile on it.
     CamPointsProfile,
+    // A mill setup's toolpath pattern (PT1-PT2): a folder among the
+    // setup's operations, where its first operation stands, holding its
+    // operations (they stand together in the setup's list). uid
+    // "<setup>:<n>" (its place from 0 in the setup's `patterns`), camSetup
+    // its setup's id, name its name. Edit and a double-click open Pattern
+    // on it.
+    CamPattern,
+    // An operation's tool (2026-12-12): a row under the operation's, "T3
+    // 6 mm flat end mill"; uid its operation's id, camSetup its setup's.
+    // A double-click opens the operation, as its own row does.
+    CamOperationTool,
     // Construction sets (mitcad#2514): a component's sets, before its
     // Bodies folder (uid and name the set's name; `active` the set new
     // items join), each with the rows of its items under it: the item's
@@ -167,6 +178,13 @@ struct BrowserNode {
     // its id, name its name). A double-click shows the design there.
     Positions,
     Position,
+    // The design's purchased items (mitcad#5005): the Purchased Items
+    // folder, the root's last row while the design has any, and a row per
+    // item in the secondary text color (uid its designation, name its
+    // designation with its quantity when more than 1). A double-click
+    // opens Edit Purchased Item…, Delete removes it.
+    PurchasedItems,
+    PurchasedItem,
   };
 
   Type type = Type::None;
@@ -206,7 +224,9 @@ struct BrowserNode {
   // A body's or a sketch's row whose Selectable is off in its occurrence
   // (mitcad#3244, DocumentSnapshot::unselectable): the view does not pick
   // its geometry; the unselectable marker left of its eye, whatever its
-  // eye shows.
+  // eye shows. A placed component's row (mitcad#3292, mitcad#5140) while
+  // its occurrence or anything inside it (a body, a sketch, an occurrence)
+  // is left out: its Selectable is unchecked and turning it on clears them.
   bool unselectable = false;
   // A placed component's row (mitcad#3494): its Assembly Pose marker left
   // of its eye, in the isolated marker's place when neither that nor the
@@ -253,7 +273,7 @@ struct BrowserNode {
            type == Type::ImageReferences || type == Type::Features || type == Type::CamFolder ||
            type == Type::BodyFolder || type == Type::SketchBlocks || type == Type::ComponentFolder ||
            type == Type::SelectionSets || type == Type::PointClouds || type == Type::Decals ||
-           type == Type::ConstructionSet;
+           type == Type::ConstructionSet || type == Type::PurchasedItems;
   }
   // The selection item the row stands for; invalid for folders and settings.
   SelectionItem item() const;
@@ -434,6 +454,13 @@ public:
   // "Browser menu row: Root/Selection Sets/Favourites", "Browser menu row:
   // none".
   void setMenuRow(const BrowserNode& node);
+  // The drawn joint under the 3D view's pointer (mitcad#4351): its Joint
+  // row placed by `occurrence` ("" the root's) painted as the row under the
+  // pointer (HoverFill; the Rows background's box tint), an empty uid for
+  // none. Never selects, scrolls or opens a folded parent: a row out of
+  // sight stays as it is. Logged when it changes: "Browser row pointed
+  // from the view: Root/Joints/Rigid1", "...: none".
+  void pointFromView(const QString& uid, const QString& occurrence);
   // Whether the row at `path` is painted as selected now (for tests): it is
   // selected, or it is the menu's row (setMenuRow).
   bool rowShownSelected(const QString& path) const;
@@ -455,6 +482,13 @@ public:
   // Whether a row's eye shows its item as shown: its light bulb on, not
   // left out by Isolate, not hidden with an occurrence above it.
   static bool eyeShown(const BrowserNode& node);
+  // The eye swipe (mitcad#5167): the row of a key eyeSwipePassed gives, as
+  // it is now (an invalid node when it has none), and a row's eye drawn on
+  // or off before its change runs (the swipe during a command's panel, which
+  // runs its rows' light bulbs at its end); the next rebuild draws it as
+  // the design has it.
+  BrowserNode nodeOfKey(const QString& key) const;
+  void previewEye(const QString& key, bool shown);
   // The selected rows Delete acts on when asked on `asked` (mitcad#2219):
   // those of its selection set, when it is a set's member row (their links
   // go, as Remove from Set), else those of no set (the items go, and with
@@ -572,6 +606,19 @@ public:
   // "Browser folds carried from <source row> to <copy row>".
   void carryFoldFrom(const QString& source);
   void carryFoldTo(const QString& path);
+  // An inserted component (mitcad#5418): Insert Component, Insert from a
+  // Project, From an Open Design…, Insert from Library and a design dropped
+  // from the Projects panel name the occurrence insert_component added by
+  // its uid (MainWindow::noteInserted). Its row comes in folded, every row
+  // under it folded, and the rows above it open, so that it is in sight
+  // under its parent; each placement of it where the component it went
+  // into is placed more than once. Applied at once when the rebuild that
+  // added it came before the call, else by the next rebuild that adds
+  // occurrences, which forgets the uids it did not add. The states are
+  // remembered as the user's: a row opened afterwards stays open. New
+  // Component, Create Components from Bodies and Paste do not call it.
+  // Logged: "Browser inserted rows folded: <row paths>".
+  void foldInserted(const QString& uid);
   // The height the rows can have without scrolling, which designOpened fits
   // them to: the tree's viewport (the Docked layout's dock), unless a
   // layout whose panel grows with its rows gives its largest height here
@@ -585,6 +632,10 @@ public:
   // returns false when it shows no such editable row. Logged "Renaming
   // <path>" when an editor opens.
   void startRename(const BrowserNode& node);
+  // Whether a slow second click on `node` is still a rename attempt when
+  // its wait ends (mitcad#5426): its row is current, the only one selected
+  // and editable.
+  bool isSlowRenameTarget(const BrowserNode& node) const;
   void setPresentationRenamer(std::function<bool(const QString& key)> renamer) {
     m_presentationRenamer = std::move(renamer);
   }
@@ -604,6 +655,13 @@ public:
   };
   void setLinkedRows(std::function<LinkedRowControl(const QString& component)> rows) {
     m_linkedRows = std::move(rows);
+  }
+  // What a sketch lies on (mitcad#4296, sketchPlaneText), asked when a
+  // sketch row's tooltip shows (not for every row as the tree is made): a
+  // line after its constraint state, logged as "Browser sketch plane
+  // <path>: On: …".
+  void setSketchPlaneText(std::function<SketchPlaneText(const QString& sketch)> text) {
+    m_sketchPlaneText = std::move(text);
   }
   // Closes an open rename editor without renaming; false when none is open.
   bool cancelEditing();
@@ -806,6 +864,16 @@ signals:
   // The items of rows another presentation selected.
   void itemsPicked(const mitcad::Selection& items);
   void eyeClicked(const mitcad::BrowserNode& node);
+  // The eye swipe (mitcad#5167, GitHub mitcad/Mitcad#1700): a press on an
+  // eye (eyeClicked, its row toggled as a click) that moves past the drag
+  // distance starts it, with the row as it was before the press (and its
+  // key, as nodeOfKey takes it); then each
+  // further row with an eye the pointer passes, up or down, each once (its
+  // key: nodeOfKey); the release ends it, Esc during it cancels it. A swipe
+  // selects nothing.
+  void eyeSwipeStarted(const mitcad::BrowserNode& first, const QString& key);
+  void eyeSwipePassed(const QString& key);
+  void eyeSwipeEnded(bool cancelled);
   // The Assembly Pose marker left of a component row's eye (mitcad#3494).
   void assemblyPoseClicked(const mitcad::BrowserNode& node);
   void activateClicked(const mitcad::BrowserNode& node);
@@ -827,6 +895,9 @@ signals:
   // The Delete key: the selected rows rowsToDelete gives for the current
   // row (a selection set's member rows alone on a member row, mitcad#2219).
   void deleteRequested(const QVector<mitcad::BrowserNode>& nodes);
+  // Ctrl+C or Ctrl+V on a CAM row (idea C2, user 2026-12-14): its copy or
+  // paste, as its right-click has them.
+  void camClipboardRequested(const mitcad::BrowserNode& node, bool paste);
   void contextMenuRequested(const mitcad::BrowserNode& node, const QPoint& globalPosition);
   // Ctrl+F (Cmd+F on macOS) in the rows: the timeline's search (mitcad#179).
   void searchRequested();
@@ -845,6 +916,13 @@ signals:
   // The pointer came over a sketch curve's row (mitcad#1978), or left them
   // (an invalid node): the view paints the curve.
   void curveHovered(const mitcad::BrowserNode& node);
+  // An origin or construction plane, axis or point (mitcad#4506).
+  void datumHovered(const mitcad::BrowserNode& node);
+  // The pointer came over a sketch's row (mitcad#4947: in the Sketches
+  // folder, under a feature using it or in an occurrence), or left it (an
+  // invalid node): the view draws the sketch's curves and points with the
+  // places its notices name. A sketch row sends this, not featureHovered.
+  void sketchHovered(const mitcad::BrowserNode& node);
   // The fx badge of a bound row (mitcad#862): the pointer rests on it
   // (`pinned` false) or it was clicked; `anchor` is the badge in global
   // coordinates. The controller shows the row's bindings card.
@@ -968,6 +1046,7 @@ private:
   QHash<QString, AnalysisNote> m_analysisNotes;   // by analysis name
   QHash<QString, QJsonObject> m_analysisRows;     // the rows' analyses, by name
   QHash<QString, QString> m_loggedAnalysisNotes;  // the notes last logged, by path
+  QHash<QString, QString> m_loggedAnalysisErrors; // the model's reasons last logged, by name (mitcad#4158)
   // Logs the rows whose names have a colour role, by role, with the colour
   // it gives on the rows' palette now (mitcad#1104), when it changed:
   // "Browser row colours: dark, hidden #d0d4da: Root/Bodies/Body1, Root/Origin".
@@ -1036,6 +1115,17 @@ private:
   // Applies the waiting template to the occurrence at `path` when its row
   // is built; true when it did.
   bool applyCarriedFold(const QString& path);
+  // The occurrences the last rebuild added (mitcad#5418): the paths no
+  // occurrence of the rebuild before had or moved to, in the tree's order,
+  // also on the first rebuild of a design without occurrences before (where
+  // m_newOccurrences has none); and the inserted occurrences' uids waiting
+  // for their rows (foldInserted).
+  QStringList m_addedOccurrences;
+  QStringList m_foldInserted;
+  // Folds the rows of the outermost added occurrences whose uid is in
+  // `uids` and opens the rows above them; the uids found are taken out of
+  // `uids`. True when it folded any.
+  bool applyInsertedFold(QStringList& uids);
   // The occurrence's own row at `path` (not a selection set's link).
   QTreeWidgetItem* occurrenceRow(const QString& path) const;
   QHash<QString, QString> m_loggedLevels; // the rows' levels last logged, by path (mitcad#1040)
@@ -1051,6 +1141,7 @@ private:
   QSet<QString> m_loggedTransparent;
   // The Sketch Blocks folder's rows as last logged (mitcad#2110).
   QString m_loggedSketchBlocks;
+  QString m_loggedPurchasedItems; // mitcad#5005
   // The Selection Sets folder's rows as last logged (mitcad#2192).
   QString m_loggedSelectionSets;
   // The selection sets' eyes (mitcad#3263), set after the rebuild built
@@ -1085,6 +1176,7 @@ private:
   // The CAM rows' states as last logged ("Browser CAM: …", mitcad#1013).
   QString m_loggedCam;
   QString m_loggedCamProfiles; // "Browser CAM points profiles: …" (mitcad#2767)
+  QString m_loggedCamPatterns; // "Browser CAM patterns: …" (PT2), once there are some
   QString m_loggedCamErrors;
   QString m_loggedCamCrib;   // "Browser CAM error rows: …" (mitcad#2891)
   QSet<QString> m_shownSelection;  // what showSelection last selected (items and features)
@@ -1118,6 +1210,11 @@ private:
   QSet<QString> m_loggedPlaces; // what logLayout logged a place for, and has not logged out of sight
   QString m_loggedSelection;
   QString m_loggedMenuRow; // setMenuRow (mitcad#3262): the path logged, empty for none
+  // pointFromView (mitcad#4351): the joint and occurrence pointed at (kept
+  // over rebuilds) and the row's path logged, empty for none.
+  QString m_viewPointedJoint;
+  QString m_viewPointedOccurrence;
+  QString m_loggedViewPointed;
   bool m_rows = false; // the Rows background (mitcad#419)
   bool m_rowsQueued = false;
   // setControlPlaces (mitcad#2223).
@@ -1150,6 +1247,12 @@ private:
   std::function<int()> m_availableHeight; // setAvailableHeight
   std::function<bool(const QString&)> m_presentationRenamer; // setPresentationRenamer
   std::function<LinkedRowControl(const QString&)> m_linkedRows; // setLinkedRows (mitcad#3617)
+  std::function<SketchPlaneText(const QString&)> m_sketchPlaneText; // setSketchPlaneText (mitcad#4296)
+  QString m_loggedSketchPlane;
+  // A row's tooltip `own` as shown (BrowserTree): a sketch row's with what
+  // the sketch lies on (mitcad#4296), rich text in the warning colour when
+  // its plane or face is gone; any other row's as it is.
+  QString rowTip(const QTreeWidgetItem* item, const QString& own);
   // A component row's linked control (setLinkedRows) set on its item, and
   // the controls last logged, by path.
   void markLinkedControl(QTreeWidgetItem* item, const QString& component);
@@ -1163,13 +1266,17 @@ private:
   void hoverBodies(const BrowserNode& node);
   QString m_hoveredBodies;
   // The feature row under the pointer (mitcad#1327): featureHovered when
-  // it changes (its uid, empty: none).
+  // it changes (its uid, empty: none); a sketch's row (mitcad#4947):
+  // sketchHovered, its key "sketch-row:" and the row's keyOf.
   void hoverFeature(const BrowserNode& node);
   QString m_hoveredFeature;
   // The sketch curve row under the pointer (mitcad#1978): curveHovered
   // when it changes (its key, empty: none).
   void hoverCurve(const BrowserNode& node);
   QString m_hoveredCurve;
+  void hoverDatum(const BrowserNode& node);
+  void updateDatumUnderPointer();
+  QString m_hoveredDatum;
   // setSketchCurves: the curves by sketch uid, their rows under a sketch's
   // row (`sketchRow`), and the count line last logged.
   void addCurveRows(QTreeWidgetItem* sketchRow);

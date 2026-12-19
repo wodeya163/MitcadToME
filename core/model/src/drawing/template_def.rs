@@ -78,7 +78,8 @@ pub struct SheetTemplate {
     /// back (Blank: an empty 180 x 36 mm block).
     pub title_block: BlockLayout,
     /// A revision table above the title block, drawn once the drawing has
-    /// a revision.
+    /// a revision; its columns' headings and widths its own or MitCad's
+    /// (mitcad#5159).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision_table: Option<RevisionLayout>,
     /// Whether it draws its frame (mitcad#2325; true when left out, as in
@@ -93,6 +94,72 @@ pub struct SheetTemplate {
     /// put back.)
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub show_title_block: bool,
+    /// Its own named properties with their defaults (mitcad#4505:
+    /// `Checked By`, `Customer`): a field's `{Checked By}` shows the
+    /// sheet's value (Sheet…, the sheet's `title_block.properties`), else
+    /// the default here, else the component's property of that name.
+    /// Left out while there are none, so that older templates read and
+    /// write as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub properties: Vec<TemplateProperty>,
+}
+
+/// A template's own property (mitcad#4505): its name, as a field's braces
+/// write it, and the value it shows while a sheet gives it none.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateProperty {
+    pub name: String,
+    /// Empty: the component's property of that name, as without the
+    /// declaration.
+    #[serde(default, rename = "default", skip_serializing_if = "String::is_empty")]
+    pub default_value: String,
+}
+
+/// The names a title block's field fills in by itself (mitcad#4505: the
+/// user guide's table and the title block editor's Insert Property…), in
+/// the order the list shows them; besides them `param:Name`, a template's
+/// own properties and any property of the component.
+/// `model-api/src/drawing_templates.rs` works their values out.
+pub const TITLE_NAMES: [&str; 19] = [
+    "title",
+    "name",
+    "drawing",
+    "number",
+    "part_number",
+    "description",
+    "author",
+    "date",
+    "scale",
+    "sheet",
+    "sheet_number",
+    "sheets",
+    "size",
+    "units",
+    "projection",
+    "revision",
+    "release",
+    "material",
+    "mass",
+];
+
+/// How a field's label and value sit across its cell (mitcad#4505).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldAlign {
+    /// From the cell's left edge, as every field before.
+    #[default]
+    Left,
+    /// In the cell's middle.
+    Center,
+    /// To the cell's right edge.
+    Right,
+}
+
+impl FieldAlign {
+    pub fn is_left(&self) -> bool {
+        *self == Self::Left
+    }
 }
 
 /// A title block in the frame's lower right corner.
@@ -318,6 +385,13 @@ pub struct TemplateField {
     /// wide for the cell is made smaller, then cut.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<f64>,
+    /// The label's height of capitals, mm (2 when left out; mitcad#4505).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_height: Option<f64>,
+    /// Where its label and value sit across the cell (left when left out;
+    /// mitcad#4505).
+    #[serde(default, skip_serializing_if = "FieldAlign::is_left")]
+    pub align: FieldAlign,
 }
 
 /// A revision table.
@@ -327,6 +401,105 @@ pub struct RevisionLayout {
     /// How many of the latest revisions it shows.
     #[serde(default = "default_rows")]
     pub rows: usize,
+    /// Its columns' headings and widths (mitcad#5159): none, or four, for
+    /// the revision's letter, description, date and author in that order
+    /// ([`REVISION_HEADINGS`]). Left out, the table draws MitCad's own
+    /// (REV 12 mm, DESCRIPTION the rest, DATE 24 mm, BY 28 mm), as every
+    /// table before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<RevisionColumn>,
+}
+
+/// A column of a revision table (mitcad#5159).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RevisionColumn {
+    /// Its heading, written in the table's header row (none when empty).
+    #[serde(default)]
+    pub heading: String,
+    /// Its width, mm; left out, MitCad's ([`REVISION_WIDTHS`]), and the
+    /// description's then takes what the table's width leaves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+}
+
+/// A revision table's headings when its template gives none: the
+/// revision's letter, description, date and author (mitcad#5159).
+pub const REVISION_HEADINGS: [&str; 4] = ["REV", "DESCRIPTION", "DATE", "BY"];
+/// A revision table's column widths when its template gives none, mm:
+/// the description's (`None`) takes what the others leave of the table's
+/// width (mitcad#5159).
+pub const REVISION_WIDTHS: [Option<f64>; 4] = [Some(12.0), None, Some(24.0), Some(28.0)];
+/// The narrowest a revision table's description is drawn, mm.
+#[doc(hidden)]
+pub const REVISION_MIN_DESCRIPTION: f64 = 10.0;
+
+impl RevisionLayout {
+    /// A table of `rows` with MitCad's columns.
+    pub fn new(rows: usize) -> Self {
+        Self {
+            rows,
+            columns: Vec::new(),
+        }
+    }
+
+    /// Its headings in the order of its columns: its own, else MitCad's.
+    pub fn headings(&self) -> [String; 4] {
+        std::array::from_fn(|i| match self.columns.get(i) {
+            Some(column) => column.heading.clone(),
+            None => REVISION_HEADINGS[i].to_owned(),
+        })
+    }
+
+    /// Its columns' widths as drawn above a title block `width` wide, mm:
+    /// each its own, else MitCad's; a description without a width takes
+    /// what the others leave of the block's width (at least
+    /// [`REVISION_MIN_DESCRIPTION`]).
+    pub fn widths(&self, width: f64) -> [f64; 4] {
+        let given: [Option<f64>; 4] = std::array::from_fn(|i| {
+            self.columns
+                .get(i)
+                .and_then(|c| c.width)
+                .or(REVISION_WIDTHS[i])
+        });
+        let others: f64 = [0, 2, 3].iter().filter_map(|&i| given[i]).sum();
+        let rest = (width - others).max(REVISION_MIN_DESCRIPTION);
+        std::array::from_fn(|i| given[i].unwrap_or(rest))
+    }
+
+    /// Its own width when its description has a width, mm: its columns'
+    /// together, its right edge on the title block's; none while the
+    /// description takes the rest and the table spans the block, as every
+    /// table before.
+    pub fn own_width(&self) -> Option<f64> {
+        self.columns.get(1).and_then(|c| c.width)?;
+        Some(self.widths(0.0).iter().sum())
+    }
+
+    /// Why its rows or columns cannot be, if they cannot.
+    fn check(&self) -> Result<(), String> {
+        if !(1..=50).contains(&self.rows) {
+            return Err("a revision table shows 1 to 50 rows".to_owned());
+        }
+        if !self.columns.is_empty() && self.columns.len() != REVISION_HEADINGS.len() {
+            return Err(
+                "a revision table has four columns: the revision's letter, its description, \
+                 its date and who made it"
+                    .to_owned(),
+            );
+        }
+        if self
+            .columns
+            .iter()
+            .filter_map(|c| c.width)
+            .any(|w| !(w.is_finite() && w > 0.0 && w <= 2000.0))
+        {
+            return Err(
+                "a revision table's column is more than 0 and at most 2000 mm wide".to_owned(),
+            );
+        }
+        Ok(())
+    }
 }
 
 /// A row of a drawing's revision table.
@@ -416,11 +589,29 @@ impl SheetTemplate {
             {
                 return Err(format!("{at}: the field {} has no height", field.text));
             }
+            if let Some(h) = field.label_height
+                && !(h.is_finite() && h > 0.0)
+            {
+                return Err(format!(
+                    "{at}: the label of the field {} has no height",
+                    field.text
+                ));
+            }
         }
-        if let Some(table) = &self.revision_table
-            && !(1..=50).contains(&table.rows)
-        {
-            return Err(format!("{at}: a revision table shows 1 to 50 rows"));
+        for (i, property) in self.properties.iter().enumerate() {
+            property_name_problem(&property.name).map_err(|e| format!("{at}: {e}"))?;
+            if self.properties[..i]
+                .iter()
+                .any(|p| p.name.trim().eq_ignore_ascii_case(property.name.trim()))
+            {
+                return Err(format!(
+                    "{at}: it has two properties named {}",
+                    property.name.trim()
+                ));
+            }
+        }
+        if let Some(table) = &self.revision_table {
+            table.check().map_err(|e| format!("{at}: {e}"))?;
         }
         // Its own sheet size, as a drawing made with it starts.
         if let Some(size) = self.size {
@@ -455,6 +646,16 @@ impl SheetTemplate {
                 "{at}: its title block and revision table ({} x {high} mm) do not fit in its \
                  frame ({w} x {h} mm) on a {width} x {height} mm sheet",
                 block.width
+            ));
+        }
+        // A table of its own width wider than its block reaches left of
+        // it (mitcad#5159): it must stay in the frame too.
+        if let Some(wide) = self.revision_table.as_ref().and_then(|t| t.own_width())
+            && wide > w + 1e-6
+        {
+            return Err(format!(
+                "{at}: its revision table ({wide} mm wide) does not fit in its frame ({w} mm \
+                 wide) on a {width} x {height} mm sheet"
             ));
         }
         Ok(())
@@ -522,6 +723,15 @@ impl SheetTemplate {
         out
     }
 
+    /// Its own property of this name (mitcad#4505), its case as typed or
+    /// not.
+    pub fn property(&self, name: &str) -> Option<&TemplateProperty> {
+        let name = name.trim();
+        self.properties
+            .iter()
+            .find(|p| p.name.trim().eq_ignore_ascii_case(name))
+    }
+
     /// What a drawing's sheet keeps of it: without its file's format.
     pub fn for_sheet(mut self) -> Self {
         self.format = None;
@@ -536,6 +746,31 @@ impl SheetTemplate {
             Some(library) => format!("{library}:{}", self.id),
         }
     }
+}
+
+/// Why a name cannot be a template's own property or a sheet's value of
+/// one (mitcad#4505), if it cannot: it is empty, holds a brace, is a name
+/// a field fills in by itself ([`TITLE_NAMES`]) or a parameter's
+/// reference (`param:…`).
+pub fn property_name_problem(name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("a property needs a name".to_owned());
+    }
+    if name.contains(['{', '}']) {
+        return Err(format!("the property name {name} holds a brace"));
+    }
+    if TITLE_NAMES.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+        return Err(format!(
+            "{name} is filled in by itself and cannot be a property of the template"
+        ));
+    }
+    if name.to_ascii_lowercase().starts_with("param:") {
+        return Err(format!(
+            "{name} refers to a parameter and cannot be a property of the template"
+        ));
+    }
+    Ok(())
 }
 
 /// A text with the names in its braces filled in by `value`; a brace that

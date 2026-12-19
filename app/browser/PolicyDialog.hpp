@@ -10,6 +10,7 @@
 #include <QVector>
 
 class QCheckBox;
+class QComboBox;
 class QLabel;
 class QPushButton;
 
@@ -28,6 +29,13 @@ namespace mitcad {
 // Assembly root with sketches of its own) is unavailable, its button
 // disabled and the reason in words below the buttons; the settings stay
 // editable under the owner's usual rules.
+//
+// Own presets (mitcad#4973): the Own preset list applies one (the user's
+// own and those the project's design policy stores); Save as Preset… keeps
+// the settings as edited under a name, Rename… and Delete change the
+// user's own. Under an enforced design policy of the project the root's
+// presets it does not allow are unavailable, and settings it would refuse
+// say why below them with OK disabled.
 class PolicyDialog : public QDialog {
   Q_OBJECT
 
@@ -56,6 +64,13 @@ private:
   void applyPreset(const QString& preset);
   void refresh();
   void showItems(int row);
+  // Own presets (mitcad#4973): the list read again, one applied, the
+  // settings saved under a name, the chosen one renamed or deleted.
+  void listOwnPresets(const QString& current = QString());
+  void applyOwnPreset();
+  void saveOwnPreset();
+  void renameOwnPreset();
+  void deleteOwnPreset();
 
   Query m_query;
   QString m_component;
@@ -68,6 +83,22 @@ private:
   QLabel* m_conflicts = nullptr;
   bool m_building = false;
   QString m_logged;
+  // Own presets (mitcad#4973): the list, its buttons, and the presets the
+  // project's policy stores ([{name, policy}], from the `policy` query).
+  QComboBox* m_own = nullptr;
+  QPushButton* m_ownRename = nullptr;
+  QPushButton* m_ownDelete = nullptr;
+  QJsonArray m_projectPresets;
+  // OK, disabled while the project's design policy would refuse the settings.
+  QPushButton* m_ok = nullptr;
+  // How its components move (mitcad#5279): free, along joints only or posed
+  // only, what the value allows in words, and the Moves and Captured
+  // Positions it holds that the value would not allow now (counted, listed).
+  QComboBox* m_movement = nullptr;
+  QLabel* m_movementExplanation = nullptr;
+  QPushButton* m_movementCount = nullptr;
+  QJsonArray m_movementItems;
+  void showMovementItems();
 };
 
 } // namespace mitcad

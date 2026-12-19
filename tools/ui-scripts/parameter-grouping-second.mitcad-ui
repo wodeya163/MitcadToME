@@ -2,7 +2,7 @@
 # Edit Parameters' grouping kept per design (mitcad#3255, mitcad#3435): a
 # second design (another file made from parameter-grouping.json), opened
 # after parameter-grouping.mitcad-ui left the first one grouped by model
-# location with all parameters, starts with its own choice, No grouping,
+# location with all parameters, starts with its own choice, Standard view,
 # and is grouped by parameter name, user parameters. Run by
 # tools/ui-parameter-grouping-test.sh (Linux),
 # tools/ui-windows-parameter-grouping-test.ps1 (Windows) and
@@ -16,7 +16,7 @@ mark
 command solid.parameters
 wait-log '^Parameters dialog opened$'
 wait-log '^Parameters grouping of the design: none user$'
-focus-dialog '^Parameters$'
+focus-dialog '^Parameters( |$)'
 wait-log '^Parameters order: [[]User Parameters[]] [[]Pegs[]] width, base [[]User Parameters[]] depth, gap, free [[]Model Parameters[]] '
 wait-idle
 expect-no-log '^Parameters grouped by '
@@ -32,5 +32,5 @@ wait-log '^Parameters grouped by parameter name [(]user parameters[)]: width: '
 wait-idle
 button '^OK$'
 focus-main
-expect-dialog-gone '^Parameters$'
+expect-dialog-gone '^Parameters( |$)'
 expect-never 'TestDriver: FAIL'

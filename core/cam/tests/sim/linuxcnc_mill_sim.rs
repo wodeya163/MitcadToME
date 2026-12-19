@@ -33,6 +33,7 @@ fn program(tools: &[u32]) -> Program {
     let mut p = Program::new("Preload", 15.0);
     for (i, &number) in tools.iter().enumerate() {
         p.operations.push(ProgramOp {
+            copy: None,
             name: format!("Cut {}", i + 1),
             tool: Tool::flat_end_mill(number, f64::from(number) * 2.0),
             spindle_rpm: 18000.0,
@@ -57,6 +58,7 @@ fn program(tools: &[u32]) -> Program {
                 ],
                 ..Toolpath::default()
             },
+            notes: String::new(),
         });
     }
     p
@@ -85,7 +87,9 @@ fn carousel_mill() -> Machine {
         zones: vec![],
         tool_changer: ToolChanger::Controller,
         park: None,
+        table: None,
         lathe: None,
+        tool_change_z: None,
     }
 }
 
@@ -172,6 +176,7 @@ fn finishing_program() -> (Program, Toolpath) {
             heights: Heights {
                 clearance: 10.0,
                 retract: 2.0,
+                feed: None,
             },
             stock_to_leave: 0.0,
             cutting: Cutting {
@@ -203,12 +208,14 @@ fn finishing_program() -> (Program, Toolpath) {
     .unwrap_or_else(|e| panic!("finishing passes: {}", e.message));
     let mut p = Program::new("Finishing passes", 15.0);
     p.operations.push(ProgramOp {
+        copy: None,
         name: "Contour".into(),
         tool,
         spindle_rpm: 18000.0,
         spindle: SpindleDirection::Cw,
         coolant: Coolant::Off,
         toolpath: toolpath.clone(),
+        notes: String::new(),
     });
     (p, toolpath)
 }

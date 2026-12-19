@@ -20,7 +20,7 @@ use super::surface_sweeps;
 use super::{
     CheckContext, EvalContext, Evaluate, FeatureInfo, FeatureOutput, References, ToolUse, is_false,
 };
-use crate::ids::BodyUid;
+use crate::ids::{BodyUid, FeatureUid};
 use crate::kernel::Kernel;
 use crate::parameters::ParamId;
 use crate::sweeps::{
@@ -42,6 +42,8 @@ use crate::profile::SketchFrame;
 use crate::sweeps::ProfileFace;
 // Surface sweeps of fixed curves (mitcad#548).
 use super::geom_ref::FixedCurve;
+// Points as profiles (mitcad#4115).
+use super::geom_ref::{GeomRef, Want};
 
 /// How much of a path a sweep or a pipe covers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -169,6 +171,13 @@ pub struct SweepPlace {
     pub profile_at: ProfileAt,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub corners: usize,
+    /// (mitcad#4115) A point is a profile at the path's start or its end
+    /// (as the path runs): the sweep covers the whole path on that side, so
+    /// the Sweep panel hides that side's Distance.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub start_tip: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub end_tip: bool,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -208,6 +217,8 @@ pub(crate) fn profile_place(
             closed,
             profile_at: ProfileAt::Inside,
             corners: 0,
+            start_tip: false,
+            end_tip: false,
         };
     };
     // By the path's size wherever it lies (mitcad#3563).
@@ -229,6 +240,8 @@ pub(crate) fn profile_place(
         closed,
         profile_at,
         corners: 0,
+        start_tip: false,
+        end_tip: false,
     }
 }
 
@@ -357,6 +370,25 @@ pub struct SweepDef<P = ParamId> {
     /// `profile_face` or `fixed_curves`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub profile_curves: Vec<ProfileCurves>,
+    /// Points as profiles (mitcad#4115): a sketch point, a vertex, a
+    /// construction point, the origin or a fixed point on an end of the
+    /// open path within 0.01 mm, at most one at each end, beside profiles
+    /// that are not points (`profiles`, `profile_curves` or `profile_face`:
+    /// one area without holes). The sweep covers the whole path on the
+    /// point's side of the profile (that side's fraction of `extent` is
+    /// not used) and narrows to a sharp tip at the point, keeping the
+    /// orientation, frame and twist. A solid sweep only, without taper, end
+    /// scale, guide rails or guide surfaces.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profile_points: Vec<GeomRef>,
+    /// The sketches, 3D sketches and curve features of other components
+    /// the path, the guide rails and the auxiliary curve run along
+    /// (mitcad#5438), each with the occurrence it was picked at (as a Curve
+    /// on Face's `datum_links`): read in its component and moved into the
+    /// sweep's coordinates by the placements at its point of the timeline.
+    /// Left out for curves of the sweep's own component.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub datum_links: BTreeMap<FeatureUid, OccurrenceLink>,
 }
 
 /// A sweep's frame along its path (mitcad#539; [`PathFrame`] in the
@@ -425,11 +457,26 @@ impl<P> SweepDef<P> {
             profile_face: clone,
             fixed_curves: clone,
             profile_curves: clone,
+            profile_points: clone,
+            datum_links: clone,
         }
     }
 }
 
 impl SweepDef {
+    /// The paths it runs along that may be another component's curves
+    /// (mitcad#5438): the path, the guide rails and the auxiliary curve.
+    fn curve_paths(&self) -> impl Iterator<Item = &CurvePath> {
+        let auxiliary = match &self.frame {
+            Some(SweepFrame::Auxiliary { curve, .. }) => Some(curve),
+            _ => None,
+        };
+        std::iter::once(&self.path)
+            .chain(&self.guide_rail)
+            .chain(&self.guide_rail2)
+            .chain(auxiliary)
+    }
+
     /// The bodies a link may name: the path's and the guide surfaces'.
     fn linkable(&self, body: BodyUid) -> bool {
         matches!(&self.path, CurvePath::Path(PathRef::Edges { body: b, .. }) if *b == body)
@@ -454,7 +501,81 @@ impl SweepDef {
             .transform_shape(&shape, &transform, None)
             .map_err(|e| format!("body {uid}: {e}"))
     }
+
+    /// Points as profiles (mitcad#4115): beside a profile that is not a
+    /// point, at most two, each once, of a solid sweep without guide rails
+    /// or guide surfaces.
+    fn check_profile_points(&self, ctx: &CheckContext<'_>) -> Result<(), String> {
+        if self.profiles.is_empty() && self.profile_curves.is_empty() && self.profile_face.is_none()
+        {
+            return Err(
+                "a point can only be a profile beside a profile that is not a point".to_owned(),
+            );
+        }
+        if self.surface || self.curves.is_some() || !self.fixed_curves.is_empty() {
+            return Err("a surface sweep takes no points as profiles".to_owned());
+        }
+        if self.profile_points.len() > 2 {
+            return Err(
+                "a sweep takes at most two points as profiles, one at each end of the path"
+                    .to_owned(),
+            );
+        }
+        if self.guide_rail.is_some() || !self.guide_surfaces.is_empty() {
+            return Err("a sweep to a point takes no guide rail or guide surfaces".to_owned());
+        }
+        for (i, point) in self.profile_points.iter().enumerate() {
+            if self.profile_points[..i].contains(point) {
+                return Err("a point is selected twice as a profile".to_owned());
+            }
+            point.check(ctx, Want::Point)?;
+        }
+        Ok(())
+    }
+
+    /// The points that are profiles (mitcad#4115) at the start and the end
+    /// of `path` as it is swept (after `flip`): each within [`TIP_REACH`] of
+    /// an end of the open path, one at each end at most.
+    fn point_tips<K: Kernel>(
+        &self,
+        ctx: &mut EvalContext<'_, K>,
+        path: &[PathCurve],
+    ) -> Result<[Option<[f64; 3]>; 2], String> {
+        let mut tips = [None, None];
+        if self.profile_points.is_empty() {
+            return Ok(tips);
+        }
+        let ends = match (path.first(), path.last()) {
+            (Some(first), Some(last)) if !path::is_closed(path) => path::curve_ends(&first.curve)
+                .zip(path::curve_ends(&last.curve))
+                .map(|((start, _), (_, end))| [start, end]),
+            _ => None,
+        };
+        for point in &self.profile_points {
+            let at = ctx.point(point)?;
+            let Some(ends) = ends else {
+                return Err(AT_AN_END.to_owned());
+            };
+            let gaps = ends.map(|end| mitcad_vec3::distance(at, end));
+            let k = usize::from(gaps[1] < gaps[0]);
+            if gaps[k] > TIP_REACH {
+                return Err(AT_AN_END.to_owned());
+            }
+            if tips[k].is_some() {
+                return Err("only one point can be a profile at each end of the path".to_owned());
+            }
+            tips[k] = Some(at);
+        }
+        Ok(tips)
+    }
 }
+
+/// How far a point that is a profile may lie from its end of the path
+/// (mitcad#4115), mm.
+const TIP_REACH: f64 = 0.01;
+
+/// A point as a profile anywhere but at an end of the path (mitcad#4115).
+const AT_AN_END: &str = "a point can only be a profile at an end of the path";
 
 impl FeatureInfo for SweepDef {
     fn references(&self) -> References {
@@ -481,6 +602,10 @@ impl FeatureInfo for SweepDef {
         if let Some(face) = &self.profile_face {
             face.add_references(&mut references);
         }
+        // Points as profiles (mitcad#4115).
+        for point in &self.profile_points {
+            point.add_to(&mut references);
+        }
         for body in &self.participants {
             references.body(*body);
         }
@@ -488,6 +613,10 @@ impl FeatureInfo for SweepDef {
     }
 
     fn check(&self, ctx: &CheckContext<'_>) -> Result<(), String> {
+        // Points as profiles (mitcad#4115), first: only points is no sweep.
+        if !self.profile_points.is_empty() {
+            self.check_profile_points(ctx)?;
+        }
         if !self.fixed_curves.is_empty() {
             // Fixed curves (mitcad#548).
             if !self.surface
@@ -662,11 +791,21 @@ impl FeatureInfo for SweepDef {
                 "body {body} is linked but neither the path's nor a guide surface's"
             ));
         }
-        Ok(())
+        path::check_path_links(&self.datum_links, self.curve_paths())
     }
 
     fn check_values(&self, value: &dyn Fn(ParamId) -> f64) -> Result<(), String> {
         self.extent.check_values(value)?;
+        // A sweep to a point (mitcad#4115): the point sizes the profile.
+        if !self.profile_points.is_empty()
+            && (self.taper_angle.is_some_and(|v| value(v) != 0.0)
+                || self.end_scale.is_some_and(|v| value(v) != 1.0))
+        {
+            return Err(
+                "a sweep to a point takes no taper or end scale: the point sizes the profile"
+                    .to_owned(),
+            );
+        }
         // A body face's sweep (mitcad#543) neither twists nor scales.
         if self.profile_face.is_some()
             && (self
@@ -1019,6 +1158,8 @@ impl<K: Kernel> Evaluate<K> for SweepDef {
             chains = Some(path::wall_chains(pieces.concat(), &frame)?);
         }
         let participants = participant_bodies(ctx, self.operation, &self.participants)?;
+        // Curves of other components (mitcad#5438), by their links.
+        path::take_path_links(ctx, &self.datum_links);
         let mut path = match &self.path {
             CurvePath::Path(PathRef::Edges {
                 body,
@@ -1028,7 +1169,7 @@ impl<K: Kernel> Evaluate<K> for SweepDef {
                 let shape = self.input_body(ctx, *body)?;
                 path::resolve_edges_on(ctx, *body, &shape, edges, openings)
             }
-            path => path.resolve(ctx),
+            path => path.resolve_linked(ctx),
         }
         .map_err(|e| format!("path: {e}"))?;
         // A 3D Equation Curve that crosses itself (mitcad#3513).
@@ -1040,10 +1181,28 @@ impl<K: Kernel> Evaluate<K> for SweepDef {
             path = path::reversed_path(path);
             sources.reverse();
         }
+        // Points as profiles at the path's ends as it runs (mitcad#4115).
+        let tips = self.point_tips(ctx, &path)?;
         // Where the profile lies on the path, for the panel (mitcad#795).
         if face_profile.is_none() && !fixed && !regions.is_empty() {
             let center = regions_center(&frame, &regions);
-            ctx.sweep_place = Some(profile_place(&path, &frame, center));
+            let mut place = profile_place(&path, &frame, center);
+            place.start_tip = tips[0].is_some();
+            place.end_tip = tips[1].is_some();
+            ctx.sweep_place = Some(place);
+            // (mitcad#4115) The point at the end where the profile is
+            // would leave nothing to narrow to it.
+            if (place.profile_at == ProfileAt::Start && place.start_tip)
+                || (place.profile_at == ProfileAt::End && place.end_tip)
+            {
+                return Err(
+                    "a point can only be a profile at the end of the path away from the profile"
+                        .to_owned(),
+                );
+            }
+        }
+        if tips.iter().any(Option::is_some) && regions.iter().any(|region| region.loops.len() > 1) {
+            return Err("a sweep to a point takes a profile without holes".to_owned());
         }
         // Fixed curves (mitcad#548): their chains, from the plane square to
         // the path at its start through their first point.
@@ -1060,14 +1219,24 @@ impl<K: Kernel> Evaluate<K> for SweepDef {
             frame = path::plane_at_start(&path, &pieces)?;
             chains = Some(path::wall_chains(pieces, &frame)?);
         }
-        let (extent1, extent2) = self.extent.fractions(ctx, path::is_closed(&path))?;
+        let (mut extent1, mut extent2) = self.extent.fractions(ctx, path::is_closed(&path))?;
+        // A point's side of the profile is swept whole (mitcad#4115).
+        if tips[0].is_some() {
+            extent2 = 1.0;
+        }
+        if tips[1].is_some() {
+            extent1 = 1.0;
+        }
         let rail: Option<Vec<PathCurve>> = match &self.guide_rail {
-            Some(rail) => Some(rail.resolve(ctx).map_err(|e| format!("guide rail: {e}"))?),
+            Some(rail) => Some(
+                rail.resolve_linked(ctx)
+                    .map_err(|e| format!("guide rail: {e}"))?,
+            ),
             None => None,
         };
         let rail2: Option<Vec<PathCurve>> = match &self.guide_rail2 {
             Some(rail) => Some(
-                rail.resolve(ctx)
+                rail.resolve_linked(ctx)
                     .map_err(|e| format!("second guide rail: {e}"))?,
             ),
             None => None,
@@ -1076,7 +1245,7 @@ impl<K: Kernel> Evaluate<K> for SweepDef {
         let auxiliary: Option<Vec<PathCurve>> = match &self.frame {
             Some(SweepFrame::Auxiliary { curve, .. }) => {
                 let curve = curve
-                    .resolve(ctx)
+                    .resolve_linked(ctx)
                     .map_err(|e| format!("auxiliary curve: {e}"))?;
                 Some(if self.flip {
                     path::reversed_path(curve)
@@ -1121,6 +1290,7 @@ impl<K: Kernel> Evaluate<K> for SweepDef {
             && rail.is_none()
             && taper >= 0.0
             && end_scale >= 1.0
+            && tips.iter().all(Option::is_none)
         {
             let extents = (!self.extent.is_full()).then_some((extent1, extent2));
             refuse_near_pass(ctx, &path, &sources, &frame, &regions, extents)?;
@@ -1154,6 +1324,7 @@ impl<K: Kernel> Evaluate<K> for SweepDef {
                     Some(PathFrame::ConstantBinormal(check_binormal(*binormal)?))
                 }
             },
+            tips,
         };
         let solid = |ctx: &mut EvalContext<'_, K>, spec: &SweepSpec<'_>| {
             if let (Some((body, face)), Some(stored)) = (&face_profile, &self.profile_face) {

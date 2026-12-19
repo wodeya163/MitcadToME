@@ -30,6 +30,9 @@ fn frame(map: &ViewMap) -> Frame<'_> {
         view_box,
         text: 3.5,
         standard: Standard::Iso,
+        separator: crate::DecimalSeparator::Point,
+        extension_gap: crate::compose::EXTENSION_GAP,
+        marks: &[],
     }
 }
 
@@ -83,6 +86,7 @@ fn sheet(red: Option<AnnotationColor>, blue: Option<AnnotationColor>) -> Sheet {
             laid(2, AnnotationType::Linear, &sides(), None),
             laid(3, AnnotationType::CenterMark, &[hole()], blue),
         ],
+        widths: Default::default(),
     }
 }
 
@@ -323,6 +327,29 @@ fn the_dwg_keeps_the_colored_layers_and_draws_by_layer() {
         let layer = back.layer(name).unwrap_or_else(|| panic!("{name}"));
         assert_eq!(layer.color, index, "{name}");
     }
+    // Every layer with the DXF's line weight and line type (mitcad#5403),
+    // the colored ones with their pens'.
+    for layer in &expected.layers {
+        let got = back
+            .layer(&layer.name)
+            .unwrap_or_else(|| panic!("{}", layer.name));
+        assert_eq!(got.lineweight, layer.lineweight, "{}", layer.name);
+        assert!(
+            got.linetype.eq_ignore_ascii_case(&layer.linetype),
+            "{}: {}",
+            layer.name,
+            got.linetype
+        );
+    }
+    assert_eq!(
+        back.layer("CENTER_MARK_BLUE_SECTION_LINE")
+            .map(|l| l.linetype.as_str()),
+        Some(Pen::Chain.line_type())
+    );
+    assert_eq!(
+        back.layer("DIMENSION_RED_THIN").and_then(|l| l.lineweight),
+        Some((Pen::Thin.width() * 100.0).round() as i16)
+    );
     // Entity by entity on the DXF's layers (each text one line here).
     assert_eq!(back.entities.len(), expected.entities.len());
     for (i, (b, e)) in back.entities.iter().zip(&expected.entities).enumerate() {

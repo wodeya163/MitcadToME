@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include <QJsonArray>
 #include <QChar>
@@ -12,11 +13,13 @@
 
 #include <BOPTools_AlgoTools3D.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepBndLib.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <GeomAbs_SurfaceType.hxx>
 #include <Geom_Surface.hxx>
 #include <IntTools_Context.hxx>
+#include <Poly_Triangulation.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
@@ -152,25 +155,76 @@ std::vector<TopoDS_Face> sectionCapFaces(const TopoDS_Shape& cut, const TopoDS_S
 // Integrated as the model's areas are (mitcad#1200).
 double facesArea(const std::vector<TopoDS_Face>& faces) { return geometry::faces_area(faces); }
 
+namespace {
+
+// The caps' hatch both ways at their spacing, in design coordinates, as
+// the view draws them.
+void hatchCaps(SectionCaps& caps, const gp_Ax3& axes) {
+  TopoDS_Compound placed;
+  BRep_Builder builder;
+  builder.MakeCompound(placed);
+  for (const TopoDS_Face& face : caps.faces) {
+    builder.Add(placed, face.Moved(caps.placement));
+  }
+  caps.hatch = sectionHatch(placed, axes, false, caps.spacing);
+  caps.mirroredHatch = sectionHatch(placed, axes, true, caps.spacing);
+}
+
+} // namespace
+
 std::shared_ptr<const SectionCaps> sectionCapsOf(const TopoDS_Shape& cut, const TopoDS_Shape& uncut,
-                                                 const TopLoc_Location& placement, const gp_Ax3& axes) {
+                                                 const TopLoc_Location& placement, const gp_Ax3& axes,
+                                                 double spacing) {
   auto caps = std::make_shared<SectionCaps>();
   caps->placement = placement;
+  caps->spacing = spacing;
   caps->faces =sectionCapFaces(cut, uncut, placement, axes.Location(), axes.Direction());
   if (caps->faces.empty()) {
     return caps;
   }
   caps->area = facesArea(caps->faces);
-  // In design coordinates, as the view draws them.
-  TopoDS_Compound placed;
-  BRep_Builder builder;
-  builder.MakeCompound(placed);
-  for (const TopoDS_Face& face : caps->faces) {
-    builder.Add(placed, face.Moved(placement));
-  }
-  caps->hatch = sectionHatch(placed, axes, false);
-  caps->mirroredHatch = sectionHatch(placed, axes, true);
+  hatchCaps(*caps, axes);
   return caps;
+}
+
+std::shared_ptr<const SectionCaps> rehatchedCaps(const SectionCaps& caps, const gp_Ax3& axes, double spacing) {
+  auto again = std::make_shared<SectionCaps>(caps);
+  again->spacing = spacing;
+  again->hatch = TopoDS_Shape();
+  again->mirroredHatch = TopoDS_Shape();
+  if (!again->faces.empty()) {
+    hatchCaps(*again, axes);
+  }
+  return again;
+}
+
+bool sameHatchSpacing(double a, double b) { return std::abs(a - b) <= 1e-9 * std::max({1.0, a, b}); }
+
+double SectionHatchBoxes::spacing(
+    const std::vector<std::pair<std::shared_ptr<geometry::Shape>, TopLoc_Location>>& bodies) {
+  Bnd_Box shown;
+  for (const auto& [shape, placement] : bodies) {
+    if (!shape) {
+      continue;
+    }
+    auto kept = m_boxes.find(shape.get());
+    if (kept == m_boxes.end() || kept->second.shape.lock() != shape) {
+      Bnd_Box box;
+      BRepBndLib::Add(shape->occt(), box, true);
+      kept = m_boxes.insert_or_assign(shape.get(), Kept{shape, box}).first;
+    }
+    if (kept->second.box.IsVoid()) {
+      continue;
+    }
+    shown.Add(placement.IsIdentity() ? kept->second.box : kept->second.box.Transformed(placement.Transformation()));
+  }
+  // The boxes of shapes gone (an edit's old bodies) go now and then.
+  if (m_boxes.size() > 2 * bodies.size() + 64) {
+    for (auto it = m_boxes.begin(); it != m_boxes.end();) {
+      it = it->second.shape.expired() ? m_boxes.erase(it) : std::next(it);
+    }
+  }
+  return sectionHatchSpacing(shown);
 }
 
 QString testClipFailure(const QString& uid, const std::shared_ptr<geometry::Shape>& clipped,
@@ -184,6 +238,25 @@ QString testClipFailure(const QString& uid, const std::shared_ptr<geometry::Shap
   const bool cut = (!source || !clipped->occt().IsSame(source->occt())) &&
                    TopExp_Explorer(clipped->occt(), TopAbs_FACE).More();
   return cut ? QStringLiteral("the clip failed for the test (MITCAD_TEST_SECTION_CLIP_FAIL)") : QString();
+}
+
+void markMeshedForView(const std::vector<std::shared_ptr<geometry::Shape>>& shapes, bool complete) {
+  // Every face with a triangulation (io::has_triangulation, without the
+  // view's mesh library here).
+  const auto everyFaceMeshed = [](const TopoDS_Shape& shape) {
+    for (TopExp_Explorer faces(shape, TopAbs_FACE); faces.More(); faces.Next()) {
+      TopLoc_Location location;
+      if (BRep_Tool::Triangulation(TopoDS::Face(faces.Current()), location).IsNull()) {
+        return false;
+      }
+    }
+    return true;
+  };
+  for (const std::shared_ptr<geometry::Shape>& shape : shapes) {
+    if (shape && (complete || everyFaceMeshed(shape->occt()))) {
+      shape->set_display_meshed();
+    }
+  }
 }
 
 void logClipAttempts(const QString& uid, const std::shared_ptr<geometry::Shape>& clipped) {

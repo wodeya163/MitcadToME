@@ -52,7 +52,7 @@ STUDIO = {
     "samples": 64,
     "denoise": True,
     "seed": 0,
-    # The environment of the render settings (commands.md "Render
+    # The environment of the render settings (reference/app-and-agents.md "Render
     # settings"): the default studio's soft key, fill and top lights in
     # light grey surroundings, which the metals reflect, twice as strong
     # as the default and a quarter stop brighter, so that zinc plating is
@@ -62,7 +62,7 @@ STUDIO = {
     "environment": {"preset": "studio", "strength": 2.0, "rotation": 0.0},
     "ground": {"shadows": False},
     "film": {"exposure": 0.25, "view_transform": "neutral"},
-    # Softboxes (render lights, commands.md "Render lights") whose
+    # Softboxes (render lights, reference/app-and-agents.md "Render lights") whose
     # reflections are the metal's highlights. Each is placed where the
     # camera sees it mirrored in the part: `normal` is the part's surface
     # normal (in its frame, its axis Z) that shows the light, given
@@ -717,6 +717,74 @@ def content(data, background=BACKGROUND, threshold=12, inset=2):
             "dark": dark, "bright": bright, "luma": lumas}
 
 
+# A part framed by a standard view (mitcad#4275) spans at least this share
+# of the picture's width or height. `mitcad-cli render --view iso` fits the
+# bodies' bounding sphere (diameter D, at most sqrt(3) times the box's
+# longest side a) into a picture 1.05 D high and wide; the part reaches
+# both ends of its box along a, which the isometric view draws at least
+# 0.707 a wide (along X or Y) or 0.816 a high (along Z): at least
+# 0.707 / (1.05 sqrt(3)) = 0.39 of the picture. A long, thin part (a belt,
+# a shaft) spans as much along its length as a compact one; a part drawn
+# smaller is framed with something far beyond it (the castor of
+# mitcad#4275, framed by its spline surfaces' control points half a metre
+# away, spanned 0.09).
+FRAMED_EXTENT = 0.3
+
+
+def _span(counts, total, trim):
+    """The number of places from the first to the last of `counts` (pixels
+    per column or row) once `trim` of the `total` pixels is left out at
+    each end."""
+    skip = int(trim * total)
+    seen, first, last = 0, None, None
+    for at, n in enumerate(counts):
+        seen += n
+        if first is None and seen > skip:
+            first = at
+        if last is None and seen >= total - skip:
+            last = at
+    return last - first + 1
+
+
+def drawn_extent(data, threshold=12, trim=0.01):
+    """Where a rendered preview shows its part, as a dict: `share` (of the
+    picture's pixels that differ from the background), and `width_share`
+    and `height_share` (the share of the picture's width and height that
+    those pixels span, `trim` of them left out at each side: the
+    renderer's noise leaves a stray pixel or two far from the part). The
+    background may change from row to row (the 3D view's light gradient
+    of `mitcad-cli render`, top to bottom); a row's is its first pixel's,
+    as a view fitted to the part keeps a margin at the picture's sides."""
+    width, height, rows = read_png(data)
+    columns, lines = [0] * width, [0] * height
+    for y, row in enumerate(rows):
+        background = row[0:3]
+        for x in range(width):
+            pixel = row[4 * x:4 * x + 3]
+            if max(abs(pixel[c] - background[c]) for c in range(3)) > threshold:
+                columns[x] += 1
+                lines[y] += 1
+    count = sum(columns)
+    if count == 0:
+        return {"share": 0.0, "width_share": 0.0, "height_share": 0.0}
+    return {"share": count / float(width * height), "width_share": _span(columns, count, trim) / float(width),
+            "height_share": _span(lines, count, trim) / float(height)}
+
+
+def framing_problem(data):
+    """Why a part's preview rendered in a standard view (iso) is framed
+    wrongly, or None: the part drawn so small that the view framed far
+    more than the part (FRAMED_EXTENT), or nothing drawn."""
+    shown = drawn_extent(data)
+    extent = max(shown["width_share"], shown["height_share"])
+    if shown["share"] == 0.0:
+        return "the picture shows nothing of the part"
+    if extent < FRAMED_EXTENT:
+        return (f"the part spans only {extent:.0%} of the picture and covers {shown['share']:.1%} of it: the view "
+                "frames far more than the part")
+    return None
+
+
 # ---------------------------------------------------------------------
 # The render step
 
@@ -730,6 +798,50 @@ def preview_key(design, up=None, threads=None):
     with open(design, "rb") as f:
         digest.update(f.read())
     return f"studio{STUDIO['version']}:{digest.hexdigest()}"
+
+
+def _in_occurrences(report):
+    """The placed bodies of `mitcad-cli info --json` (`instances`) that lie
+    in an occurrence of a component (a path from the root), not in the
+    root itself."""
+    return [i for i in report.get("instances") or [] if i.get("path")]
+
+
+def placed_bodies(report):
+    """The bodies of a design as the picture shows them (mitcad#5111): the
+    root's own bodies, and each body of a component where its occurrence
+    places it (a rod driven out by a joint, a part placed by its frame),
+    not where its component's coordinates put it."""
+    inside = _in_occurrences(report)
+    placed = {i.get("body") for i in inside}
+    return [b for b in report.get("bodies") or [] if b.get("uid") not in placed] + inside
+
+
+def turn_commands(report, move):
+    """The features that turn the staged design by `move` (a matrix of
+    studio_view, or None): a move of the root's own bodies, and a move of
+    the occurrences placed in the root, each with all it holds and with
+    the grounded ones (mitcad#5111). A move works on the bodies of its own
+    component only, so a design of components cannot be turned by moving
+    their bodies."""
+    if move is None:
+        return []
+    inside = _in_occurrences(report)
+    placed = {i.get("body") for i in inside}
+    own = [b["uid"] for b in report.get("bodies") or [] if b.get("uid") and b["uid"] not in placed]
+    occurrences = []
+    for instance in inside:
+        if instance["path"][0] not in occurrences:
+            occurrences.append(instance["path"][0])
+    transform = {"type": "free", "matrix": move}
+    commands = []
+    if own:
+        commands.append({"cmd": "add_feature", "name": "Preview turn", "def": {
+            "type": "move", "bodies": own, "transform": transform}})
+    if occurrences:
+        commands.append({"cmd": "add_feature", "name": "Preview turn of the components", "def": {
+            "type": "move_occurrence", "occurrences": occurrences, "transform": transform}})
+    return commands
 
 
 def render_preview(cli, design, scratch, worker=None, up=None, old=None, force=False, threads=None):
@@ -748,10 +860,9 @@ def render_preview(cli, design, scratch, worker=None, up=None, old=None, force=F
     if not force and old is not None and png_text(old) == key:
         return old, "kept"
     report = design_report(cli, design)
-    bodies = report.get("bodies") or []
-    if not bodies:
+    if not report.get("bodies"):
         raise PreviewError("the design has no bodies")
-    move, view, lights = studio_view(bodies, up)
+    move, view, lights = studio_view(placed_bodies(report), up)
     timeline = report.get("timeline") or {}
     features = timeline.get("features") if isinstance(timeline, dict) else timeline
     uids = {f.get("name"): f.get("uid") for f in features or []
@@ -762,10 +873,7 @@ def render_preview(cli, design, scratch, worker=None, up=None, old=None, force=F
             commands.append({"cmd": "edit_feature", "uid": uids[name], "def": definition})
         else:
             missing.append(f"{name}: no such thread in the design")
-    if move is not None:
-        commands.append({"cmd": "add_feature", "name": "Preview turn", "def": {
-            "type": "move", "bodies": [b["uid"] for b in bodies if b.get("uid")],
-            "transform": {"type": "free", "matrix": move}}})
+    commands += turn_commands(report, move)
     commands.append({"cmd": "set_render_settings",
                      "environment": STUDIO["environment"],
                      "background": {"mode": "color", "color": [c / 255.0 for c in BACKGROUND]},

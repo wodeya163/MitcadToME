@@ -2,6 +2,7 @@
 // The graphics check at start on Linux (mitcad#2292): see GraphicsStart.hpp.
 #include "framework/GraphicsStart.hpp"
 #include "framework/ViewRendererChoice.hpp"
+#include "framework/OutsideProgram.hpp"
 
 // EGL's headers without Xlib's, whose macros (None, Bool, Status) clash
 // with Qt's names (as in OcctViewer.cpp).
@@ -221,9 +222,20 @@ std::unique_ptr<ViewEglContext> ViewEglContext::make(const QSurfaceFormat& forma
           const EGLDeviceEXT device = devices[static_cast<std::size_t>(index)];
           const char* deviceExtensions =
               queryDeviceString != nullptr ? queryDeviceString(device, EGL_EXTENSIONS) : nullptr;
-          candidates.push_back({QStringLiteral("EGL device %1 of %2").arg(index + 1).arg(listed),
-                                getPlatformDisplay(EGL_PLATFORM_DEVICE_EXT, device, nullptr),
-                                hasExtension(deviceExtensions, "EGL_MESA_device_software")});
+          const bool software = hasExtension(deviceExtensions, "EGL_MESA_device_software");
+          // Named by its card's device file where it has one, so that a
+          // failure says which card's device failed (mitcad#3155: Mesa
+          // lists a device for the NVIDIA card too, which it cannot drive).
+          const char* file = queryDeviceString != nullptr && hasExtension(deviceExtensions, "EGL_EXT_device_drm")
+                                 ? queryDeviceString(device, EGL_DRM_DEVICE_FILE_EXT)
+                                 : nullptr;
+          QString name = QStringLiteral("EGL device %1 of %2").arg(index + 1).arg(listed);
+          if (file != nullptr && file[0] != '\0') {
+            name += QStringLiteral(" (%1)").arg(QString::fromLocal8Bit(file));
+          } else if (software) {
+            name += QStringLiteral(" (software)");
+          }
+          candidates.push_back({name, getPlatformDisplay(EGL_PLATFORM_DEVICE_EXT, device, nullptr), software});
         }
       }
     }
@@ -539,15 +551,15 @@ QString startAgainWithGraphicsFallback(std::vector<std::string> arguments, const
   if (arguments.empty()) {
     return QStringLiteral("no command line");
   }
-  qputenv("QT_QPA_PLATFORM", fallback.platform.toLocal8Bit());
+  setOwnVariable("QT_QPA_PLATFORM", fallback.platform.toLocal8Bit());
   // Native Wayland leaves Qt's X11 integration as it was, for a later
   // start on X11.
   if (!fallback.xcbGlIntegration.isEmpty()) {
-    qputenv("QT_XCB_GL_INTEGRATION", fallback.xcbGlIntegration.toLocal8Bit());
+    setOwnVariable("QT_XCB_GL_INTEGRATION", fallback.xcbGlIntegration.toLocal8Bit());
   }
-  qputenv(kGraphicsFallbackVariable, note.toUtf8());
-  qputenv(kGraphicsRestartsVariable, QByteArray::number(restarts + 1));
-  qputenv(kGraphicsTriedVariable, tried.join(QLatin1Char(',')).toUtf8());
+  setOwnVariable(kGraphicsFallbackVariable, note.toUtf8());
+  setOwnVariable(kGraphicsRestartsVariable, QByteArray::number(restarts + 1));
+  setOwnVariable(kGraphicsTriedVariable, tried.join(QLatin1Char(',')).toUtf8());
   std::vector<char*> argv;
   argv.reserve(arguments.size() + 1);
   for (std::string& argument : arguments) {
@@ -559,6 +571,16 @@ QString startAgainWithGraphicsFallback(std::vector<std::string> arguments, const
   // stays), no window shown yet, nothing of the user's opened.
   ::execv("/proc/self/exe", argv.data());
   return QString::fromLocal8Bit(std::strerror(errno));
+}
+
+QString qtEglVendor() {
+  QOpenGLContext* share = QOpenGLContext::globalShareContext();
+  auto* egl = share != nullptr ? share->nativeInterface<QNativeInterface::QEGLContext>() : nullptr;
+  if (egl == nullptr || egl->display() == EGL_NO_DISPLAY) {
+    return QString();
+  }
+  const char* vendor = eglQueryString(egl->display(), EGL_VENDOR);
+  return vendor != nullptr ? QString::fromLatin1(vendor) : QString();
 }
 
 } // namespace mitcad

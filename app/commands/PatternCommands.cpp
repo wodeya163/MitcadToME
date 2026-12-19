@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Rectangular, Circular and Path Pattern and Mirror (U4; commands.md,
+// Rectangular, Circular and Path Pattern and Mirror (U4; reference/solid-features.md,
 // "Patterns", "mirror"): of bodies, of features (picked in the timeline or
 // through a face they made), of faces of one body, or of components
 // (occurrences of the same component, placed by the command's rows or, for
@@ -9,16 +9,20 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <exception>
 #include <functional>
 #include <optional>
 #include <vector>
 
 #include <QJsonArray>
+#include <QtLogging>
 
 #include <gp_Pnt.hxx>
 
+#include "../build/BuildModel.hpp"
 #include "CommandFactories.hpp"
 #include "CommandSupport.hpp"
+#include "PatternFollow.hpp"
 #include "PatternOptions.hpp"
 #include "PatternPlaces.hpp"
 
@@ -54,7 +58,7 @@ const Choices kRectangularSpacings = {{QStringLiteral("spacing"), QStringLiteral
 const Choices kDirectionTypes = {{oneDirection(), QStringLiteral("One Direction")},
                                  {symmetricDirection(), QStringLiteral("Symmetric")}};
 
-// The Direction Type and Distance Type rows (mitcad#545; commands.md,
+// The Direction Type and Distance Type rows (mitcad#545; reference/solid-features.md,
 // "Patterns": `symmetric`, `distance_type`). The defaults are the
 // definition's: one direction, spacing.
 InputDef directionTypeInput(const QString& id, const QString& name) {
@@ -159,8 +163,11 @@ QVector<InputDef> patternObjects() {
                    {QStringLiteral("features"), QStringLiteral("Features")},
                    {QStringLiteral("faces"), QStringLiteral("Faces")},
                    {QStringLiteral("components"), QStringLiteral("Components")}},
-                  QStringLiteral("bodies")),
+                  QStringLiteral("bodies"))
+          .withTooltip(QObject::tr("What is copied: whole bodies, features of the timeline, a pocket's or boss's "
+                                   "faces, or components")),
       selectionInput(QStringLiteral("bodies"), QObject::tr("Objects"), SelectKind::Body, 1, 0)
+          .withTooltip(QObject::tr("The bodies to copy"))
           .withVisible(choiceIs(QStringLiteral("object_type"), QStringLiteral("bodies"))),
       selectionInput(QStringLiteral("features"), QObject::tr("Objects"), SelectKind::Feature | SelectKind::Face, 1, 0)
           .withTooltip(QObject::tr("Features in the timeline, or a face a feature made"))
@@ -171,6 +178,8 @@ QVector<InputDef> patternObjects() {
           .withVisible(choiceIs(QStringLiteral("object_type"), QStringLiteral("features"))),
       selectionInput(QStringLiteral("faces"), QObject::tr("Objects"), SelectKind::Face, 1, 0)
           .withoutMeshes()
+          .withTooltip(QObject::tr("All faces of a pocket or a boss: a cut's walls and floor, or a boss's sides "
+                                   "and top"))
           .withVisible(choiceIs(QStringLiteral("object_type"), QStringLiteral("faces"))),
       // Components (mitcad#3111): occurrences picked in the browser or
       // by a body they place, as Pattern at Points takes them.
@@ -256,20 +265,12 @@ bool follows(const CommandState& state) {
 // The command's own rows: shown unless the components follow a pattern.
 bool ownRows(const CommandState& state) { return !follows(state); }
 
-// A pattern components can follow: Rectangular, Circular or Path Pattern,
-// or Pattern at Points (no mirror: its copy is not moved and turned).
-bool followable(const QString& uid, const CommandContext& context) {
-  if (uid.isEmpty()) {
-    return false;
-  }
-  const QString type =
-      context.queryObject({{"query", "feature"}, {"uid", uid}}).value(QStringLiteral("type")).toString();
-  return type == QStringLiteral("rectangular_pattern") || type == QStringLiteral("circular_pattern") ||
-         type == QStringLiteral("path_pattern") || type == QStringLiteral("pattern_at_points");
-}
-
 // The Placement row and the Pattern to Follow pick; `own` names the
-// command's own placement (Directions, Axis, Path).
+// command's own placement (Directions, Axis, Path). A pattern components
+// can follow: Rectangular, Circular or Path Pattern, or Pattern at Points
+// (no mirror: its copy is not moved and turned); PatternFollow.hpp, which
+// also keeps a refused feature query from leaving the pointer's handler
+// (mitcad#4158, mitcad#4206).
 QVector<InputDef> followInputs(const CommandContext& context, const QString& own) {
   return {
       choiceInput(QStringLiteral("placement"), QObject::tr("Placement"),
@@ -280,13 +281,9 @@ QVector<InputDef> followInputs(const CommandContext& context, const QString& own
       selectionInput(QStringLiteral("follow"), QObject::tr("Pattern to Follow"), SelectKind::Feature | SelectKind::Face,
                      1, 1)
           .withTooltip(QObject::tr("A pattern in the timeline, or a face of one of its copies"))
-          .withAccepts([&context](const SelectionItem& item) {
-            return followable(item.kind == SelectKind::Feature ? item.owner : item.creatingFeature(), context);
-          })
+          .withAccepts([&context](const SelectionItem& item) { return followablePick(item, context); })
           .withConvert([](const SelectionItem& item) {
-            return SelectionItem{SelectKind::Feature,
-                                 item.kind == SelectKind::Feature ? item.owner : item.creatingFeature(), QString(),
-                                 QString(), item.occurrence};
+            return SelectionItem{SelectKind::Feature, followedFeature(item), QString(), QString(), item.occurrence};
           })
           .withVisible(follows),
   };
@@ -556,6 +553,247 @@ InputDef lineInput(const QString& id, const QString& name, int min) {
       .withAccepts([](const SelectionItem& item) { return item.kind == SelectKind::Axis || isLine(item); });
 }
 
+// ---------------------------------------------------------------------------
+// Increments, Boundary and copies placed by hand (mitcad#5440; app/COMMANDS.md
+// "Pattern increments, boundary and overrides")
+
+const QString kOverrides = QStringLiteral("overrides");
+
+// A label with a direction's suffix: "Distance Step", "Distance Step 2".
+QString withSuffix(const QString& name, const QString& suffix) {
+  return suffix.isEmpty() ? name : QStringLiteral("%1 %2").arg(name, suffix);
+}
+
+// The parameters a parameter step can name: the design's user parameters
+// and the features' dimensions ("d33 (Extrude4 Distance)"), not the
+// values a sketch measures nor texts. The model refuses one of the
+// pattern's own values.
+Choices stepParameterChoices(const CommandContext& context) {
+  Choices choices;
+  QJsonArray parameters;
+  try {
+    parameters = context.queryArray(QStringLiteral("parameters"));
+  } catch (const std::exception&) {
+  }
+  for (const QJsonValue& value : parameters) {
+    const QJsonObject parameter = value.toObject();
+    if (parameter.value(QStringLiteral("kind")).toString() == QStringLiteral("reference") ||
+        parameter.value(QStringLiteral("unit")).toString() == QStringLiteral("text")) {
+      continue;
+    }
+    const QString name = parameter.value(QStringLiteral("name")).toString();
+    const QString comment = parameter.value(QStringLiteral("comment")).toString();
+    choices.append({name, comment.isEmpty() ? name : QStringLiteral("%1 (%2)").arg(name, comment)});
+  }
+  return choices;
+}
+
+bool featuresPicked(const CommandState& state) {
+  return state.whole().choice(QStringLiteral("object_type")) == QStringLiteral("features");
+}
+
+// A direction's increments (suffix "" or "2", "3"; the id's number `n`):
+// Distance Step (a circular pattern's Angle Step) where `stepShown` says,
+// Size per Step (%), and Parameter Steps for features, all where `shown`
+// says. Value fields, any number or expression, either sign, no preset.
+QVector<InputDef> incrementInputs(const QString& n, const QString& suffix, bool angular,
+                                  const std::function<bool(const CommandState&)>& shown,
+                                  const std::function<bool(const CommandState&)>& stepShown,
+                                  const CommandContext& context) {
+  InputDef step = angular ? valueInput(QStringLiteral("angle_step") + n, withSuffix(QObject::tr("Angle Step"), suffix),
+                                       ValueKind::Angle, QStringLiteral("0 deg"))
+                                .withTooltip(QObject::tr("Added to the angle between copies at each step after the "
+                                                         "first; negative closes them up"))
+                          : valueInput(QStringLiteral("distance_step") + n,
+                                       withSuffix(QObject::tr("Distance Step"), suffix), ValueKind::Length,
+                                       QStringLiteral("0 mm"))
+                                .withTooltip(QObject::tr("Added to the spacing at each step after the first; "
+                                                         "negative closes the copies up"));
+  step.withVisible([shown, stepShown](const CommandState& s) { return shown(s) && stepShown(s); });
+  return {
+      step,
+      valueInput(QStringLiteral("size_step") + n,
+                 suffix.isEmpty() ? QObject::tr("Size per Step (%)") : QObject::tr("Size per Step %1 (%)").arg(suffix),
+                 ValueKind::Unitless, QStringLiteral("100"))
+          .withTooltip(QObject::tr("Each copy's size as a share of the one before it; 100: the same size"))
+          .withVisible(shown),
+      listInput(QStringLiteral("param_steps") + n, withSuffix(QObject::tr("Parameter Steps"), suffix),
+                {choiceInput(QStringLiteral("parameter"), QObject::tr("Parameter"), {}, QString())
+                     .withChoices([&context](const CommandState&) { return stepParameterChoices(context); })
+                     .withTooltip(QObject::tr("The parameter each copy steps")),
+                 valueInput(QStringLiteral("step"), QObject::tr("Step"), ValueKind::Unitless, QStringLiteral("0"))
+                     .withTooltip(QObject::tr("Added at each step, in the parameter's unit; either sign"))},
+                QObject::tr("Add Parameter"), QObject::tr("Parameter %1"), 0)
+          .withRowsOnOneLine(QStringLiteral("+"))
+          .withTooltip(QObject::tr("Parameters each copy is built with, stepped along the direction"))
+          .withVisible([shown](const CommandState& s) { return shown(s) && featuresPicked(s); }),
+  };
+}
+
+// Writes a direction's increments into `holder`: the Distance Step (key
+// `stepKey`) when shown, the Size per Step, and the parameter steps of
+// features, each only when it is not the field's default, so that a
+// pattern without increments saves as before. Returns the key of a
+// parameter step without its parameter, else nothing.
+QString addIncrements(QJsonObject& holder, const CommandState& state, const QString& n, const QString& stepKey,
+                      bool stepShown) {
+  const QString step = stepKey + n;
+  if (stepShown && !isDefaultStep(state.expression(step), state.value(step), 0.0)) {
+    holder.insert(stepKey, state.expression(step));
+  }
+  const QString size = QStringLiteral("size_step") + n;
+  if (!isDefaultStep(state.expression(size), state.value(size), 100.0)) {
+    holder.insert(QStringLiteral("size_step"), state.expression(size));
+  }
+  if (!featuresPicked(state)) {
+    return QString();
+  }
+  const QString list = QStringLiteral("param_steps") + n;
+  QJsonArray steps;
+  for (int i = 0; i < state.rows(list); ++i) {
+    const CommandState row = state.row(list, i);
+    const QString parameter = row.choice(QStringLiteral("parameter"));
+    if (parameter.isEmpty()) {
+      return CommandState::rowKey(list, i, QStringLiteral("parameter"));
+    }
+    steps.append(QJsonObject{{QStringLiteral("parameter"), parameter},
+                             {QStringLiteral("step"), row.expression(QStringLiteral("step"))}});
+  }
+  if (!steps.isEmpty()) {
+    holder.insert(QStringLiteral("param_steps"), steps);
+  }
+  return QString();
+}
+
+// Shows a direction's stored increments.
+void loadIncrements(const QJsonObject& holder, CommandState& state, const QString& n, const QString& stepKey,
+                    const QJsonObject& feature, const CommandContext& context) {
+  loadValue(state, stepKey + n, holder.value(stepKey), feature, context);
+  loadValue(state, QStringLiteral("size_step") + n, holder.value(QStringLiteral("size_step")), feature, context);
+  const QString list = QStringLiteral("param_steps") + n;
+  const QJsonArray steps = holder.value(QStringLiteral("param_steps")).toArray();
+  state.setRows(list, static_cast<int>(steps.size()));
+  for (int i = 0; i < static_cast<int>(steps.size()); ++i) {
+    const QJsonObject step = steps.at(i).toObject();
+    state.setChoice(CommandState::rowKey(list, i, QStringLiteral("parameter")),
+                    step.value(QStringLiteral("parameter")).toString());
+    loadValue(state, CommandState::rowKey(list, i, QStringLiteral("step")), step.value(QStringLiteral("step")), feature,
+              context);
+  }
+}
+
+// The cell of a pattern's element (its steps along the directions), from
+// the panel's quantities and Direction Types; empty when not known.
+using CellOf = std::function<QJsonArray(int element, const CommandState& state)>;
+
+// The first override waiting for its copy (its Copy empty); -1 when none.
+int waitingOverride(const CommandState& state) {
+  for (int i = 0; i < state.rows(kOverrides); ++i) {
+    if (state.row(kOverrides, i).text(QStringLiteral("copy")).trimmed().isEmpty()) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+// Suppressed whose dots also pick the copy of an override waiting for one
+// (mitcad#5440): while a row of Overrides has no copy, a click on a dot
+// fills its Copy instead of leaving the copy out.
+InputDef suppressedInput(const CellOf& cellOf) {
+  return suppressedInput().withOnToggle([cellOf](int element, CommandState& state) {
+    const int row = waitingOverride(state);
+    if (row >= 0) {
+      const QJsonArray cell = cellOf(element, state);
+      if (!cell.isEmpty()) {
+        state.setText(CommandState::rowKey(kOverrides, row, QStringLiteral("copy")), cellText(cell));
+      }
+      return;
+    }
+    state.setText(QStringLiteral("suppressed"), toggledNumbers(state.text(QStringLiteral("suppressed")), element));
+  });
+}
+
+// A whole quantity from a value field; 0 when it is not a number yet.
+int quantityIn(const CommandState& state, const QString& key) {
+  const double value = state.value(key);
+  return std::isfinite(value) && value >= 1.0 && value < 1e6 ? static_cast<int>(std::lround(value)) : 0;
+}
+
+// The Overrides rows (mitcad#5440): each a copy picked by its steps (Copy,
+// filled by a click on its dot), its own offsets or angles about the axes
+// (`offsets`: lengths for Rectangular Pattern, angles for Circular), and
+// its turn about its place.
+InputDef overridesInput(const std::vector<InputDef>& offsets, const std::function<bool(const CommandState&)>& shown) {
+  std::vector<InputDef> children{
+      textInput(QStringLiteral("copy"), QObject::tr("Copy"), QString())
+          .withPlaceholder(QObject::tr("Click a dot"))
+          .withTooltip(QObject::tr("The copy's steps along the directions (2, 1): click its dot in the view"))};
+  children.insert(children.end(), offsets.begin(), offsets.end());
+  children.push_back(valueInput(QStringLiteral("angle"), QObject::tr("Angle"), ValueKind::Angle, QStringLiteral("0 deg"))
+                         .withTooltip(QObject::tr("Turns the copy about its place")));
+  return listInput(kOverrides, QObject::tr("Overrides"), children, QObject::tr("Add Override"),
+                   QObject::tr("Override %1"), 0)
+      .withTooltip(QObject::tr("Copies placed by hand: their own offset and angle, no increments"))
+      .withVisible(shown);
+}
+
+// Writes the overrides: each copy's cell, offsets (key `offsetsKey`,
+// `offsetIds` the fields shown) and angle, the zero ones left out.
+// Returns the key of a row whose Copy is not a copy, else nothing.
+QString addOverrides(QJsonObject& def, const CommandState& state, const QString& offsetsKey,
+                     const QStringList& offsetIds) {
+  QJsonArray overrides;
+  for (int i = 0; i < state.rows(kOverrides); ++i) {
+    const CommandState row = state.row(kOverrides, i);
+    const QJsonArray cell = cellOf(row.text(QStringLiteral("copy")));
+    if (cell.isEmpty()) {
+      return CommandState::rowKey(kOverrides, i, QStringLiteral("copy"));
+    }
+    QJsonObject over{{QStringLiteral("cell"), cell}};
+    QJsonArray offsets;
+    int kept = 0;
+    for (int d = 0; d < offsetIds.size(); ++d) {
+      const QString id = offsetIds.at(d);
+      offsets.append(row.expression(id));
+      if (!isDefaultStep(row.expression(id), row.value(id), 0.0)) {
+        kept = d + 1;
+      }
+    }
+    while (offsets.size() > kept) {
+      offsets.removeLast();
+    }
+    if (!offsets.isEmpty()) {
+      over.insert(offsetsKey, offsets);
+    }
+    if (!isDefaultStep(row.expression(QStringLiteral("angle")), row.value(QStringLiteral("angle")), 0.0)) {
+      over.insert(QStringLiteral("angle"), row.expression(QStringLiteral("angle")));
+    }
+    overrides.append(over);
+  }
+  if (!overrides.isEmpty()) {
+    def.insert(kOverrides, overrides);
+  }
+  return QString();
+}
+
+// Shows the stored overrides.
+void loadOverrides(const QJsonObject& feature, CommandState& state, const QString& offsetsKey,
+                   const QStringList& offsetIds, const CommandContext& context) {
+  const QJsonArray overrides = feature.value(kOverrides).toArray();
+  state.setRows(kOverrides, static_cast<int>(overrides.size()));
+  for (int i = 0; i < static_cast<int>(overrides.size()); ++i) {
+    const QJsonObject over = overrides.at(i).toObject();
+    state.setText(CommandState::rowKey(kOverrides, i, QStringLiteral("copy")),
+                  cellText(over.value(QStringLiteral("cell")).toArray()));
+    const QJsonArray offsets = over.value(offsetsKey).toArray();
+    for (int d = 0; d < offsetIds.size() && d < static_cast<int>(offsets.size()); ++d) {
+      loadValue(state, CommandState::rowKey(kOverrides, i, offsetIds.at(d)), offsets.at(d), feature, context);
+    }
+    loadValue(state, CommandState::rowKey(kOverrides, i, QStringLiteral("angle")), over.value(QStringLiteral("angle")),
+              feature, context);
+  }
+}
+
 // "Added rectangular pattern of 1 bodies: <its options>" (mitcad#545: the
 // definition's Direction Types and Distance Type, for the log).
 QString describePattern(const char* kind, const CommandState& state, const Built& built) {
@@ -565,6 +803,72 @@ QString describePattern(const char* kind, const CommandState& state, const Built
       .arg(state.items(objectsKey(state)).size())
       .arg(state.choice(QStringLiteral("object_type")),
            options.isEmpty() ? QString() : QStringLiteral(": ") + options);
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// A pattern of a mounted component (mitcad#4374): Build's repeat
+
+namespace {
+
+// The component Build mounted that the picked occurrences place, when they
+// all place that one: a pattern of it is Build's repeat (`build_mount_edit`
+// with `repeat`: each copy its own component, joint, holes and screws), not
+// shared copies. Empty for anything else.
+QString mountedPicked(const CommandState& state, const CommandContext& model) {
+  if (state.choice(QStringLiteral("object_type")) != QStringLiteral("components")) {
+    return QString();
+  }
+  const Selection& items = state.items(QStringLiteral("components"));
+  QString component;
+  for (const SelectionItem& item : items) {
+    const QString placed = build::componentAt(item.occurrence, model);
+    if (placed.isEmpty() || (!component.isEmpty() && placed != component)) {
+      return QString();
+    }
+    component = placed;
+  }
+  if (component.isEmpty()) {
+    return QString();
+  }
+  try {
+    const QJsonObject mounts = model.queryObject({{QStringLiteral("query"), QStringLiteral("build_mounts")}});
+    for (const QJsonValue& value : mounts.value(QStringLiteral("mounts")).toArray()) {
+      if (value.toObject().value(QStringLiteral("component")).toString() == component) {
+        return component;
+      }
+    }
+  } catch (const std::exception&) {
+  }
+  return QString();
+}
+
+// A Rectangular, Circular Pattern, Pattern on Path or Mirror of a mounted
+// component (mitcad#4374; Rectangular too since mitcad#4606, which was
+// Build's repeat of Direction 1 only): the definition the feature would have, given to
+// `build_mount_edit` as its `pattern`, so that the model mounts each copy
+// where the pattern puts it (its own component, joint, holes and screws, on
+// the profile side it lands on) instead of adding the feature. A definition
+// that is not complete yet stays the panel's message.
+Built mountedPattern(const QString& component, const Built& built, const char* kind) {
+  if (!built.error.isEmpty()) {
+    return built;
+  }
+  const QJsonObject command{{QStringLiteral("cmd"), QStringLiteral("build_mount_edit")},
+                            {QStringLiteral("component"), component},
+                            {QStringLiteral("pattern"), built.def}};
+  qDebug().noquote() << QStringLiteral("%1: %2 mounted by Build where the pattern puts it")
+                            .arg(QString::fromLatin1(kind), component);
+  return Built::of(QJsonObject{{QStringLiteral("label"), QObject::tr("Pattern Mounted Component")},
+                               {QStringLiteral("commands"), QJsonArray{command}}});
+}
+
+// The pattern's definition as built, or for Components that all place one
+// mounted component, Build's mount of each copy (mountedPattern).
+Built mountedOr(const Built& result, const CommandState& state, const CommandContext& model, const char* kind) {
+  const QString mounted = mountedPicked(state, model);
+  return mounted.isEmpty() ? result : mountedPattern(mounted, result, kind);
 }
 
 } // namespace
@@ -616,6 +920,7 @@ CommandDef rectangularPatternCommand(const CommandContext& context) {
       directionTypeInput(QStringLiteral("direction_type1"), QObject::tr("Direction Type")).withVisible(grid),
       valueInput(QStringLiteral("quantity1"), QObject::tr("Quantity"), ValueKind::Unitless, QStringLiteral("3"))
           .withStepMinimum(1)
+          .withTooltip(QObject::tr("How many along Direction 1, the original counted"))
           .withVisible(ownRows),
       lengthInput(QStringLiteral("distance1"), QString())
           .withVisible(measured)
@@ -639,6 +944,7 @@ CommandDef rectangularPatternCommand(const CommandContext& context) {
       directionTypeInput(QStringLiteral("direction_type2"), QObject::tr("Direction Type 2"))
           .withVisible([second, grid](const CommandState& s) { return second(s) && grid(s); }),
       valueInput(QStringLiteral("quantity2"), QObject::tr("Quantity 2"), ValueKind::Unitless, QStringLiteral("2")).withStepMinimum(1)
+          .withTooltip(QObject::tr("How many along Direction 2, the original counted"))
           .withVisible(second),
       lengthInput(QStringLiteral("distance2"), QStringLiteral("2"))
           .withVisible([second, measured](const CommandState& s) { return second(s) && measured(s); })
@@ -655,6 +961,7 @@ CommandDef rectangularPatternCommand(const CommandContext& context) {
           .withVisible(grid),
       directionTypeInput(QStringLiteral("direction_type3"), QObject::tr("Direction Type 3")).withVisible(third),
       valueInput(QStringLiteral("quantity3"), QObject::tr("Quantity 3"), ValueKind::Unitless, QStringLiteral("2")).withStepMinimum(1)
+          .withTooltip(QObject::tr("How many along Direction 3, the original counted"))
           .withVisible(third),
       lengthInput(QStringLiteral("distance3"), QStringLiteral("3"))
           .withVisible([third, measured](const CommandState& s) { return third(s) && measured(s); })
@@ -666,7 +973,62 @@ CommandDef rectangularPatternCommand(const CommandContext& context) {
       flipInput(QStringLiteral("flip3"), QObject::tr("Flip 3"))
           .withTooltip(QObject::tr("Copies against the third direction"))
           .withVisible([third, shown = flipShown("3")](const CommandState& s) { return third(s) && shown(s); }),
-      suppressedInput(),
+      // A click on a dot also picks an override's copy (mitcad#5440).
+      suppressedInput(CellOf([](int element, const CommandState& state) {
+        const bool twoSided = layoutIn(state) == twoSidedLayout();
+        QVector<int> quantities;
+        QVector<bool> symmetric;
+        for (const char* n : {"1", "2", "3"}) {
+          const QString suffix = QString::fromLatin1(n);
+          if (suffix != QStringLiteral("1") &&
+              (state.items(QStringLiteral("direction") + suffix).isEmpty() ||
+               (suffix == QStringLiteral("3") && twoSided))) {
+            break;
+          }
+          quantities << quantityIn(state, QStringLiteral("quantity") + suffix);
+          symmetric << (builtDirectionType(state, QStringLiteral("direction_type") + suffix) == symmetricDirection());
+        }
+        return quantities.contains(0) ? QJsonArray() : elementCell(element, quantities, symmetric, twoSided);
+      })),
+  };
+  // Increments, Boundary and Overrides (mitcad#5440), after the rows that
+  // were there: of bodies, features and faces placed by the directions
+  // (not components).
+  const auto placed = [](const CommandState& s) { return ownRows(s) && !componentsMode(s); };
+  const auto spaced = [](const CommandState& s) {
+    return s.choice(QStringLiteral("distance_type")) == QStringLiteral("spacing");
+  };
+  QVector<InputDef> increments = incrementInputs(QStringLiteral("1"), QString(), false, placed, spaced, context);
+  increments.first().withHeading(QObject::tr("Increments"));
+  increments += incrementInputs(
+      QStringLiteral("2"), QStringLiteral("2"), false,
+      [second, placed](const CommandState& s) { return second(s) && placed(s); }, spaced, context);
+  increments += incrementInputs(
+      QStringLiteral("3"), QStringLiteral("3"), false,
+      [third, placed](const CommandState& s) { return third(s) && placed(s); }, spaced, context);
+  def.inputs += increments;
+  def.inputs += {
+      selectionInput(QStringLiteral("boundary"), QObject::tr("Boundary"), SelectKind::Face | SelectKind::Profile, 0, 1)
+          .withoutMeshes()
+          .withAccepts([](const SelectionItem& item) { return item.kind == SelectKind::Profile || isPlanar(item); })
+          .withEmptyText(QObject::tr("None"))
+          .withHeading(QObject::tr("Boundary and overrides"))
+          .withTooltip(QObject::tr("A planar face or a sketch profile: copies whose place lies outside it are left "
+                                   "out"))
+          .withVisible(placed),
+      overridesInput(
+          {valueInput(QStringLiteral("offset1"), QObject::tr("Offset"), ValueKind::Length, QStringLiteral("0 mm"))
+               .withTooltip(QObject::tr("Moves the copy along Direction 1 from its even place")),
+           valueInput(QStringLiteral("offset2"), QObject::tr("Offset 2"), ValueKind::Length, QStringLiteral("0 mm"))
+               .withTooltip(QObject::tr("Moves the copy along Direction 2 from its even place"))
+               .withVisible([](const CommandState& s) { return !s.whole().items(QStringLiteral("direction2")).isEmpty(); }),
+           valueInput(QStringLiteral("offset3"), QObject::tr("Offset 3"), ValueKind::Length, QStringLiteral("0 mm"))
+               .withTooltip(QObject::tr("Moves the copy along Direction 3 from its even place"))
+               .withVisible([](const CommandState& s) {
+                 return !s.whole().items(QStringLiteral("direction3")).isEmpty() &&
+                        layoutIn(s.whole()) != twoSidedLayout();
+               })},
+          placed),
   };
   def.enabled = [&context] { return hasBodies(context); };
 
@@ -675,6 +1037,12 @@ CommandDef rectangularPatternCommand(const CommandContext& context) {
   // stored signed distance with Flip off. A symmetric direction hides Flip
   // and builds the distance as typed (mitcad#545): its copies lie on both
   // sides, and only an even quantity's extra copy follows the sign.
+  // A mounted component's pattern mounts each copy where it lands
+  // (mitcad#4374, mitcad#4606: `build_mount_edit`'s `pattern`): each copy
+  // its own component, joint, holes and screws, Build's repeat when they
+  // all lie along its own side; previewed where they land.
+  def.modelCommandWhen = [&context](const CommandState& state) { return !mountedPicked(state, context).isEmpty(); };
+  def.previewModelCommands = true;
   def.build = [](const CommandState& state, const CommandContext& model) {
     Built result;
     const QJsonObject objects = objectsOf(state, result);
@@ -685,7 +1053,9 @@ CommandDef rectangularPatternCommand(const CommandContext& context) {
     // direction rows as they are, spaced (a pattern of components is not
     // to an object), Direction 1 the X axis when none is picked.
     const bool toObject = patternsToObject(state) && !follows(state);
-    const auto direction = [&state, toObject](const char* suffix) {
+    // A parameter step without its parameter (mitcad#5440).
+    QString missing;
+    const auto direction = [&state, toObject, &missing](const char* suffix) {
       const QString n = QString::fromLatin1(suffix);
       const QString type = builtDirectionType(state, QStringLiteral("direction_type") + n);
       const Selection& picked = state.items(QStringLiteral("direction") + n);
@@ -707,6 +1077,16 @@ CommandDef rectangularPatternCommand(const CommandContext& context) {
                  flipApplies(type, state.checked(QStringLiteral("flip") + n)) ? negated(distance) : distance);
       }
       setDirectionType(d, type);
+      // Its increments (mitcad#5440): not for components; the Distance
+      // Step with Distance Type Spacing.
+      if (!componentsMode(state)) {
+        const QString unnamed =
+            addIncrements(d, state, n, QStringLiteral("distance_step"),
+                          state.choice(QStringLiteral("distance_type")) == QStringLiteral("spacing"));
+        if (missing.isEmpty()) {
+          missing = unnamed;
+        }
+      }
       return d;
     };
     // Two Sides (mitcad#3209): two runs from the original, no third
@@ -743,13 +1123,36 @@ CommandDef rectangularPatternCommand(const CommandContext& context) {
     if (third) {
       result.def.insert(QStringLiteral("direction3"), direction("3"));
     }
+    if (!missing.isEmpty()) {
+      return Built::failure(QObject::tr("Choose the parameter of each parameter step."), missing);
+    }
+    // The Boundary and the Overrides (mitcad#5440), not for components.
+    if (!componentsMode(state) && !follows(state)) {
+      const Selection& boundary = state.items(QStringLiteral("boundary"));
+      if (!boundary.isEmpty()) {
+        const SelectionItem& item = boundary.first();
+        result.def.insert(QStringLiteral("boundary"),
+                          item.kind == SelectKind::Profile
+                              ? QJsonObject{{QStringLiteral("type"), QStringLiteral("profile")},
+                                            {QStringLiteral("profile"), item.reference()}}
+                              : QJsonObject{{QStringLiteral("type"), QStringLiteral("face")},
+                                            {QStringLiteral("face"), item.reference()}});
+      }
+      const QString unpicked =
+          addOverrides(result.def, state, QStringLiteral("offsets"),
+                       {QStringLiteral("offset1"), QStringLiteral("offset2"), QStringLiteral("offset3")});
+      if (!unpicked.isEmpty()) {
+        return Built::failure(QObject::tr("Click the dot of the copy to override, or type its steps (2, 1)."),
+                              unpicked);
+      }
+    }
     addCompute(result.def, state);
     addSuppressed(result.def, state);
     setCellNames(result.def, state.choice(QStringLiteral("object_type")), state);
     // Components (mitcad#3111): the kept context and the pattern followed.
     addContext(result.def, state);
     addFollow(result.def, state, model, result);
-    return result;
+    return mountedOr(result, state, model, "Rectangular Pattern");
   };
 
   // An imported or saved pattern shows its stored Direction Types and
@@ -781,10 +1184,23 @@ CommandDef rectangularPatternCommand(const CommandContext& context) {
         }
       }
       loadValue(state, QStringLiteral("offset") + suffix, d.value(QStringLiteral("offset")), feature, context);
+      // Its increments (mitcad#5440).
+      loadIncrements(d, state, suffix, QStringLiteral("distance_step"), feature, context);
     }
     loadSuppressed(feature, state);
     loadCellNames(feature, state);
     loadFollow(feature, state);
+    // The Boundary and the Overrides (mitcad#5440).
+    const QJsonObject boundary = feature.value(QStringLiteral("boundary")).toObject();
+    if (!boundary.isEmpty()) {
+      const QJsonValue reference = boundary.value(boundary.value(QStringLiteral("type")).toString() ==
+                                                          QStringLiteral("profile")
+                                                      ? QStringLiteral("profile")
+                                                      : QStringLiteral("face"));
+      state.setItems(QStringLiteral("boundary"), {itemOf(reference, context)});
+    }
+    loadOverrides(feature, state, QStringLiteral("offsets"),
+                  {QStringLiteral("offset1"), QStringLiteral("offset2"), QStringLiteral("offset3")}, context);
   };
 
   def.canEdit = [&context](const QJsonObject& feature) {
@@ -800,6 +1216,12 @@ CommandDef rectangularPatternCommand(const CommandContext& context) {
           return false;
         }
       }
+    }
+    // A Boundary face the panel can show (mitcad#5440).
+    const QJsonObject boundary = feature.value(QStringLiteral("boundary")).toObject();
+    if (boundary.value(QStringLiteral("type")).toString() == QStringLiteral("face") &&
+        !isShowable(boundary.value(QStringLiteral("face")), context)) {
+      return false;
     }
     return true;
   };
@@ -842,9 +1264,11 @@ CommandDef circularPatternCommand(const CommandContext& context) {
           .withVisible(ownRows),
       valueInput(QStringLiteral("quantity"), QObject::tr("Quantity"), ValueKind::Unitless, QStringLiteral("4"))
           .withStepMinimum(1)
+          .withTooltip(QObject::tr("How many about the axis, the original counted"))
           .withVisible(ownRows),
       valueInput(QStringLiteral("angle"), QObject::tr("Total Angle"), ValueKind::Angle, QStringLiteral("360 deg"))
           .withPreviewManipulator(ringAbout(QStringLiteral("axis")))
+          .withTooltip(QObject::tr("The angle the copies spread over; a full turn spaces them evenly"))
           .withVisible(ownRows),
       // The angle centred on the originals (mitcad#545); a full turn is the
       // same either way.
@@ -857,8 +1281,10 @@ CommandDef circularPatternCommand(const CommandContext& context) {
           .withVisible(ownRows),
       valueInput(QStringLiteral("quantity2"), QObject::tr("Quantity 2"), ValueKind::Unitless, QStringLiteral("2"))
           .withStepMinimum(1)
+          .withTooltip(QObject::tr("How many about the second axis, the original counted"))
           .withVisible(second),
       valueInput(QStringLiteral("angle2"), QObject::tr("Total Angle 2"), ValueKind::Angle, QStringLiteral("360 deg"))
+          .withTooltip(QObject::tr("The angle the copies spread over about the second axis; a full turn: evenly"))
           .withVisible(second)
           .withPreviewManipulator(ringAbout(QStringLiteral("axis2"))),
       checkInput(QStringLiteral("symmetric2"), QObject::tr("Symmetric 2"), false)
@@ -867,9 +1293,44 @@ CommandDef circularPatternCommand(const CommandContext& context) {
       // Join (mitcad#2617): the copies of a body joined to it where they
       // touch, as Mirror's; a sheet metal body's copies one sheet.
       operationInput(QObject::tr("Join the copies to their original body where they touch")),
-      suppressedInput(),
+      // A click on a dot also picks an override's copy (mitcad#5440).
+      suppressedInput(CellOf([](int element, const CommandState& state) {
+        // A full turn has no copies before the original.
+        const auto full = [&state](const char* angle) {
+          constexpr double kTurn = 6.283185307179586;
+          return std::abs(std::abs(state.value(QString::fromLatin1(angle))) - kTurn) <= 1e-9;
+        };
+        QVector<int> quantities{quantityIn(state, QStringLiteral("quantity"))};
+        QVector<bool> symmetric{state.checked(QStringLiteral("symmetric")) && !full("angle")};
+        if (!state.items(QStringLiteral("axis2")).isEmpty()) {
+          quantities << quantityIn(state, QStringLiteral("quantity2"));
+          symmetric << (state.checked(QStringLiteral("symmetric2")) && !full("angle2"));
+        }
+        return quantities.contains(0) ? QJsonArray() : elementCell(element, quantities, symmetric, false);
+      })),
   };
+  // Increments and Overrides (mitcad#5440), after the rows that were
+  // there: not for components.
+  const auto placed = [](const CommandState& s) { return ownRows(s) && !componentsMode(s); };
+  const auto always = [](const CommandState&) { return true; };
+  QVector<InputDef> increments = incrementInputs(QStringLiteral("1"), QString(), true, placed, always, context);
+  increments.first().withHeading(QObject::tr("Increments"));
+  increments += incrementInputs(
+      QStringLiteral("2"), QStringLiteral("2"), true,
+      [second, placed](const CommandState& s) { return second(s) && placed(s); }, always, context);
+  def.inputs += increments;
+  def.inputs += overridesInput(
+      {valueInput(QStringLiteral("offset1"), QObject::tr("Offset"), ValueKind::Angle, QStringLiteral("0 deg"))
+           .withTooltip(QObject::tr("Turns the copy further about the axis from its even place")),
+       valueInput(QStringLiteral("offset2"), QObject::tr("Offset 2"), ValueKind::Angle, QStringLiteral("0 deg"))
+           .withTooltip(QObject::tr("Turns the copy further about the second axis from its even place"))
+           .withVisible([](const CommandState& s) { return !s.whole().items(QStringLiteral("axis2")).isEmpty(); })},
+      placed);
   def.enabled = [&context] { return hasBodies(context); };
+  // A mounted component's pattern is Build's mount of each copy
+  // (mitcad#4374): its own component, joint, holes and screws.
+  def.modelCommandWhen = [&context](const CommandState& state) { return !mountedPicked(state, context).isEmpty(); };
+  def.previewModelCommands = true; // the copies where they land (mitcad#4606)
 
   def.build = [](const CommandState& state, const CommandContext& model) {
     Built result;
@@ -900,7 +1361,28 @@ CommandDef circularPatternCommand(const CommandContext& context) {
         axis2.insert(QStringLiteral("symmetric"), true);
       }
       addPickOccurrence(axis2, QStringLiteral("occurrence"), state.items(QStringLiteral("axis2")), state);
+      // Its increments (mitcad#5440).
+      if (!componentsMode(state)) {
+        const QString missing = addIncrements(axis2, state, QStringLiteral("2"), QStringLiteral("angle_step"), true);
+        if (!missing.isEmpty()) {
+          return Built::failure(QObject::tr("Choose the parameter of each parameter step."), missing);
+        }
+      }
       result.def.insert(QStringLiteral("axis2"), axis2);
+    }
+    // The increments about the first axis and the Overrides (mitcad#5440),
+    // not for components.
+    if (!componentsMode(state)) {
+      const QString missing = addIncrements(result.def, state, QStringLiteral("1"), QStringLiteral("angle_step"), true);
+      if (!missing.isEmpty()) {
+        return Built::failure(QObject::tr("Choose the parameter of each parameter step."), missing);
+      }
+      const QString unpicked = addOverrides(result.def, state, QStringLiteral("angles"),
+                                            {QStringLiteral("offset1"), QStringLiteral("offset2")});
+      if (!unpicked.isEmpty()) {
+        return Built::failure(QObject::tr("Click the dot of the copy to override, or type its steps (2, 1)."),
+                              unpicked);
+      }
     }
     setPatternOperation(result.def, state.choice(QStringLiteral("object_type")),
                         state.choice(QStringLiteral("operation")));
@@ -910,7 +1392,7 @@ CommandDef circularPatternCommand(const CommandContext& context) {
     // Components (mitcad#3111): the kept context and the pattern followed.
     addContext(result.def, state);
     addFollow(result.def, state, model, result);
-    return result;
+    return mountedOr(result, state, model, "Circular Pattern");
   };
 
   def.load = [](const QJsonObject& feature, CommandState& state, const CommandContext& context) {
@@ -928,10 +1410,15 @@ CommandDef circularPatternCommand(const CommandContext& context) {
       loadCount(state, QStringLiteral("quantity2"), axis2.value(QStringLiteral("quantity")), feature, context);
       loadValue(state, QStringLiteral("angle2"), axis2.value(QStringLiteral("angle")), feature, context);
       state.setChecked(QStringLiteral("symmetric2"), axis2.value(QStringLiteral("symmetric")).toBool());
+      loadIncrements(axis2, state, QStringLiteral("2"), QStringLiteral("angle_step"), feature, context);
     }
     state.setChoice(QStringLiteral("operation"), patternOperationOf(feature));
     loadSuppressed(feature, state);
     loadCellNames(feature, state);
+    // The increments and the Overrides (mitcad#5440).
+    loadIncrements(feature, state, QStringLiteral("1"), QStringLiteral("angle_step"), feature, context);
+    loadOverrides(feature, state, QStringLiteral("angles"), {QStringLiteral("offset1"), QStringLiteral("offset2")},
+                  context);
   };
 
   def.canEdit = [&context](const QJsonObject& feature) {
@@ -1027,6 +1514,7 @@ CommandDef pathPatternCommand(const CommandContext& context) {
       directionTypeInput(QStringLiteral("direction_type"), QObject::tr("Direction Type")).withVisible(ownRows),
       valueInput(QStringLiteral("quantity"), QObject::tr("Quantity"), ValueKind::Unitless, QStringLiteral("3"))
           .withStepMinimum(1)
+          .withTooltip(QObject::tr("How many along the path, the original counted"))
           .withVisible(ownRows),
       lengthInput(QStringLiteral("distance"), QString()).withVisible(ownRows),
       valueInput(QStringLiteral("start"), QObject::tr("Start Point"), ValueKind::Unitless, QStringLiteral("0"))
@@ -1036,6 +1524,8 @@ CommandDef pathPatternCommand(const CommandContext& context) {
                   {{QStringLiteral("identical"), QStringLiteral("Identical")},
                    {QStringLiteral("path"), QStringLiteral("Path Direction")}},
                   QStringLiteral("identical"))
+          .withTooltip(QObject::tr("Identical: every copy turned as the original. Path Direction: copies turn as "
+                                   "the path turns"))
           .withVisible(ownRows),
       // Flip stays while symmetric (mitcad#545): the definition keeps it, and
       // it puts an even quantity's extra copy at the other side.
@@ -1048,7 +1538,21 @@ CommandDef pathPatternCommand(const CommandContext& context) {
           .withVisible([](const CommandState& s) { return ownRows(s) && pathHasEdges(s); }),
       suppressedInput(),
   };
+  // Increments along the path (mitcad#5440), after the rows that were
+  // there: not for components; the Distance Step with Distance Type Spacing.
+  {
+    QVector<InputDef> increments = incrementInputs(
+        QStringLiteral("1"), QString(), false, [](const CommandState& s) { return ownRows(s) && !componentsMode(s); },
+        [](const CommandState& s) { return s.choice(QStringLiteral("distance_type")) == QStringLiteral("spacing"); },
+        context);
+    increments.first().withHeading(QObject::tr("Increments"));
+    def.inputs += increments;
+  }
   def.enabled = [&context] { return hasBodies(context); };
+  // A mounted component's pattern is Build's mount of each copy
+  // (mitcad#4374); along its own side, evenly, Build's repeat.
+  def.modelCommandWhen = [&context](const CommandState& state) { return !mountedPicked(state, context).isEmpty(); };
+  def.previewModelCommands = true; // the copies where they land (mitcad#4606)
 
   // Where the run starts on the path and which way it goes (mitcad#3419):
   // each copy is the original carried as the path's point at Start Point
@@ -1100,7 +1604,7 @@ CommandDef pathPatternCommand(const CommandContext& context) {
                            (curves.size() == 1 && wholeSketchPick(curves.first()));
       path = spatial ? pathOf(curves, false, result, id, context, keptPathReversed(state, id))
              : curves.size() > 1 || curves.first().kind == SelectKind::Feature || curves.first().kind == SelectKind::Edge
-                 ? pathOf(curves, false, result, id)
+                 ? pathOf(curves, false, result, id, PathPicks::CurveFeatures)
                  : curves.first().reference();
       if (!result.error.isEmpty()) {
         return result;
@@ -1125,6 +1629,15 @@ CommandDef pathPatternCommand(const CommandContext& context) {
       result.def.insert(QStringLiteral("tangent_chain"), false);
     }
     setDirectionType(result.def, state.choice(QStringLiteral("direction_type")));
+    // Its increments (mitcad#5440), not for components.
+    if (!componentsMode(state)) {
+      const QString missing =
+          addIncrements(result.def, state, QStringLiteral("1"), QStringLiteral("distance_step"),
+                        state.choice(QStringLiteral("distance_type")) == QStringLiteral("spacing"));
+      if (!missing.isEmpty()) {
+        return Built::failure(QObject::tr("Choose the parameter of each parameter step."), missing);
+      }
+    }
     addCompute(result.def, state);
     addSuppressed(result.def, state);
     setCellNames(result.def, state.choice(QStringLiteral("object_type")), state);
@@ -1133,7 +1646,7 @@ CommandDef pathPatternCommand(const CommandContext& context) {
     addPickOccurrence(result.def, QStringLiteral("path_occurrence"), curves, state);
     addContext(result.def, state);
     addFollow(result.def, state, context, result);
-    return result;
+    return mountedOr(result, state, context, "Pattern on Path");
   };
 
   def.load = [](const QJsonObject& feature, CommandState& state, const CommandContext& context) {
@@ -1141,6 +1654,8 @@ CommandDef pathPatternCommand(const CommandContext& context) {
     loadSuppressed(feature, state);
     loadCellNames(feature, state);
     loadFollow(feature, state);
+    // Its increments (mitcad#5440).
+    loadIncrements(feature, state, QStringLiteral("1"), QStringLiteral("distance_step"), feature, context);
     const QJsonValue path = feature.value(QStringLiteral("path"));
     if (path.toObject().contains(QStringLiteral("curves")) || path.toObject().contains(QStringLiteral("feature")) ||
         path.toObject().contains(QStringLiteral("edges"))) {
@@ -1206,6 +1721,7 @@ CommandDef mirrorCommand(const CommandContext& context) {
   def.inputs.first().label = QObject::tr("Type");
   def.inputs += {
       selectionInput(QStringLiteral("plane"), QObject::tr("Mirror Plane"), kPlaneKinds, 1, 1)
+          .withTooltip(QObject::tr("The plane or planar face the objects are mirrored across"))
           .withAccepts(isPlanar),
       operationInput(QObject::tr("Join a mirrored body to its original where they touch")),
   };
@@ -1216,8 +1732,12 @@ CommandDef mirrorCommand(const CommandContext& context) {
   // and plane picks empty, so the original and its copy can be picked
   // together; each mirror stays one feature of one plane.
   def.okAgain = true;
+  // A mounted component's mirror is Build's mount of its copy
+  // (mitcad#4374): on the side of a profile the mirror puts it on.
+  def.modelCommandWhen = [&context](const CommandState& state) { return !mountedPicked(state, context).isEmpty(); };
+  def.previewModelCommands = true; // the copies where they land (mitcad#4606)
 
-  def.build = [](const CommandState& state, const CommandContext&) {
+  def.build = [](const CommandState& state, const CommandContext& model) {
     Built result;
     const QJsonObject objects = objectsOf(state, result);
     if (!result.error.isEmpty()) {
@@ -1233,7 +1753,7 @@ CommandDef mirrorCommand(const CommandContext& context) {
     // the kept context.
     addPickOccurrence(result.def, QStringLiteral("plane_occurrence"), state.items(QStringLiteral("plane")), state);
     addContext(result.def, state);
-    return result;
+    return mountedOr(result, state, model, "Mirror");
   };
 
   def.load = [](const QJsonObject& feature, CommandState& state, const CommandContext& context) {

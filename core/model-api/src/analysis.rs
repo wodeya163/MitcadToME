@@ -2,7 +2,7 @@
 //! Queries on construction geometry and analysis (F5): datums, physical
 //! properties, measurement, interference, sections and comparison with a
 //! STEP file, their text form for `mitcad-cli`, and shapes for display.
-//! See `commands.md`.
+//! See `reference/README.md`.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write;
@@ -586,6 +586,11 @@ fn measurement_json(m: &Measurement) -> Value {
     if let Some(v) = m.boundary_length {
         value["boundary_length"] = json!(v);
     }
+    // A face's outline and holes apart (planar mitcad#4132, curved mitcad#4688).
+    if let (Some(outer), Some(inner)) = (m.outer_boundary_length, m.inner_boundary_length) {
+        value["outer_boundary_length"] = json!(outer);
+        value["inner_boundary_length"] = json!(inner);
+    }
     value
 }
 
@@ -595,7 +600,10 @@ fn separation_json(s: &Separation) -> Value {
 }
 
 fn comparison_json(c: &Comparison) -> Value {
-    let deviation = |d: &analysis::Deviation| json!({"max": d.max, "rms": d.rms, "at": d.at, "samples": d.samples});
+    let deviation = |d: &analysis::Deviation| {
+        json!({"max": d.max, "rms": d.rms, "at": d.at, "samples": d.samples, "points": d.points,
+               "every_face": d.every_face})
+    };
     json!({
         "step_bodies": c.step_bodies,
         "volume": c.volume_a,
@@ -604,6 +612,7 @@ fn comparison_json(c: &Comparison) -> Value {
         "volume_only_step": c.b_minus_a,
         "relative_difference": c.relative_difference,
         "max_deviation": c.max_deviation,
+        "complete": c.complete,
         "mitcad_to_step": deviation(&c.a_to_b),
         "step_to_mitcad": deviation(&c.b_to_a),
         "bounds_difference": c.bounds_difference,
@@ -864,14 +873,14 @@ pub trait AnalysisApi<K: Kernel> {
     fn analysis(&self, json: &str, as_json: bool) -> Result<String, ApiError>;
 
     /// A shape for display: a datum, a section, a clipped body or the
-    /// overlap of two bodies (see `commands.md`). None when there is none
+    /// overlap of two bodies (see `reference/assemblies.md`). None when there is none
     /// (an empty section or no overlap).
     fn analysis_shape(&self, json: &str) -> Result<Option<K::Shape>, ApiError>;
 
     /// The `clip` shapes of [`Document::analysis_shape`] for several bodies
     /// at one plane, worked out together (the OCCT kernel clips them on
     /// all cores, mitcad#438): one result per body, in the request's order,
-    /// each with the error `clip` would give it (see `commands.md`).
+    /// each with the error `clip` would give it (see `reference/construction-measure.md`).
     fn analysis_clips(&self, json: &str) -> Result<Vec<Result<K::Shape, ApiError>>, ApiError>;
 
     /// [`Document::analysis_clips`] prepared to be worked out later without
@@ -1261,6 +1270,10 @@ impl<K: Kernel> AnalysisOps<K> for Document<K> {
             if let Some((drawn, source)) = self.datum_drawn(view.uid) {
                 value["drawn"] = drawn_json(&drawn, source);
             }
+            // Drawn at a size on the screen (Keep Screen Size, mitcad#4634).
+            if self.datum_screen_size(view.uid) {
+                value["screen_size"] = json!(true);
+            }
             datums.push(value);
         }
         Value::Array(datums)
@@ -1275,6 +1288,9 @@ impl<K: Kernel> AnalysisOps<K> for Document<K> {
             }
             if let Some((drawn, source)) = self.datum_drawn(feature) {
                 value["drawn"] = drawn_json(&drawn, source);
+            }
+            if self.datum_screen_size(feature) {
+                value["screen_size"] = json!(true);
             }
         }
         value["uid"] = json!(uid);
@@ -1410,6 +1426,11 @@ impl<K: Kernel> AnalysisOps<K> for Document<K> {
         if let Some(decimals) = self.physical_decimals() {
             result["decimals"] = json!(decimals);
         }
+        // Its Thousands separator of property values (mitcad#4791), when
+        // on: the window's check box shows it.
+        if self.thousands_separator() {
+            result["thousands_separator"] = json!(true);
+        }
         extent.write(&mut result["total"]);
         // Bodies without a material (mitcad#1817): the total has no mass,
         // and so no center of mass or inertia, but how many they are.
@@ -1489,6 +1510,9 @@ impl<K: Kernel> AnalysisOps<K> for Document<K> {
         add_plane_json(&mut value["a"], a.element.as_ref());
         add_occurrence_json(&mut value["a"], a.occurrence.as_ref());
         add_click_json(&mut value["a"], query.a_at, &a.placed);
+        if let Some(flat) = flat_pattern_boundary_json(self, &query.a) {
+            value["a"]["flat_pattern"] = flat;
+        }
         if let Some(b_input) = &query.b {
             let b = resolve(b_input)?;
             value["b"] = measurement_json(&measure_resolved(kernel, &b, &b_input.describe())?);
@@ -1497,6 +1521,9 @@ impl<K: Kernel> AnalysisOps<K> for Document<K> {
             add_plane_json(&mut value["b"], b.element.as_ref());
             add_occurrence_json(&mut value["b"], b.occurrence.as_ref());
             add_click_json(&mut value["b"], query.b_at, &b.placed);
+            if let Some(flat) = flat_pattern_boundary_json(self, b_input) {
+                value["b"]["flat_pattern"] = flat;
+            }
             let (shape_a, shape_b, placed) = common_frame(kernel, &a, &b, "measure")?;
             let in_frame_a = Selection {
                 shape: &shape_a,
@@ -1757,10 +1784,18 @@ impl<K: Kernel> AnalysisOps<K> for Document<K> {
                 value["appearance_set_by_hand"] = json!(true);
             }
         }
-        // The way its wood grain runs when its Build panel sets it
-        // (mitcad#2604): the views lay their wood textures along it.
+        // The way its wood grain runs when it is set: its own (mitcad#4366),
+        // else its Build panel's (mitcad#2604); the views lay their wood
+        // textures along it. `grain_own` when it is the body's own; a
+        // Build panel's body says so, its Grain being set in the panel.
         if let Some(grain) = self.body_grain(uid) {
             value["grain"] = json!(grain);
+        }
+        if self.body_own_grain(uid).is_some() {
+            value["grain_own"] = json!(true);
+        }
+        if self.is_build_panel_body(uid) {
+            value["build_panel"] = json!(true);
         }
         // Faces with their own appearance (mitcad#53), with the faces each
         // finds at the marker.
@@ -2993,7 +3028,7 @@ impl<K: Kernel> PreparedClips<K> {
     }
 
     /// The clips, one per body in the request's order, each with the error
-    /// `clip` would give it (see `commands.md`).
+    /// `clip` would give it (see `reference/construction-measure.md`).
     pub fn run(&self, kernel: &K) -> Vec<Result<K::Shape, ApiError>> {
         let mut results = Vec::with_capacity(self.items.len());
         let mut items = Vec::new();
@@ -3305,6 +3340,39 @@ fn add_occurrence_json(value: &mut Value, occurrence: Option<&OccurrencePath>) {
     }
 }
 
+/// A whole sheet body's Flat Pattern boundary (mitcad#5421, GitHub
+/// mitcad/Mitcad#1740; construction-measure.md "Measure: a sheet body's
+/// Flat Pattern boundary lengths"): the developed blank's
+/// `outer_boundary_length`, `inner_boundary_length` (its holes and
+/// cut-outs) and their sum `boundary_length`, as the Flat Pattern DXF
+/// cuts them; `refusal` (in words, with the agent's `detail` where it
+/// says more) when the pattern cannot be developed. None for a face,
+/// edge, vertex or datum and for a body that is no sheet.
+fn flat_pattern_boundary_json<K: Kernel>(doc: &Document<K>, arg: &SelectionArg) -> Option<Value> {
+    let input = doc.selection_fields(arg).ok()?;
+    if input.datum.is_some()
+        || input.face.is_some()
+        || input.edge.is_some()
+        || input.vertex.is_some()
+    {
+        return None;
+    }
+    Some(match doc.flat_pattern_boundary(input.body?)? {
+        Ok(lengths) => json!({
+            "outer_boundary_length": lengths.outer,
+            "inner_boundary_length": lengths.inner,
+            "boundary_length": lengths.outer + lengths.inner,
+        }),
+        Err(refusal) => {
+            let mut value = json!({"refusal": refusal.message});
+            if !refusal.detail.is_empty() {
+                value["detail"] = json!(refusal.detail);
+            }
+            value
+        }
+    })
+}
+
 /// A pick's click (mitcad#3551) in the design's coordinates, placed as the
 /// pick is (its occurrence, the explode view); none without a finite click.
 fn add_click_json(value: &mut Value, at: Option<[f64; 3]>, placed: &Transform) {
@@ -3462,6 +3530,14 @@ fn measurement_text(text: &mut String, label: &str, m: &Value) {
     // A face's outer boundary and holes together (mitcad#3551).
     if let Some(v) = m["boundary_length"].as_f64() {
         parts.push(format!("boundary length {v:.6} mm"));
+    }
+    // A face's outline and holes apart (planar mitcad#4132, curved mitcad#4688).
+    if let (Some(outer), Some(inner)) = (
+        m["outer_boundary_length"].as_f64(),
+        m["inner_boundary_length"].as_f64(),
+    ) {
+        parts.push(format!("outer boundary length {outer:.6} mm"));
+        parts.push(format!("inner boundary length {inner:.6} mm"));
     }
     if m.get("point").is_some() {
         parts.push(format!("at {}", point(vec3(&m["point"]))));
@@ -3647,5 +3723,109 @@ mod interference_warning_tests {
         // The bodies given: what was asked for, no warning.
         assert_eq!(interference_warning(false, 100), None);
         assert_eq!(interference_warning(true, 0), None);
+    }
+}
+
+#[cfg(test)]
+mod boundary_split_tests {
+    use super::{Measurement, measurement_json, measurement_text};
+
+    // A planar face with holes (mitcad#4132): the measure query gives its
+    // outline and its holes apart beside the total; the CLI's text names
+    // them after it. A face without holes keeps the total alone.
+    #[test]
+    fn a_face_with_holes_has_its_outline_and_holes_apart() {
+        let inner = 12.0 * std::f64::consts::PI;
+        let drilled = Measurement {
+            kind: "face".to_owned(),
+            area: Some(537.168),
+            boundary_length: Some(100.0 + inner),
+            outer_boundary_length: Some(100.0),
+            inner_boundary_length: Some(inner),
+            ..Measurement::default()
+        };
+        let value = measurement_json(&drilled);
+        assert_eq!(value["boundary_length"].as_f64(), Some(100.0 + inner));
+        assert_eq!(value["outer_boundary_length"].as_f64(), Some(100.0));
+        assert_eq!(value["inner_boundary_length"].as_f64(), Some(inner));
+        let mut text = String::new();
+        measurement_text(&mut text, "top", &value);
+        assert!(
+            text.contains(
+                "boundary length 137.699112 mm, outer boundary length 100.000000 mm, \
+                 inner boundary length 37.699112 mm"
+            ),
+            "{text}"
+        );
+
+        let plain = Measurement {
+            kind: "face".to_owned(),
+            area: Some(600.0),
+            boundary_length: Some(100.0),
+            ..Measurement::default()
+        };
+        let value = measurement_json(&plain);
+        assert_eq!(value["boundary_length"].as_f64(), Some(100.0));
+        assert!(value.get("outer_boundary_length").is_none());
+        assert!(value.get("inner_boundary_length").is_none());
+        let mut text = String::new();
+        measurement_text(&mut text, "top", &value);
+        assert!(!text.contains("outer boundary length"), "{text}");
+    }
+
+    // A curved face with holes (mitcad#4688, GitHub #1544): a perforated
+    // cylindrical wall gives the same two fields and text as a planar face;
+    // a closed surface bounded only by cutouts (a drilled ball) gives
+    // outer 0, not none.
+    #[test]
+    fn a_curved_face_with_holes_has_its_outline_and_holes_apart() {
+        let wall = Measurement {
+            kind: "face".to_owned(),
+            area: Some(1500.0),
+            boundary_length: Some(316.10467410744377),
+            outer_boundary_length: Some(237.07963267948966),
+            inner_boundary_length: Some(79.02504142795411),
+            ..Measurement::default()
+        };
+        let value = measurement_json(&wall);
+        assert_eq!(
+            value["outer_boundary_length"].as_f64(),
+            Some(237.07963267948966)
+        );
+        assert_eq!(
+            value["inner_boundary_length"].as_f64(),
+            Some(79.02504142795411)
+        );
+        let mut text = String::new();
+        measurement_text(&mut text, "wall", &value);
+        assert!(
+            text.contains(
+                "boundary length 316.104674 mm, outer boundary length 237.079633 mm, \
+                 inner boundary length 79.025041 mm"
+            ),
+            "{text}"
+        );
+
+        let holes = 12.0 * std::f64::consts::PI;
+        let ball = Measurement {
+            kind: "face".to_owned(),
+            area: Some(4800.0),
+            boundary_length: Some(holes),
+            outer_boundary_length: Some(0.0),
+            inner_boundary_length: Some(holes),
+            ..Measurement::default()
+        };
+        let value = measurement_json(&ball);
+        assert_eq!(value["outer_boundary_length"].as_f64(), Some(0.0));
+        assert_eq!(value["inner_boundary_length"].as_f64(), Some(holes));
+        let mut text = String::new();
+        measurement_text(&mut text, "ball", &value);
+        assert!(
+            text.contains(
+                "boundary length 37.699112 mm, outer boundary length 0.000000 mm, \
+                 inner boundary length 37.699112 mm"
+            ),
+            "{text}"
+        );
     }
 }

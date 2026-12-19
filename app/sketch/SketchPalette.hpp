@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <functional>
+
 #include <QHash>
 #include <QPointer>
 #include <QStringList>
 #include <QWidget>
+
+#include "../framework/Selection.hpp"
 
 class QAbstractButton;
 class QCheckBox;
@@ -80,6 +84,11 @@ public:
   // The command a family button shows and starts ("Lines" ->
   // "sketch.line_midpoint"), "" without that family's button.
   QString familyVariant(const QString& family) const;
+  // What the open sketch lies on (mitcad#4296, sketchPlaneText), asked
+  // with its uid as the title is shown: a line under the title that wraps
+  // and never widens the palette, logged as "Palette sketch plane: Sketch1:
+  // On: …".
+  void setPlaneText(std::function<SketchPlaneText(const QString& sketch)> text) { m_planeText = std::move(text); }
 
 signals:
   // The Auto constraint section was laid out shown: a scroll area around
@@ -157,6 +166,12 @@ private:
   SketchController& m_c;
   CommandRegistry& m_registry;
   QLabel* m_title = nullptr;
+  // What the sketch lies on (mitcad#4296; setPlaneText), on the title's row
+  // and cut to its room (a PlaneLine), and its line last
+  // logged.
+  QLabel* m_plane = nullptr;
+  std::function<SketchPlaneText(const QString&)> m_planeText;
+  QString m_loggedPlane;
   QLabel* m_status = nullptr;
   // The solve's warnings and information under the status, each with its
   // level's icon (mitcad#1040: redundant constraints, unmet inactive ones).
@@ -174,11 +189,16 @@ private:
   QLabel* m_tool = nullptr;
   QCheckBox* m_construction = nullptr;
   QString m_loggedConstruction; // its state last logged (UI tests)
+  // Keep selection, on Construction (X)'s row (mitcad#4537): the saved
+  // setting sketch/keepSelectionAfterConstraint.
+  QCheckBox* m_keepSelection = nullptr;
   QCheckBox* m_signed = nullptr; // Signed distances for Sketch Dimension (mitcad#409)
   QCheckBox* m_grid = nullptr;
   QCheckBox* m_extensions = nullptr; // Snap to line extensions (mitcad#2035)
+  QCheckBox* m_alignment = nullptr;  // Snap to point alignment (mitcad#4282)
   QLabel* m_snapLabel = nullptr;     // "Snap to" before Grid and Line extensions
   QCheckBox* m_dimensions = nullptr;
+  QCheckBox* m_axes = nullptr; // Show axes, on Show dimensions' row (mitcad#4352)
   QCheckBox* m_constraints = nullptr;
   QCheckBox* m_points = nullptr; // Show points (mitcad#1705)
   QCheckBox* m_comb = nullptr;   // Curvature Comb, on Show points' row (mitcad#2520)
@@ -206,6 +226,14 @@ private:
   // (mitcad#1303).
   QAbstractButton* m_projectAgain = nullptr;
   bool m_projectAgainOffered = false;
+  // Under a warning about a linked Convert to Curve whose splines no longer
+  // follow their original pieces (mitcad#4153): Edit Convert to Curve and
+  // Convert to Unlinked Sketch Geometry of it, by its id (empty: none).
+  QAbstractButton* m_editFit = nullptr;
+  QAbstractButton* m_unlinkFit = nullptr;
+  QString m_fitOffered;
+  // Selects the out-of-date record's splines and runs `command` on them.
+  void repairFit(const QString& command);
   // The Create and Modify sections (mitcad#1027, mitcad#3202) and the
   // constraints' buttons.
   QWidget* m_createSection = nullptr;
@@ -263,7 +291,9 @@ private:
 // the platform's OK/Cancel order as a command panel's OK and Cancel
 // (QDialogButtonBox): capsules in the Floating layout, Finish Sketch the
 // prominent one, tool buttons with their icons in the Docked one; each
-// follows its command's action. The buttons are named `<prefix>Finish` and
+// follows its command's action. The two are kept apart by kKeptApartGap
+// (12 px, mitcad#4622), logged `Sketch footer <prefix> gap <px>` as they are
+// laid out. The buttons are named `<prefix>Finish` and
 // `<prefix>Cancel`, the box `<prefix>FinishButtons`. Null (and both
 // buttons null) without the Finish Sketch command; `cancel` stays null
 // without Cancel Sketch's.

@@ -29,6 +29,7 @@ fn op(edges: Vec<ChamferEdge>, width: f64, tip_offset: f64) -> ChamferOp {
         heights: Heights {
             clearance: 10.0,
             retract: 2.0,
+            feed: None,
         },
         cutting: Cutting {
             spindle_rpm: 8000.0,
@@ -51,7 +52,12 @@ fn line(a: [f64; 2], b: [f64; 2]) -> Contour {
 }
 
 fn edge(contour: Contour, top: f64, side: Side) -> ChamferEdge {
-    ChamferEdge { contour, top, side }
+    ChamferEdge {
+        contour,
+        top,
+        side,
+        heights: Vec::new(),
+    }
 }
 
 /// The cutting moves' ends at height `z`.
@@ -285,12 +291,14 @@ fn the_stock_simulation_cuts_the_chamfer() {
     let p = chamfer(&o, &tool, &[]).unwrap();
     let mut program = Program::new("Chamfer", 15.0);
     program.operations.push(ProgramOp {
+        copy: None,
         name: "2D Chamfer 1".into(),
         tool,
         spindle_rpm: 8000.0,
         spindle: SpindleDirection::Cw,
         coolant: Coolant::Off,
         toolpath: p,
+        notes: String::new(),
     });
     let start = HeightMap::of_box(
         &Bounds {

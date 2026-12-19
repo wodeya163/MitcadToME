@@ -149,6 +149,18 @@ pub mod glued_join;
 pub mod symmetry_check;
 // Vertex chamfers: corners of a solid cut off (mitcad#3943).
 pub mod vertex_chamfer;
+// Sketches on general cones and cylinders (mitcad#4290).
+pub mod face_rulings;
+// Replace face carrying its tangent chain (mitcad#4429).
+pub mod replace_carried;
+// Offset face carrying its tangent chain (mitcad#4531).
+pub mod offset_carried;
+// Knurls (mitcad#4614).
+pub mod knurl;
+// Faces narrower than a tolerance taken out of stored bodies (mitcad#4822).
+pub mod sliver_faces;
+// Wrap Body: bodies bent round an axis (mitcad#5024).
+pub mod wrap_body;
 
 use std::sync::Arc;
 
@@ -427,6 +439,10 @@ impl Kernel for OcctKernel {
             flip: spec.flip,
             tangent_chain: spec.tangent_chain,
             fixed_edges: spec.fixed_edges.iter().map(ToString::to_string).collect(),
+            parting_edges: spec.parting_edges.iter().map(ToString::to_string).collect(),
+            other_side: spec.other_side,
+            has_pull: spec.pull.is_some(),
+            pull: spec.pull.unwrap_or([0.0, 0.0, 1.0]),
         };
         faceops::ffi::draft(
             &feature.to_string(),
@@ -1099,14 +1115,33 @@ impl Kernel for OcctKernel {
         let regions: Vec<profile::ffi::Region> = spec.regions.iter().map(profile::region).collect();
         let mut bodies = profile_feature::Bodies::default();
         let input = profile_feature::extrude_input(spec, &mut bodies)?;
-        profile_feature::ffi::extrude_feature(
-            &spec.feature.to_string(),
-            &profile::frame(&spec.frame),
-            &regions,
-            &input,
-            bodies.list(),
-        )
-        .map_err(failed)
+        let feature = spec.feature.to_string();
+        let frame = profile::frame(&spec.frame);
+        let call = move || {
+            profile_feature::ffi::extrude_feature(
+                &feature,
+                &frame,
+                &regions,
+                &input,
+                &bodies.list(),
+            )
+            .map_err(failed)
+        };
+        // A tapered side's walls are leaned by steps of OCCT that do not
+        // look at their progress range (the profile offset in its plane
+        // where the leaned walls meet or vanish, the draft, the sewing of
+        // the leaned walls): such a call that did not return held a Cut's
+        // preview, and with it the panel's Cancel, for good (GitHub
+        // mitcad/Mitcad#1625, mitcad#4673). It is given up on a cancel only,
+        // never at the kernel's time limit: tapered outlines of hundreds of
+        // segments take minutes where their walls meet (mitcad#2881), longer
+        // than the limit, and must still compute (abandonable_on_cancel); an
+        // extrusion without a taper runs here, as before.
+        if spec.side1.leans() || spec.side2.as_ref().is_some_and(|side| side.leans()) {
+            abandon::abandonable_on_cancel(call)
+        } else {
+            call()
+        }
     }
 
     fn revolve(&self, spec: &RevolveSpec<'_, Self::Shape>) -> Result<Self::Shape, KernelError> {
@@ -1118,7 +1153,7 @@ impl Kernel for OcctKernel {
             &profile::frame(&spec.frame),
             &regions,
             &input,
-            bodies.list(),
+            &bodies.list(),
         )
         .map_err(failed)
     }
@@ -1126,7 +1161,7 @@ impl Kernel for OcctKernel {
     fn hole_tool(&self, spec: &HoleSpec<'_, Self::Shape>) -> Result<Self::Shape, KernelError> {
         let mut bodies = profile_feature::Bodies::default();
         let input = profile_feature::hole_input(spec, &mut bodies)?;
-        profile_feature::ffi::hole_tool(&spec.feature.to_string(), &input, bodies.list())
+        profile_feature::ffi::hole_tool(&spec.feature.to_string(), &input, &bodies.list())
             .map_err(failed)
     }
 
@@ -1305,6 +1340,8 @@ impl Kernel for OcctKernel {
             options.fuzzy,
             options.seconds.unwrap_or(0.0),
             options.booleans_above,
+            options.b_sliver_width,
+            options.resolution,
         )
         .map(analysis::comparison)
         .map_err(failed)
@@ -1663,6 +1700,20 @@ impl Kernel for OcctKernel {
                 (!part.is_null()).then_some(part)
             })
             .collect())
+    }
+
+    fn join_copied_pieces(
+        &self,
+        body: &Self::Shape,
+        tools: &[&Self::Shape],
+    ) -> Result<Option<Self::Shape>, KernelError> {
+        let mut list = shape::ffi::new_shape_list();
+        for tool in tools {
+            occt(tool)?;
+            list.pin_mut().push((*tool).clone());
+        }
+        let joined = face_copy::ffi::join_copied_pieces(occt(body)?, &list).map_err(failed)?;
+        Ok((!joined.is_null()).then_some(joined))
     }
 
     // Face boxes (the `.f3d` import's face lookups through a point,
@@ -2259,15 +2310,19 @@ impl Kernel for OcctKernel {
         let (input, chains, direction) = match &spec.tool {
             mitcad_model::TrimTool::Tool(input) => (input, &[][..], [0.0, 0.0, 1.0]),
             mitcad_model::TrimTool::Curves { chains, direction } => (&plane, *chains, *direction),
+            // A curve feature's curve on the surface (mitcad#5358).
+            mitcad_model::TrimTool::OnSurface { chains } => (&plane, *chains, [0.0, 0.0, 1.0]),
         };
         let tool = Tool::new(input)?;
         let (curves, counts) = surface_sweeps::chains(chains);
+        let on_surface = matches!(spec.tool, mitcad_model::TrimTool::OnSurface { .. });
         let data = surface_edits::ffi::TrimData {
-            by_curves: matches!(spec.tool, mitcad_model::TrimTool::Curves { .. }),
+            by_curves: on_surface || matches!(spec.tool, mitcad_model::TrimTool::Curves { .. }),
             chains: counts,
             direction,
             extend: spec.extend,
             keep: spec.keep.iter().flatten().copied().collect(),
+            on_surface,
         };
         surface_edits::ffi::trim_surface(
             occt(spec.body)?,
@@ -2612,17 +2667,38 @@ impl Kernel for OcctKernel {
             wall_tapers2,
             profile_offset: spec.profile_offset,
         };
-        face_extrude::ffi::extrude_face(
-            &spec.feature.to_string(),
-            occt(spec.body)?,
-            &spec.face.to_string(),
-            &spec.key.to_string(),
-            &extrusion,
-            &target1,
-            &target2,
-            bodies.list(),
-        )
-        .map_err(failed)
+        // A tapered face's call is given up on a cancel only, as a tapered
+        // profile's (extrude_feature, mitcad#4673).
+        let leans = extrusion.taper1 != 0.0
+            || extrusion.taper2 != 0.0
+            || extrusion
+                .wall_tapers1
+                .iter()
+                .chain(&extrusion.wall_tapers2)
+                .any(|taper| *taper != 0.0);
+        occt(spec.body)?;
+        let body = spec.body.clone();
+        let feature = spec.feature.to_string();
+        let face = spec.face.to_string();
+        let key = spec.key.to_string();
+        let call = move || {
+            face_extrude::ffi::extrude_face(
+                &feature,
+                occt(&body)?,
+                &face,
+                &key,
+                &extrusion,
+                &target1,
+                &target2,
+                &bodies.list(),
+            )
+            .map_err(failed)
+        };
+        if leans {
+            abandon::abandonable_on_cancel(call)
+        } else {
+            call()
+        }
     }
 
     // A planar face of a body revolved as a profile (mitcad#539;
@@ -2824,6 +2900,7 @@ impl Kernel for OcctKernel {
             &regions,
             occt(spec.body)?,
             &spec.face.to_string(),
+            &face_names(spec.more_faces),
             &projection,
         )
         .map_err(failed)
@@ -4126,6 +4203,28 @@ impl Kernel for OcctKernel {
         Ok(curves.iter().map(intersection_curve::curve).collect())
     }
 
+    // Curves on faces with held ends (mitcad#4145; intersection_curve.rs's
+    // bridge, `geometry::curve_on_face` with its ends).
+
+    fn curve_on_face_with_ends(
+        &self,
+        shape: &Self::Shape,
+        face: &FaceName,
+        points: &[[f64; 3]],
+        ends: &[mitcad_model::kernel::FaceCurveEnd; 2],
+    ) -> Result<mitcad_model::Curve3, KernelError> {
+        let flat: Vec<f64> = points.iter().flatten().copied().collect();
+        let held: Vec<f64> = ends.iter().flat_map(intersection_curve::held_end).collect();
+        let curve = intersection_curve::ffi::curve_on_face_with_ends(
+            occt(shape)?,
+            &face.to_string(),
+            &flat,
+            &held,
+        )
+        .map_err(failed)?;
+        Ok(intersection_curve::curve(&curve))
+    }
+
     // Free curves of given geometry: a sketch written to IGES (mitcad#3540;
     // free_curves.rs).
     fn free_curves(&self, curves: &[mitcad_model::Curve3]) -> Result<Self::Shape, KernelError> {
@@ -4342,6 +4441,201 @@ impl Kernel for OcctKernel {
         )
         .map_err(failed)?;
         Ok(setbacks_from(found))
+    }
+
+    // Faces laid flat at their own size (mitcad#4131).
+    fn face_development(
+        &self,
+        shape: &Self::Shape,
+        face: &FaceName,
+    ) -> Result<mitcad_model::sheet::SheetFaceDevelopment, KernelError> {
+        sheet::own_face_development(shape, face)
+    }
+
+    // Sketches on general cones and cylinders (mitcad#4290;
+    // face_rulings.rs).
+    fn face_rulings(
+        &self,
+        shape: &Self::Shape,
+        face: &FaceName,
+    ) -> Result<mitcad_model::kernel::FaceRulings, KernelError> {
+        face_rulings::face_rulings(shape, face)
+    }
+
+    fn face_emboss(
+        &self,
+        spec: &mitcad_model::kernel::FaceEmbossSpec<'_, Self::Shape>,
+    ) -> Result<Self::Shape, KernelError> {
+        face_rulings::face_emboss(spec)
+    }
+
+    fn ruled_bands(
+        &self,
+        feature: FeatureUid,
+        bands: &[mitcad_model::kernel::RuledBand],
+    ) -> Result<Self::Shape, KernelError> {
+        face_rulings::ruled_bands(feature, bands)
+    }
+
+    // Replace face carrying its tangent chain (mitcad#4429;
+    // replace_carried.rs).
+    fn replace_faces_carrying_tangent(
+        &self,
+        feature: FeatureUid,
+        body: &Self::Shape,
+        faces: &[FaceName],
+        target: &ToolInput<'_, Self::Shape>,
+    ) -> Result<Self::Shape, KernelError> {
+        let target = Tool::new(target)?;
+        replace_carried::ffi::replace_faces_carrying_tangent(
+            &feature.to_string(),
+            occt(body)?,
+            &face_names(faces),
+            &target.spec,
+            &target.shapes,
+        )
+        .map_err(failed)
+    }
+
+    // Offset face carrying its tangent chain (mitcad#4531;
+    // offset_carried.rs).
+    fn offset_faces_carrying_tangent(
+        &self,
+        feature: FeatureUid,
+        body: &Self::Shape,
+        faces: &[FaceName],
+        distance: f64,
+    ) -> Result<Self::Shape, KernelError> {
+        // As offset_faces': abandonable (mitcad#1922).
+        occt(body)?;
+        let body = body.clone();
+        let feature = feature.to_string();
+        let faces = face_names(faces);
+        abandon::abandonable(move || {
+            offset_carried::ffi::offset_faces_carrying_tangent(
+                &feature,
+                occt(&body)?,
+                &faces,
+                distance,
+            )
+            .map_err(failed)
+        })
+    }
+
+    // Curves across several faces (mitcad#4640; intersection_curve.rs's
+    // bridge, `geometry::curve_on_faces`).
+    fn curve_on_faces(
+        &self,
+        shape: &Self::Shape,
+        faces: &[FaceName],
+        points: &[[f64; 3]],
+        ends: &[mitcad_model::kernel::FaceCurveEnd; 2],
+    ) -> Result<mitcad_model::Curve3, KernelError> {
+        let flat: Vec<f64> = points.iter().flatten().copied().collect();
+        let held: Vec<f64> = ends.iter().flat_map(intersection_curve::held_end).collect();
+        let curve =
+            intersection_curve::ffi::curve_on_faces(occt(shape)?, &face_names(faces), &flat, &held)
+                .map_err(failed)?;
+        Ok(intersection_curve::curve(&curve))
+    }
+
+    // Knurls (mitcad#4614; knurl.rs).
+    fn knurl(
+        &self,
+        body: &Self::Shape,
+        spec: &mitcad_model::kernel::KnurlSpec<'_>,
+    ) -> Result<mitcad_model::kernel::Knurled<Self::Shape>, KernelError> {
+        knurl::knurl(body, spec)
+    }
+
+    // Sketch curves the kernel cannot build (mitcad#4817): the curve built
+    // alone as free_curves.rs builds a free edge.
+    fn curve_refusal(&self, curve: &mitcad_model::Curve3) -> Result<Option<String>, KernelError> {
+        match free_curves::free_curves(std::slice::from_ref(curve)) {
+            Ok(_) => Ok(None),
+            Err(KernelError::Failed(reason)) => Ok(Some(reason)),
+            Err(other) => Err(other),
+        }
+    }
+
+    // Faces narrower than a tolerance (mitcad#4822; sliver_faces.rs).
+    fn clean_sliver_faces(
+        &self,
+        body: &Self::Shape,
+        tolerance: f64,
+    ) -> Result<Option<mitcad_model::kernel::SliverCleaned<Self::Shape>>, KernelError> {
+        sliver_faces::clean_sliver_faces(body, tolerance)
+    }
+
+    // The widest edge a change added (mitcad#4837; analysis.rs).
+
+    fn changed_volume_and_widest_edge(
+        &self,
+        before: &[&Self::Shape],
+        after: &[&Self::Shape],
+    ) -> Result<(f64, f64, f64), KernelError> {
+        let values =
+            analysis::ffi::analysis_changed_volume(&*shape_list(before)?, &*shape_list(after)?)
+                .map_err(failed)?;
+        Ok((values[0], values[1], values[2]))
+    }
+
+    // Sketch section reads that go on past a cancel (mitcad#4163;
+    // abandon.rs): the section of a detached copy, on a thread of its own.
+
+    fn continued_section_curves(
+        &self,
+        shape: &Self::Shape,
+        plane: &DatumPlane,
+        key: mitcad_model::abandon::ContinuedKey,
+    ) -> Result<Vec<mitcad_model::SectionCurve>, KernelError> {
+        occt(shape)?;
+        abandon::continued_section(key, || {
+            // Copied here, on the thread that owns the body: the section's
+            // thread reads no sub-shape the view or a model job meshes.
+            let detached = self
+                .detach_all(&[(shape, *plane)])
+                .pop()
+                .unwrap_or(Ok(None))?;
+            let plane = *plane;
+            let call: mitcad_model::abandon::ContinuedCall<Vec<mitcad_model::SectionCurve>> =
+                match detached {
+                    // The plane passes the body: no section.
+                    None => Box::new(|| Ok(Vec::new())),
+                    Some(copy) => Box::new(move || OcctKernel.section_curves(&copy, None, &plane)),
+                };
+            Ok(call)
+        })
+    }
+
+    // Wrap Body (mitcad#5024; wrap_body.rs).
+    fn wrap_body(
+        &self,
+        body: &Self::Shape,
+        spec: &mitcad_model::kernel::WrapBodySpec,
+    ) -> Result<Self::Shape, KernelError> {
+        wrap_body::wrap_body(body, spec)
+    }
+
+    // Split Face along a curve feature's curve on the faces (mitcad#5358;
+    // surface_edits.rs).
+    fn split_faces_along_curves(
+        &self,
+        _feature: FeatureUid,
+        body: &Self::Shape,
+        faces: &[FaceName],
+        chains: &[Vec<mitcad_model::PathCurve>],
+        extend: bool,
+    ) -> Result<Self::Shape, KernelError> {
+        let (curves, counts) = surface_sweeps::chains(chains);
+        surface_edits::ffi::split_faces_along_curves(
+            occt(body)?,
+            &face_names(faces),
+            &curves,
+            &counts,
+            extend,
+        )
+        .map_err(failed)
     }
 }
 

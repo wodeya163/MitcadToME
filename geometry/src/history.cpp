@@ -253,8 +253,11 @@ TopoDS_Shape InputCopy::copied(const TopoDS_Shape& shape) {
   return found->second.Located(shape.Location()).Oriented(shape.Orientation());
 }
 
-ShapePtr working_copy(const Shape& shape) {
+ShapePtr working_copy(const Shape& shape, bool own_curves) {
   const InputCopy copy(shape.occt());
+  if (own_curves) {
+    own_pcurves(copy.shape());
+  }
   std::vector<Shape::NamedFace> faces;
   for (int i = 0; i < shape.face_count(); ++i) {
     if (!shape.face_names(i).empty()) {
@@ -428,10 +431,21 @@ void FaceNamer::carry(const BRepTools_History& history, const Shape& input,
                       const std::vector<int>& except) {
   for (int i = 0; i < input.face_count(); ++i) {
     const TopoDS_Face& face = input.face(i);
-    if (history.IsRemoved(face) || std::find(except.begin(), except.end(), i) != except.end()) {
+    if (std::find(except.begin(), except.end(), i) != except.end()) {
       continue;
     }
     const NCollection_List<TopoDS_Shape>& modified = history.Modified(face);
+    // A merged history can mark a face removed and still give it an image
+    // in the result, as carry_face notes of a boolean's: the names go to
+    // that image (mitcad#4342: the defeaturing that takes a chamfer's
+    // corner pieces away rebuilt a face far from them, its history marked
+    // it removed and modified at once, and the face lost its names, so a
+    // later chamfer found none of the edges along it). A face removed
+    // without an image keeps none, and only images that are faces of the
+    // result get names.
+    if (history.IsRemoved(face) && modified.IsEmpty()) {
+      continue;
+    }
     std::vector<TopoDS_Shape> images;
     if (modified.IsEmpty()) {
       images.push_back(face);

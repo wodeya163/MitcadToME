@@ -28,6 +28,8 @@
 //! - Snap points of construction references (the centre or middle of an
 //!   edge, a face or a sketch curve, [`snaps`], mitcad#3967): the edge or
 //!   sketch point MitCad resolves to that point, else the point fixed.
+//! - The file's colours of bodies, faces and components as document
+//!   appearances ([`appearances`], mitcad#4191).
 
 mod assembly;
 mod features;
@@ -65,6 +67,12 @@ mod snaps;
 // Tests of the sketch offsets' outlines and corner roles (mitcad#3985).
 #[cfg(test)]
 mod sketch_offsets_tests;
+// The file's colours as document appearances (mitcad#4191).
+mod appearances;
+#[cfg(test)]
+mod appearances_tests;
+// Profiles by curves whose loop no longer bounds one exactly (mitcad#4447).
+mod curve_loops;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -77,8 +85,8 @@ use mitcad_solidcraft::{Design, Feature, SolidcraftFile};
 use serde_json::Value;
 
 pub use report::{
-    BodyReport, CheckReport, FeatureReport, JointReport, NewerReport, Outcome, ParameterReport,
-    SketchReport, SolidcraftReport,
+    AppearanceReport, BodyReport, CheckReport, FeatureReport, JointReport, NewerReport, Outcome,
+    ParameterReport, SketchReport, SolidcraftReport,
 };
 // A design's file: its extensions (`.sc`, `.solidcraft`, `.solvecraft`)
 // and the format key check of a `.sc` file, which other programs use too
@@ -157,6 +165,10 @@ pub fn import_solidcraft_file<K: Kernel>(
         member_body: None,
         member_lines: HashMap::new(),
         helpers: HashSet::new(),
+        cross_picks: std::cell::RefCell::new(BTreeMap::new()),
+        cross_linked: std::cell::Cell::new(false),
+        cross_datums: std::cell::RefCell::new(BTreeMap::new()),
+        cross_datum_linked: std::cell::Cell::new(false),
     };
     importer.run(options)?;
     let Importer {
@@ -232,7 +244,29 @@ pub(crate) struct Importer<'d, 'f, K: Kernel> {
     /// placed on): a pattern or mirror of a feature copies its tool, not
     /// the plane it stands on (mitcad#3220).
     pub helpers: HashSet<FeatureUid>,
+    /// The picks of the feature being mapped that were taken from bodies
+    /// of other components, by body (mitcad#4893, [`refs`]): the features
+    /// it adds link those bodies.
+    pub cross_picks: std::cell::RefCell<BTreeMap<BodyUid, refs::CrossPick>>,
+    /// A feature added for the feature being mapped links such a body.
+    pub cross_linked: std::cell::Cell<bool>,
+    /// The construction planes, axes and points of other components the
+    /// feature being mapped uses (mitcad#5088, [`refs`]): MitCad's feature
+    /// uid (`F12`) and the occurrence link to the datum's component.
+    pub cross_datums: std::cell::RefCell<BTreeMap<String, Value>>,
+    /// A feature added for the feature being mapped links such a datum.
+    pub cross_datum_linked: std::cell::Cell<bool>,
 }
+
+/// The Import Report's note on a feature that has a pick taken from
+/// another component's body (mitcad#4893).
+pub(crate) const CROSS_PICK_NOTE: &str = "a face, edge or vertex it picks is on a body of \
+     another component, linked there so it follows that body's changes and its placement";
+
+/// The Import Report's note on a feature that uses a construction plane,
+/// axis or point of another component (mitcad#5088).
+pub(crate) const CROSS_DATUM_NOTE: &str = "a construction plane, axis or point it uses is in \
+     another component, linked there so it follows that datum and its component's placement";
 
 /// The result of mapping one feature.
 pub(crate) struct Mapped {
@@ -296,6 +330,9 @@ impl<K: Kernel> Importer<'_, '_, K> {
         self.params.make_rest(self.doc, &mut self.report);
         assembly::joints(self);
         self.visibility();
+        // The file's colours (mitcad#4191), on the bodies at the end of
+        // the history.
+        self.apply_appearances();
         // Point clouds (format 43): point cloud items of the design
         // (mitcad#2240).
         point_clouds::import_clouds(
@@ -380,7 +417,17 @@ impl<K: Kernel> Importer<'_, '_, K> {
     fn feature(&mut self, f: &Feature, rolled_back: bool) {
         let component = self.component_of(f.component);
         let before = self.doc.features().count();
+        self.cross_picks.borrow_mut().clear();
+        self.cross_linked.set(false);
+        self.cross_datums.borrow_mut().clear();
+        self.cross_datum_linked.set(false);
         let result = features::map(self, f, component);
+        // Picks taken from other components' bodies, linked (mitcad#4893),
+        // and other components' datums (mitcad#5088).
+        self.cross_picks.borrow_mut().clear();
+        let cross = self.cross_linked.replace(false);
+        self.cross_datums.borrow_mut().clear();
+        let cross_datum = self.cross_datum_linked.replace(false);
         let after: Vec<FeatureUid> = self.doc.features().skip(before).map(|e| e.uid).collect();
         let mut entry = FeatureReport {
             id: f.id,
@@ -396,6 +443,12 @@ impl<K: Kernel> Importer<'_, '_, K> {
             Ok(mapped) => {
                 entry.outcome = mapped.outcome;
                 entry.notes = mapped.notes;
+                if cross {
+                    entry.notes.push(CROSS_PICK_NOTE.to_owned());
+                }
+                if cross_datum {
+                    entry.notes.push(CROSS_DATUM_NOTE.to_owned());
+                }
                 if f.suppressed
                     && let Some(&last) = after.last()
                 {
@@ -489,6 +542,14 @@ impl<K: Kernel> Importer<'_, '_, K> {
         name: Option<&str>,
         component: ComponentUid,
     ) -> Result<FeatureUid, String> {
+        // Bodies of other components its picks are on are linked
+        // (mitcad#4893).
+        let linked = self.with_cross_links(def);
+        let def = linked.as_ref().unwrap_or(def);
+        // Construction planes, axes and points of other components it
+        // uses, likewise (mitcad#5088).
+        let datum_linked = self.with_datum_links(def);
+        let def = datum_linked.as_ref().unwrap_or(def);
         let typed: FeatureDef<ValueInput> =
             serde_json::from_value(def.clone()).map_err(|e| format!("definition: {e}"))?;
         let name = name.map(str::trim).filter(|n| !n.is_empty());
@@ -508,6 +569,12 @@ impl<K: Kernel> Importer<'_, '_, K> {
         }
         self.params.adopt(self.doc, &added);
         self.track_bodies(&before, added.uid);
+        if linked.is_some() {
+            self.cross_linked.set(true);
+        }
+        if datum_linked.is_some() {
+            self.cross_datum_linked.set(true);
+        }
         Ok(added.uid)
     }
 
@@ -924,6 +991,11 @@ impl<K: Kernel> Importer<'_, '_, K> {
                 } else {
                     None
                 },
+                appearance: self
+                    .doc
+                    .body_appearance(instance.body)
+                    .and_then(|id| self.doc.appearance(id))
+                    .map(|a| a.name.clone()),
             });
         }
         self.report.bodies = out;
@@ -946,7 +1018,11 @@ fn transform_of(o: &mitcad_solidcraft::Occurrence) -> Transform {
 /// design as `solidcraft-cli eval` prints it (`body_count`, `total.volume_mm3`,
 /// `bodies[].volume_mm3`/`bbox`, `timeline`, `params`, `sketches`), or a
 /// hand-written subset of it; volumes within 0.1 % (`volume_tolerance`,
-/// relative), boxes within 0.01 mm (`bbox_tolerance`).
+/// relative), boxes within 0.01 mm (`bbox_tolerance`). The file's colours
+/// (mitcad#4191): `bodies[].appearance` (the name of the body's own
+/// appearance, null for none), `appearances[]` (one made of `color`, with
+/// its `name`, `opacity`, `bodies` and number of `faces` where given) and
+/// `appearance_count`.
 pub fn check(report: &SolidcraftReport, expected: &Value) -> CheckReport {
     // SolidCraft's evaluation measures every placed body (its builds before
     // components measured the root's only: `"scope": "root"`).
@@ -1044,6 +1120,77 @@ pub fn check(report: &SolidcraftReport, expected: &Value) -> CheckReport {
             failures.push(format!(
                 "{name}: box {:?} .. {:?}, expected {} .. {}",
                 ours.bbox_min, ours.bbox_max, bbox["min"], bbox["max"]
+            ));
+        }
+        // Its appearance's name (mitcad#4191); null: none of its own.
+        if let Some(look) = b.get("appearance")
+            && look.as_str() != ours.appearance.as_deref()
+        {
+            failures.push(format!(
+                "{name}: appearance {}, expected {look}",
+                ours.appearance.as_deref().unwrap_or("none")
+            ));
+        }
+    }
+    // The appearances the file's colours made (mitcad#4191): each by its
+    // colour, with its name, opacity and bodies where given.
+    for a in expected
+        .get("appearances")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        checks += 1;
+        let color: Option<Vec<u64>> = a
+            .get("color")
+            .and_then(Value::as_array)
+            .map(|c| c.iter().filter_map(Value::as_u64).collect());
+        let found = report.appearances.iter().find(|x| {
+            color
+                .as_ref()
+                .is_none_or(|c| c.as_slice() == &x.color.map(u64::from)[..])
+                && a.get("name")
+                    .and_then(Value::as_str)
+                    .is_none_or(|n| n == x.name)
+        });
+        let Some(ours) = found else {
+            failures.push(format!("no appearance {a}"));
+            continue;
+        };
+        if let Some(o) = a.get("opacity").and_then(Value::as_f64)
+            && (ours.opacity - o).abs() > 0.005
+        {
+            failures.push(format!(
+                "appearance {}: opacity {}, expected {o}",
+                ours.name, ours.opacity
+            ));
+        }
+        for body in a
+            .get("bodies")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            if !ours.bodies.iter().any(|b| b == body) {
+                failures.push(format!("appearance {}: not on body {body}", ours.name));
+            }
+        }
+        if let Some(n) = a.get("faces").and_then(Value::as_u64)
+            && ours.faces as u64 != n
+        {
+            failures.push(format!(
+                "appearance {}: on {} faces, expected {n}",
+                ours.name, ours.faces
+            ));
+        }
+    }
+    if let Some(n) = expected.get("appearance_count").and_then(Value::as_u64) {
+        checks += 1;
+        if report.appearances.len() as u64 != n {
+            failures.push(format!(
+                "{} appearances made, expected {n}",
+                report.appearances.len()
             ));
         }
     }

@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QKeySequence>
 #include <QObject>
+#include <QSet>
 #include <QString>
 
 #include "Command.hpp"
@@ -41,6 +42,8 @@ public:
   void alias(const QString& oldId, const QString& id);
   // The feature command that can edit a definition (the `feature` query's
   // def), or null.
+  // (A command that made the feature first, CommandDef::editsMade; `def`
+  // carries the feature's "uid" for it.)
   const CommandDef* editorOf(const QJsonObject& def) const;
   // Why the feature command of a definition's type cannot edit it, in words
   // (CommandDef::editRefusal, mitcad#1885); empty when none says.
@@ -132,8 +135,11 @@ private:
   // another command has a key of its own saved there that is the default
   // or starts it or that it starts: no key there for now.
   bool defaultKeyTaken(const QSettings& settings, const CommandDef& def, unsigned context) const;
+  // `contexts`' binding: with the command's alternates when they work in
+  // each of `contexts` (CommandDef::alternateContexts, mitcad#4127).
   ShortcutBinding binding(const CommandDef& def, unsigned contexts, const QKeySequence& primary) const;
-  // One binding per distinct key, with the contexts that have it.
+  // One binding per distinct key and alternates, with the contexts that
+  // have them.
   QList<ShortcutBinding> bindings(const CommandDef& def, const ContextShortcuts& keys) const;
   QList<QKeySequence> effectiveKeys(const CommandDef& def, const QSettings& settings) const;
   void refreshShortcuts();
@@ -153,13 +159,18 @@ private:
   unsigned m_context = ModelShortcutContext;
   unsigned m_overlay = 0;              // mitcad#1661
   QList<QKeySequence> m_overlayKeys; // its commands' keys
+  // The commands whose alternatesActive said no at the last updateEnabled
+  // (mitcad#4127): their alternate keys are not installed.
+  QSet<QString> m_alternatesOff;
 };
 
 // A command that is not there at all for this run (mitcad#2988: MitCad
 // Cloud's while it is not available, cloud/CloudConsent.hpp): its action
 // is hidden, the ribbon makes no button of it, its group's menu no row and
 // the command search does not list it. Set once, before the ribbon and the
-// menus are made.
+// menus are made. `commandUnavailable` also holds for a command hidden in
+// the UI (CommandDef::hiddenInUi, mitcad#4451), whose action stays
+// visible and enabled so that its id still starts it.
 void setCommandUnavailable(QAction* action, bool unavailable);
 bool commandUnavailable(const QAction* action);
 

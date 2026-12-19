@@ -35,6 +35,11 @@ pub mod ffi {
         /// A face's total boundary length (mitcad#3551).
         has_boundary_length: bool,
         boundary_length: f64,
+        /// A face's outer boundary and its holes' boundaries apart
+        /// (planar mitcad#4132, curved mitcad#4688).
+        has_boundary_split: bool,
+        outer_boundary_length: f64,
+        inner_boundary_length: f64,
     }
 
     struct AnalysisSeparation {
@@ -65,6 +70,12 @@ pub mod ffi {
         rms: f64,
         at: [f64; 3],
         samples: usize,
+        /// The points sampled; `samples` of them measured (mitcad#4992).
+        points: usize,
+        /// Every face with a point had one measured.
+        every_face: bool,
+        /// How long the points took, s.
+        seconds: f64,
     }
 
     /// An edge's middle (T1d): half its length along it, with the unit
@@ -101,6 +112,8 @@ pub mod ffi {
         a_to_b: AnalysisDeviation,
         b_to_a: AnalysisDeviation,
         max_deviation: f64,
+        /// Every point of both sides measured (mitcad#4992).
+        complete: bool,
         bounds_difference: f64,
     }
 
@@ -211,7 +224,11 @@ pub mod ffi {
         /// The bodies `a` together against the bodies `b` together, for
         /// at most `seconds` (0: no limit), without the boolean differences
         /// when no sample lies farther than `booleans_above` (0: always
-        /// with them).
+        /// with them), with no sample points of `b`'s faces narrower than
+        /// `b_sliver_width` (0: every face's; mitcad#5063), a point found
+        /// within `resolution` of the other side measured there
+        /// (mitcad#5394).
+        #[allow(clippy::too_many_arguments)]
         fn analysis_compare_shapes(
             a: &ShapeList,
             b: &ShapeList,
@@ -219,6 +236,8 @@ pub mod ffi {
             fuzzy: f64,
             seconds: f64,
             booleans_above: f64,
+            b_sliver_width: f64,
+            resolution: f64,
         ) -> Result<AnalysisComparison>;
         /// Distances of points (x, y, z triples) from the shape's faces.
         fn analysis_boundary_distances(shape: &Shape, points: &[f64]) -> Result<Vec<f64>>;
@@ -245,7 +264,8 @@ pub mod ffi {
             count: usize,
         ) -> Result<Vec<AnalysisNewFace>>;
         /// The volume a change makes from the faces it changed and its
-        /// slack from their edges (mitcad#235).
+        /// slack from their edges (mitcad#235), then the largest tolerance
+        /// of an edge of the faces it added (mitcad#4837).
         fn analysis_changed_volume(before: &ShapeList, after: &ShapeList) -> Result<Vec<f64>>;
         /// A box that holds each face (x, y, z minimum, then maximum), in
         /// the shape's face order (mitcad#119).
@@ -287,6 +307,8 @@ pub fn measurement(m: ffi::AnalysisMeasure) -> Measurement {
             sweep: m.sweep,
         }),
         boundary_length: m.has_boundary_length.then_some(m.boundary_length),
+        outer_boundary_length: m.has_boundary_split.then_some(m.outer_boundary_length),
+        inner_boundary_length: m.has_boundary_split.then_some(m.inner_boundary_length),
     }
 }
 
@@ -320,6 +342,9 @@ fn deviation(d: &ffi::AnalysisDeviation) -> Deviation {
         rms: d.rms,
         at: d.at,
         samples: d.samples,
+        points: d.points,
+        every_face: d.every_face,
+        seconds: d.seconds,
     }
 }
 
@@ -335,6 +360,7 @@ pub fn comparison(c: ffi::AnalysisComparison) -> Comparison {
         b_minus_a: differences.then_some(c.b_minus_a),
         relative_difference: differences.then_some(c.relative_difference),
         max_deviation: c.max_deviation,
+        complete: c.complete,
         bounds_difference: c.bounds_difference,
     }
 }

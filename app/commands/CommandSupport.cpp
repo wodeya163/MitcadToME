@@ -23,11 +23,13 @@
 
 #include "mitcad/geometry/datum.hpp"
 
+#include "../browser/DocumentSnapshot.hpp"
 #include "../framework/CutTargetsPanel.hpp"
 #include "../framework/HandleStep.hpp"
 #include "../framework/Language.hpp"
 #include "../framework/ModelShapes.hpp"
 #include "../framework/Numbers.hpp"
+#include "ProfilePicks.hpp"
 #include "SketchNormal.hpp"
 #include "SpatialPaths.hpp"
 
@@ -318,16 +320,15 @@ QJsonArray names(const Selection& items, SelectKind kind) {
   return result;
 }
 
-QString oneSketch(const Selection& items, Built& error, const QString& input) {
-  QString sketch;
-  for (const SelectionItem& item : items) {
-    if (!sketch.isEmpty() && item.owner != sketch) {
-      error = Built::failure(QObject::tr("Select items of one sketch."), input);
-      return QString();
-    }
-    sketch = item.owner;
+QString oneSketch(const Selection& items, Built& error, const QString& input, const CommandContext& context) {
+  // Named, so that the picks of a sketch shown where another lies can be
+  // told apart (mitcad#5378).
+  const QString several = cmd::severalSketchesText(items, context);
+  if (!several.isEmpty()) {
+    error = Built::failure(several, input);
+    return QString();
   }
-  return sketch;
+  return items.isEmpty() ? QString() : items.first().owner;
 }
 
 QString oneBody(const Selection& items, Built& error, const QString& input) {
@@ -440,27 +441,22 @@ bool isShowable(const QJsonValue& ref, const CommandContext& context) {
   return itemOf(ref, context).isValid();
 }
 
-QJsonValue pathOf(const Selection& items, bool chain, Built& error, const QString& input) {
+QJsonValue pathOf(const Selection& items, bool chain, Built& error, const QString& input, PathPicks picks) {
   if (items.isEmpty()) {
     return QJsonValue();
   }
-  const SelectKind kind = items.first().kind;
-  // The curve of an Intersection Curve (mitcad#1405), alone.
-  if (kind == SelectKind::Feature) {
-    if (items.size() > 1) {
-      error = Built::failure(QObject::tr("Select one intersection curve or helix curve."), input);
-      return QJsonValue();
-    }
-    return QJsonObject{{QStringLiteral("feature"), items.first().owner}};
+  // Picks of several sources, whichever came first (mitcad#4568): the
+  // field keeps them for correction, and an input that takes curve
+  // features says to join them with Composite Curve.
+  const QString mixed = mixedPathProblem(items, picks);
+  if (!mixed.isEmpty()) {
+    error = Built::failure(mixed, input);
+    return QJsonValue();
   }
-  for (const SelectionItem& item : items) {
-    if (item.kind != kind || item.owner != items.first().owner) {
-      error = Built::failure(kind == SelectKind::Edge
-                                 ? QObject::tr("Select edges of one body.")
-                                 : QObject::tr("Select curves of one sketch."),
-                             input);
-      return QJsonValue();
-    }
+  const SelectKind kind = items.first().kind;
+  // A curve feature (an Intersection Curve's, mitcad#1405), alone.
+  if (kind == SelectKind::Feature) {
+    return QJsonObject{{QStringLiteral("feature"), items.first().owner}};
   }
   if (kind == SelectKind::Edge) {
     return QJsonObject{{QStringLiteral("body"), items.first().owner},
@@ -519,7 +515,7 @@ QJsonValue pathOf(const Selection& items, bool chain, Built& error, const QStrin
     return item.kind == SelectKind::SketchCurve && item.owner == items.first().owner;
   });
   if (!curves || !isSpatialSketch(items.first().owner, context)) {
-    return pathOf(items, chain, error, input);
+    return pathOf(items, chain, error, input, PathPicks::CurveFeatures);
   }
   QStringList names;
   for (const SelectionItem& item : items) {
@@ -725,11 +721,15 @@ QVector<InputDef> operationInputs(bool newComponent) {
   if (!newComponent) {
     choices.removeLast();
   }
-  return {choiceInput(QStringLiteral("operation"), QObject::tr("Operation"), choices, kNewBody),
+  return {choiceInput(QStringLiteral("operation"), QObject::tr("Operation"), choices, kNewBody)
+              .withTooltip(QObject::tr("Whether the shape makes a new body or joins, cuts or intersects the bodies "
+                                       "under Objects")),
           selectionInput(QStringLiteral("objects"), QObject::tr("Objects"), SelectKind::Body, 0, 0)
               .withoutMeshes()
               // None picked: every eligible body (mitcad#3545).
               .withTargetScope()
+              .withTooltip(QObject::tr("The bodies the shape joins, cuts or intersects; none picked: all eligible "
+                                       "bodies"))
               .withVisible([](const CommandState& state) {
                 const QString operation = state.choice(QStringLiteral("operation"));
                 return operation != kNewBody && operation != QStringLiteral("new_component");
@@ -792,6 +792,8 @@ QVector<InputDef> objectInputs(const QString& suffix, std::function<bool(const C
                   {{QStringLiteral("to_body"), QStringLiteral("To Body")},
                    {QStringLiteral("through_body"), QStringLiteral("Through Body")}},
                   QStringLiteral("to_body"))
+          .withTooltip(QObject::tr("To Body: ends at the first face of the body reached. Through Body: at its "
+                                   "last one"))
           .withVisible([shown, bodyShown](const CommandState& s) { return shown(s) && bodyShown(s); }),
   };
 }
@@ -1172,6 +1174,18 @@ bool hasSketches(const CommandContext& context, bool spatial) {
   return std::any_of(features.begin(), features.end(), [spatial](const QJsonValue& feature) {
     const QString type = feature.toObject().value(QStringLiteral("type")).toString();
     return type == QStringLiteral("sketch") || (spatial && type == QStringLiteral("spatial_sketch"));
+  });
+}
+
+bool hasFeatureCurves(const CommandContext& context) {
+  const QJsonArray features = context.queryObject({{QStringLiteral("query"), QStringLiteral("timeline")}})
+                                  .value(QStringLiteral("features"))
+                                  .toArray();
+  // The model's mark of a curve feature (mitcad#5358), or its type.
+  return std::any_of(features.begin(), features.end(), [](const QJsonValue& feature) {
+    const QJsonObject o = feature.toObject();
+    return o.value(QStringLiteral("curve_feature")).toBool() ||
+           DocumentSnapshot::Feature::makesCurve(o.value(QStringLiteral("type")).toString());
   });
 }
 
@@ -1631,10 +1645,19 @@ QString lengthText(double millimetres, const CommandContext& context) {
 // ---------------------------------------------------------------------------
 // Splitting and trimming tools (Split Face, Split Body, Trim)
 
-// A splitting tool: one plane, face or body, or sketch curves of one sketch.
-QJsonValue toolOf(const Selection& items, Built& error, const QString& input) {
+// A splitting tool: one plane, face or body, or sketch curves of one sketch;
+// or one curve feature's curve (mitcad#5358: Trim and Split Face, the
+// model's `{"feature"}`).
+QJsonValue toolOf(const Selection& items, Built& error, const QString& input, const CommandContext& context) {
+  if (std::any_of(items.begin(), items.end(), isFeatureCurve)) {
+    if (items.size() != 1) {
+      error = Built::failure(QObject::tr("Select one curve feature's curve by itself."), input);
+      return QJsonValue();
+    }
+    return QJsonObject{{QStringLiteral("feature"), items.first().owner}};
+  }
   if (items.first().kind == SelectKind::SketchCurve) {
-    const QString sketch = oneSketch(items, error, input);
+    const QString sketch = oneSketch(items, error, input, context);
     for (const SelectionItem& item : items) {
       if (item.kind != SelectKind::SketchCurve) {
         error = Built::failure(QObject::tr("Select sketch curves, or one plane, face or body."), input);
@@ -1652,6 +1675,11 @@ QJsonValue toolOf(const Selection& items, Built& error, const QString& input) {
 
 std::optional<Selection> toolItems(const QJsonValue& tool, const CommandContext& context) {
   const QJsonObject o = tool.toObject();
+  // A curve feature's curve (mitcad#5358), as the view and the Browser
+  // pick it.
+  if (o.contains(QStringLiteral("feature")) && !o.contains(QStringLiteral("type"))) {
+    return Selection{featureCurveItem(str(o, "feature"))};
+  }
   if (o.contains(QStringLiteral("sketch"))) {
     if (o.contains(QStringLiteral("curve"))) {
       return Selection{itemOf(tool, context)};
@@ -1680,20 +1708,24 @@ QVector<InputDef> directionInputs() {
                   {{QStringLiteral("normal"), QStringLiteral("Along Sketch Normal")},
                    {QStringLiteral("vector"), QStringLiteral("Along Vector")}},
                   QStringLiteral("normal"))
+          .withTooltip(QObject::tr("How the sketch curves cut: swept along their sketch's normal or along a vector"))
           .withVisible(shown),
       valueInput(QStringLiteral("dx"), QObject::tr("Direction X"), ValueKind::Unitless, QStringLiteral("0"))
+          .withTooltip(QObject::tr("The sweep vector's X value; only the vector's direction counts, not its length"))
           .withVisible(vector),
       valueInput(QStringLiteral("dy"), QObject::tr("Direction Y"), ValueKind::Unitless, QStringLiteral("0"))
+          .withTooltip(QObject::tr("The sweep vector's Y value; only the vector's direction counts, not its length"))
           .withVisible(vector),
       valueInput(QStringLiteral("dz"), QObject::tr("Direction Z"), ValueKind::Unitless, QStringLiteral("1"))
+          .withTooltip(QObject::tr("The sweep vector's Z value; only the vector's direction counts, not its length"))
           .withVisible(vector),
   };
 }
 
 // The tool, its plane's offset, extension and direction into a definition.
-bool addTool(QJsonObject& def, const CommandState& state, Built& error) {
+bool addTool(QJsonObject& def, const CommandState& state, Built& error, const CommandContext& context) {
   const Selection& tool = state.items(QStringLiteral("tool"));
-  const QJsonValue ref = toolOf(tool, error, QStringLiteral("tool"));
+  const QJsonValue ref = toolOf(tool, error, QStringLiteral("tool"), context);
   if (!error.error.isEmpty()) {
     return false;
   }
@@ -1736,11 +1768,28 @@ bool toolEditable(const QJsonObject& feature, const CommandContext& context) {
   return toolItems(feature.value(QStringLiteral("tool")), context).has_value();
 }
 
-InputDef toolInput(const QString& label) {
-  return selectionInput(QStringLiteral("tool"), label.isEmpty() ? QObject::tr("Splitting Tool") : label,
-                        SelectKind::Plane | SelectKind::Face | SelectKind::Body | SelectKind::SketchCurve, 1, 0)
+InputDef toolInput(const QString& label, bool curveFeatures) {
+  SelectFilter kinds = SelectKind::Plane | SelectKind::Face | SelectKind::Body | SelectKind::SketchCurve;
+  if (!curveFeatures) {
+    return selectionInput(QStringLiteral("tool"), label.isEmpty() ? QObject::tr("Splitting Tool") : label, kinds, 1, 0)
+        .withoutMeshes()
+        .withTooltip(QObject::tr("A plane, a face, a body, or sketch curves of one sketch"));
+  }
+  // Trim and Split Face (mitcad#5358): also a curve feature's curve on the
+  // surface, clicked in the view or on its Browser row, which cuts where it
+  // lies.
+  kinds |= SelectKind::Feature;
+  return selectionInput(QStringLiteral("tool"), label.isEmpty() ? QObject::tr("Splitting Tool") : label, kinds, 1, 0)
       .withoutMeshes()
-      .withTooltip(QObject::tr("A plane, a face, a body, or sketch curves of one sketch"));
+      .withTooltip(QObject::tr("A plane, a face, a body, sketch curves of one sketch, or a curve feature's curve on "
+                               "the surface"))
+      .withAccepts([](const SelectionItem& item) { return item.kind != SelectKind::Feature || isFeatureCurve(item); })
+      .withRefusedHint([](const SelectionItem& item, const CommandState&) {
+        return item.kind == SelectKind::Feature && !isFeatureCurve(item)
+                   ? QObject::tr("This feature makes no curve: pick a curve feature's curve, a plane, a face, a "
+                                 "body or sketch curves.")
+                   : QString();
+      });
 }
 
 InputDef toolOffsetInput() {
@@ -1930,18 +1979,36 @@ QString planeCurveRefusal(const SelectionItem& item, const CommandContext& conte
 // ---------------------------------------------------------------------------
 // Assembly cut scopes (mitcad#200; Revolve and Hole since mitcad#2160)
 
-void initializeCutScope(CommandState& state, const CommandContext& model) {
+void initializeCutScope(CommandState& state, const CommandContext& model, bool ownerOnly) {
   const QJsonObject components = model.queryObject({{QStringLiteral("query"), QStringLiteral("components")}});
   QJsonValue component = state.object(QStringLiteral("cut_owner")).value(QStringLiteral("component"));
   if (component.isUndefined()) {
     component = components.value(QStringLiteral("active"));
   }
+  // A new cut of a part in an assembly starts with its own component alone
+  // (mitcad#4588): parts that overlap it, as parts modeled at the origin
+  // do before they are assembled, start unchecked and can be checked. An
+  // assembly's cut (its component places others), and one in a design of
+  // one part, find their targets automatically.
+  const QString owner = component.toString();
+  const QJsonArray assemblies = assemblyComponents(components);
+  const bool own = ownerOnly && !assemblies.isEmpty() && !assemblies.contains(QJsonValue(owner));
+  QJsonObject targets{{QStringLiteral("type"), QStringLiteral("automatic")},
+                      {QStringLiteral("excluded"), QJsonArray()},
+                      {QStringLiteral("excluded_bodies"), QJsonArray()}};
+  if (own) {
+    // At the occurrence the cut is seen through; the profile's, when the
+    // cut is built, takes its place (ownTargetAtContext).
+    targets = {{QStringLiteral("type"), QStringLiteral("explicit")},
+               {QStringLiteral("included"),
+                QJsonArray{QJsonObject{{QStringLiteral("component"), component},
+                                       {QStringLiteral("occurrence"), firstOccurrencePath(components, owner)}}}},
+               {QStringLiteral("excluded_bodies"), QJsonArray()}};
+  }
   state.setObject(QStringLiteral("cut_scope"),
                   {{QStringLiteral("context"), QJsonObject{{QStringLiteral("component"), component},
                                                             {QStringLiteral("occurrence"), QString()}}},
-                   {QStringLiteral("targets"), QJsonObject{{QStringLiteral("type"), QStringLiteral("automatic")},
-                                                            {QStringLiteral("excluded"), QJsonArray()},
-                                                            {QStringLiteral("excluded_bodies"), QJsonArray()}}}});
+                   {QStringLiteral("targets"), targets}});
   state.setChecked(QStringLiteral("cut_context_from_profile"), true);
   const QJsonObject document = model.queryObject({{QStringLiteral("query"), QStringLiteral("document")}});
   state.setObject(QStringLiteral("cut_view"),
@@ -1968,8 +2035,36 @@ bool cutTargetsReported(QJsonObject& report, CommandState& state, bool cutting, 
   if (view.isEmpty() || scope.isEmpty() || !cutting || !report.contains(QStringLiteral("cut_targets"))) {
     return false;
   }
+  // A new cut of its own component alone (mitcad#4588) names it where the
+  // preview's row has it, the profile's occurrence, so that the row's
+  // check, and what the view hides of it, edit that entry.
+  bool placed = false;
+  const QJsonObject context = scope.value(QStringLiteral("context")).toObject();
+  const QString owner = context.value(QStringLiteral("component")).toString();
+  for (const QJsonValue& value :
+       report.value(QStringLiteral("cut_targets")).toObject().value(QStringLiteral("rows")).toArray()) {
+    const QJsonObject row = value.toObject();
+    if (row.value(QStringLiteral("component")).toString() != owner) {
+      continue;
+    }
+    QJsonObject where = context;
+    where.insert(QStringLiteral("occurrence"), row.value(QStringLiteral("occurrence")));
+    QJsonObject moved = scope;
+    moved.insert(QStringLiteral("context"), where);
+    ownTargetAtContext(moved);
+    moved.insert(QStringLiteral("context"), context);
+    if (moved != scope) {
+      scope = moved;
+      placed = true;
+      qDebug().noquote() << QStringLiteral("%1: own component at %2").arg(command, where.value(QStringLiteral("occurrence")).toString());
+    }
+    break;
+  }
   const bool changed = excludeHiddenCutTargets(scope, view, report);
   state.setObject(QStringLiteral("cut_view"), view);
+  if (placed) {
+    state.setObject(QStringLiteral("cut_scope"), scope);
+  }
   if (changed) {
     state.setObject(QStringLiteral("cut_scope"), scope);
     const QJsonObject targets = scope.value(QStringLiteral("targets")).toObject();
@@ -1981,11 +2076,50 @@ bool cutTargetsReported(QJsonObject& report, CommandState& state, bool cutting, 
                                        QJsonDocument(targets.value(QStringLiteral("excluded_bodies")).toArray())
                                            .toJson(QJsonDocument::Compact)));
   }
-  return changed;
+  return changed || placed;
+}
+
+void ownTargetAtContext(QJsonObject& scope) {
+  const QJsonObject context = scope.value(QStringLiteral("context")).toObject();
+  QJsonObject targets = scope.value(QStringLiteral("targets")).toObject();
+  if (targets.value(QStringLiteral("type")).toString() != QStringLiteral("explicit")) {
+    return;
+  }
+  const QJsonValue owner = context.value(QStringLiteral("component"));
+  QJsonArray included;
+  bool own = false;
+  for (const QJsonValue& value : targets.value(QStringLiteral("included")).toArray()) {
+    if (value.toObject().value(QStringLiteral("component")) != owner) {
+      included.append(value);
+    } else if (!own) {
+      // The own component is cut in its definition, at the context only
+      // (mitcad#769): it keeps its place in the list.
+      included.append(context);
+      own = true;
+    }
+  }
+  targets.insert(QStringLiteral("included"), included);
+  scope.insert(QStringLiteral("targets"), targets);
 }
 
 void loadCutScope(const QJsonObject& feature, CommandState& state, const CommandContext& context, bool cutting) {
-  const QJsonObject scope = feature.value(QStringLiteral("cut_scope")).toObject();
+  QJsonObject scope = feature.value(QStringLiteral("cut_scope")).toObject();
+  // A context saved with the profile's occurrence beside the feature's
+  // component, an occurrence that places another one (mitcad#5413), is
+  // repaired, so that the feature cuts when it is or becomes a Cut.
+  if (!scope.isEmpty()) {
+    try {
+      const QString before = QString::fromUtf8(
+          QJsonDocument(scope.value(QStringLiteral("context")).toObject()).toJson(QJsonDocument::Compact));
+      if (repairCutContext(scope, context.queryObject({{QStringLiteral("query"), QStringLiteral("components")}}))) {
+        qDebug().noquote() << QStringLiteral("cut scope: context %1 repaired to %2")
+                                  .arg(before, QString::fromUtf8(QJsonDocument(scope.value(QStringLiteral("context"))
+                                                                                   .toObject())
+                                                                     .toJson(QJsonDocument::Compact)));
+      }
+    } catch (const std::exception&) {
+    }
+  }
   state.setObject(QStringLiteral("cut_scope"), scope);
   state.setObject(QStringLiteral("cut_view"), {});
   state.setChecked(QStringLiteral("cut_scope_chosen"),
@@ -2000,34 +2134,7 @@ void loadCutScope(const QJsonObject& feature, CommandState& state, const Command
   }
 }
 
-namespace {
-
-// The path of the occurrence of the `components` query's tree that places
-// `component` first (depth first); empty when it is placed nowhere.
-QString firstPlacing(const QJsonArray& level, const QString& parent, const QString& component) {
-  for (const QJsonValue& value : level) {
-    const QJsonObject occurrence = value.toObject();
-    const QString uid = occurrence.value(QStringLiteral("uid")).toString();
-    const QString path = parent.isEmpty() ? uid : parent + QLatin1Char('/') + uid;
-    if (occurrence.value(QStringLiteral("component")).toString() == component) {
-      return path;
-    }
-    const QString inside = firstPlacing(occurrence.value(QStringLiteral("children")).toArray(), path, component);
-    if (!inside.isEmpty()) {
-      return inside;
-    }
-  }
-  return QString();
-}
-
-} // namespace
-
-QString firstOccurrencePath(const QJsonObject& components, const QString& component) {
-  if (component.isEmpty() || component == QStringLiteral("C0")) {
-    return QString();
-  }
-  return firstPlacing(components.value(QStringLiteral("occurrences")).toArray(), QString(), component);
-}
+// firstOccurrencePath, cutContextPath and repairCutContext: CutContext.cpp.
 
 QJsonArray assemblyComponents(const QJsonObject& components) {
   QJsonArray found;
@@ -2208,6 +2315,229 @@ Choices savedPositionChoices(const CommandContext& context) {
     saved.append({id, position.value(QStringLiteral("name")).toString()});
   }
   return saved;
+}
+
+// Measured picks read from the feature's component (mitcad#4787).
+
+QString activeComponentUid(const CommandContext& context) {
+  try {
+    const QString active = componentsOf(context).value(QStringLiteral("active")).toString();
+    return active.isEmpty() ? QStringLiteral("C0") : active;
+  } catch (const std::exception&) {
+    return QStringLiteral("C0");
+  }
+}
+
+std::optional<OccurrenceFrom> occurrenceFrom(const QString& path, const QString& component,
+                                             const CommandContext& context) {
+  if (component.isEmpty() || component == QStringLiteral("C0")) {
+    return OccurrenceFrom{QString(), path};
+  }
+  QHash<QString, QString> placed; // an occurrence's path from the root: its component
+  eachOccurrence(context,
+                 [&placed](const QJsonObject& node, const QString& at) { placed.insert(at, str(node, "component")); });
+  const QStringList steps = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+  for (qsizetype i = 1; i <= steps.size(); ++i) {
+    const QString at = steps.mid(0, i).join(QLatin1Char('/'));
+    if (placed.value(at) == component) {
+      return OccurrenceFrom{at, steps.mid(i).join(QLatin1Char('/'))};
+    }
+  }
+  return std::nullopt;
+}
+
+QString measuredPicksFrom(QJsonObject& definition, const QString& component, const CommandContext& context) {
+  if (component.isEmpty() || component == QStringLiteral("C0")) {
+    return QString(); // the root reads the paths as the view picks them
+  }
+  const QString value = str(definition, "value");
+  const bool between = value == QStringLiteral("distance") || value == QStringLiteral("minimum_distance") ||
+                       value == QStringLiteral("angle");
+  QJsonObject placed = definition;
+  std::optional<QString> placement;
+  for (const QString& key : {QStringLiteral("picks"), QStringLiteral("second")}) {
+    if (!definition.contains(key)) {
+      continue;
+    }
+    QJsonArray picks = definition.value(key).toArray();
+    for (qsizetype i = 0; i < picks.size(); ++i) {
+      QJsonObject pick = picks.at(i).toObject();
+      const std::optional<OccurrenceFrom> from = occurrenceFrom(str(pick, "occurrence"), component, context);
+      if (!from) {
+        return QObject::tr("A pick lies outside the component that keeps the parameter. Pick only what that "
+                           "component holds, or activate a component that holds every pick.");
+      }
+      if (between && placement && *placement != from->at) {
+        return QObject::tr("The two picks lie in different placements of the component that keeps the "
+                           "parameter. Pick both in one placement.");
+      }
+      placement = from->at;
+      if (from->inside.isEmpty()) {
+        pick.remove(QStringLiteral("occurrence"));
+      } else {
+        pick.insert(QStringLiteral("occurrence"), from->inside);
+      }
+      picks.replace(i, pick);
+    }
+    placed.insert(key, picks);
+  }
+  definition = placed;
+  return QString();
+}
+
+// Body edges as Extrude's and Revolve's profiles (mitcad#3535, mitcad#5020),
+// shared with Surface Extrude and Surface Revolve.
+
+// Whether a pick is a body edge (mitcad#3535, mitcad#5020).
+bool isEdgeItem(const SelectionItem& item) { return item.kind == SelectKind::Edge; }
+
+// The edges of a thin extrusion's `thin.edges` (mitcad#3535) or of a
+// profile of body edges (`profile_edges`, mitcad#5020) as items; none when
+// it has none or one of them is not shown.
+std::optional<Selection> wallEdgeItems(const QJsonValue& value, const CommandContext& context) {
+  const QJsonObject edges = value.toObject();
+  const QJsonArray names = edges.value(QStringLiteral("edges")).toArray();
+  if (names.isEmpty()) {
+    return std::nullopt;
+  }
+  Selection items;
+  for (const QJsonValue& name : names) {
+    const SelectionItem item =
+        itemOf(QJsonObject{{QStringLiteral("body"), edges.value(QStringLiteral("body"))}, {QStringLiteral("edge"), name}},
+               context);
+    if (!item.isValid()) {
+      return std::nullopt;
+    }
+    items.append(item);
+  }
+  return items;
+}
+
+// Whether `item`, an edge, joins what Profiles hold: nothing, or edges of
+// its body picked at the same place.
+bool edgeJoins(const SelectionItem& item, const Selection& held) {
+  return std::all_of(held.begin(), held.end(), [&item](const SelectionItem& kept) {
+    return kept.kind == SelectKind::Edge && kept.owner == item.owner &&
+           (kept.occurrence.isEmpty() || item.occurrence.isEmpty() || kept.occurrence == item.occurrence);
+  });
+}
+
+// The middle of body edges a thin extrusion follows and the way its walls
+// go (mitcad#3535), or an extrusion of the areas or a surface they bound
+// (mitcad#5020), as the model finds the edges' plane (`edges_plane` in
+// core/model/src/features/extrude/thin_source.rs): the outward normal of
+// the first planar face of the body whose plane holds every edge; else the
+// plane the edges span, its normal away from the middle of the body's box.
+// None when the edges or their body are not shown, or span no plane.
+std::optional<std::pair<gp_Pnt, gp_Dir>> edgesBase(const Selection& items, const CommandContext& context) {
+  Selection edges;
+  for (const SelectionItem& item : items) {
+    if (isEdgeItem(item)) {
+      edges.append(item);
+    }
+  }
+  const std::optional<gp_Pnt> center = centerOf(edges, context);
+  if (edges.isEmpty() || !center) {
+    return std::nullopt;
+  }
+  // Points along each edge, in the design (placed by its occurrence).
+  std::vector<gp_Pnt> points;
+  for (const SelectionItem& item : edges) {
+    for (TopExp_Explorer found(context.itemShape(item), TopAbs_EDGE); found.More(); found.Next()) {
+      const BRepAdaptor_Curve curve(TopoDS::Edge(found.Current()));
+      const double first = curve.FirstParameter();
+      const double last = curve.LastParameter();
+      for (int i = 0; i <= 8; ++i) {
+        points.push_back(curve.Value(first + (last - first) * i / 8.0));
+      }
+    }
+  }
+  if (points.size() < 2) {
+    return std::nullopt;
+  }
+  Bnd_Box box;
+  for (const gp_Pnt& p : points) {
+    box.Add(p);
+  }
+  const double tolerance = std::max(1e-5, 1e-6 * std::sqrt(box.SquareExtent()));
+  const auto holds = [&points, tolerance](const gp_Pln& plane) {
+    return std::all_of(points.begin(), points.end(),
+                       [&plane, tolerance](const gp_Pnt& p) { return plane.Distance(p) <= tolerance; });
+  };
+  const SelectionItem bodyItem{SelectKind::Body, edges.first().owner, QString(), QString(),
+                               edges.first().occurrence};
+  const TopoDS_Shape body = context.itemShape(bodyItem);
+  for (TopExp_Explorer faces(body, TopAbs_FACE); faces.More(); faces.Next()) {
+    const std::optional<gp_Pln> plane = geometry::face_plane(TopoDS::Face(faces.Current()));
+    if (plane && holds(*plane)) {
+      return std::make_pair(*center, plane->Axis().Direction());
+    }
+  }
+  // The plane the edges span: the farthest point from the first, then the
+  // one farthest from the line through both.
+  const gp_Pnt& start = points.front();
+  const gp_Pnt farthest = *std::max_element(points.begin(), points.end(), [&start](const gp_Pnt& a, const gp_Pnt& b) {
+    return start.SquareDistance(a) < start.SquareDistance(b);
+  });
+  const gp_Vec along(start, farthest);
+  gp_Vec widest;
+  for (const gp_Pnt& p : points) {
+    const gp_Vec across = along.Crossed(gp_Vec(start, p));
+    if (across.SquareMagnitude() > widest.SquareMagnitude()) {
+      widest = across;
+    }
+  }
+  if (along.Magnitude() <= tolerance || widest.Magnitude() / along.Magnitude() <= tolerance) {
+    return std::nullopt;
+  }
+  gp_Dir normal(widest);
+  if (!holds(gp_Pln(start, normal))) {
+    return std::nullopt;
+  }
+  Bnd_Box bounds;
+  BRepBndLib::Add(body, bounds);
+  if (!bounds.IsVoid()) {
+    double x0 = 0.0, y0 = 0.0, z0 = 0.0, x1 = 0.0, y1 = 0.0, z1 = 0.0;
+    bounds.Get(x0, y0, z0, x1, y1, z1);
+    const gp_Pnt middle((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0);
+    if (gp_Vec(start, middle).Dot(gp_Vec(normal)) > 0.0) {
+      normal.Reverse();
+    }
+  }
+  return std::make_pair(*center, normal);
+}
+
+QString surfaceProfileEdges(const Selection& picked, QJsonObject& profileEdges) {
+  Selection edges;
+  for (const SelectionItem& item : picked) {
+    if (isEdgeItem(item)) {
+      edges.append(item);
+    }
+  }
+  if (edges.isEmpty()) {
+    return QString();
+  }
+  if (edges.size() != picked.size()) {
+    return QObject::tr("Select body edges alone, without profiles or curves.");
+  }
+  QJsonArray names;
+  for (const SelectionItem& edge : edges) {
+    if (edge.owner != edges.first().owner) {
+      return QObject::tr("Select edges of one body.");
+    }
+    names.append(edge.name);
+  }
+  profileEdges = {{QStringLiteral("body"), edges.first().owner}, {QStringLiteral("edges"), names}};
+  return QString();
+}
+
+// ---------------------------------------------------------------------------
+// A curve feature's curve in a solid's profiles (mitcad#5021)
+
+QString solidCurveFeatureHint(const QString& surfaceCommand) {
+  return QObject::tr("A curve feature's curve is no profile: a solid takes sketch profiles. Use %1 for a surface "
+                     "of the curve, or draw the profile in a sketch.")
+      .arg(surfaceCommand);
 }
 
 } // namespace mitcad::cmd

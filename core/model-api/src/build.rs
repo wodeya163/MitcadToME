@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Commands and queries of the BUILD tab (mitcad#375; `commands.md`,
+//! Commands and queries of the BUILD tab (mitcad#375; `reference/build.md`,
 //! "BUILD: profile assemblies"): placing, editing, connecting, panels and
 //! removing, the preview of each, the parts, the junctions and the cut
 //! list. Frames in answers are in the design's coordinates; lengths are
@@ -78,7 +78,323 @@ named_enum! {
         "build_end_cap" => BuildEndCap(Box<mitcad_model_build::EndCapInput>),
         // Panel joints: a panel's edge in a dado, rabbet or groove (mitcad#2604).
         "build_panel_joint" => BuildPanelJoint(Box<mitcad_model_build::PanelJointInput>),
+        // Mount Component (mitcad#4345): a component's mount setup, the
+        // mount, a mount edited and its holes brought along.
+        "build_mount_setup" => BuildMountSetup(Box<MountSetupCommand>),
+        "build_mount" => BuildMount(Box<mitcad_model_build::BuildMountInput>),
+        "build_mount_edit" => BuildMountEdit(Box<MountEditCommand>),
+        "build_mount_refresh" => BuildMountRefresh {
+            component: String,
+        },
+        // A mount dissolved into separate features (mitcad#4578).
+        "build_mount_dissolve" => BuildMountDissolve {
+            component: String,
+        },
+        // A mount removed, its component kept (mitcad#4578).
+        "build_mount_remove" => BuildMountRemove {
+            component: String,
+        },
+        // A shaft mounted into a hole (mitcad#4605).
+        "build_mount_shaft" => BuildMountShaft(Box<mitcad_model_build::BuildMountShaftInput>),
     }
+}
+
+/// The `build_mount_setup` command (mitcad#4345): a component's mount face
+/// and its mount holes, picked on its bodies.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MountSetupCommand {
+    component: String,
+    face: GeomRef,
+    holes: Vec<GeomRef>,
+    #[serde(default)]
+    name: Option<String>,
+}
+
+/// The `build_mount_edit` command (mitcad#4345): a mounted component's
+/// fields of `build_mount` changed (`at` with `from` and `offset`,
+/// `across`, `rotate`, `flip`, `side`, `face`, `holes`, `hole`,
+/// `hardware`), the others kept.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MountEditCommand {
+    component: String,
+    #[serde(default)]
+    at: Option<Value>,
+    #[serde(default, deserialize_with = "given")]
+    across: Option<Value>,
+    #[serde(default, deserialize_with = "given")]
+    rotate: Option<Value>,
+    #[serde(default)]
+    flip: Option<Value>,
+    #[serde(default, deserialize_with = "given")]
+    side: Option<Value>,
+    #[serde(default, deserialize_with = "given")]
+    face: Option<Value>,
+    #[serde(default, deserialize_with = "given")]
+    holes: Option<Value>,
+    #[serde(default)]
+    hole: Option<Value>,
+    #[serde(default, deserialize_with = "given")]
+    hardware: Option<Value>,
+    /// The whole repeated set edited as one (mitcad#4374): `count` and
+    /// `distance`, each kept when left out.
+    #[serde(default)]
+    repeat: Option<Value>,
+    /// A pattern of the mounted component (mitcad#4374): a Rectangular,
+    /// Circular or Path Pattern or a Mirror definition of components, its
+    /// copies mounted where it puts them; no other field with it.
+    #[serde(default)]
+    pattern: Option<Value>,
+}
+
+/// A field of `build_mount_edit` given, null included (mitcad#4533): a
+/// null clears what the record keeps (`side` found from the pick again, no
+/// `across`, `rotate`, `face`, `holes` or `hardware`); left out, it is kept.
+fn given<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
+}
+
+impl MountEditCommand {
+    /// The fields given, as `build_mount`'s.
+    fn change(&self) -> Map<String, Value> {
+        [
+            ("at", &self.at),
+            ("across", &self.across),
+            ("rotate", &self.rotate),
+            ("flip", &self.flip),
+            ("side", &self.side),
+            ("face", &self.face),
+            ("holes", &self.holes),
+            ("hole", &self.hole),
+            ("hardware", &self.hardware),
+            ("repeat", &self.repeat),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| value.clone().map(|v| (key.to_owned(), v)))
+        .collect()
+    }
+}
+
+/// The `build_mount_holes` query (mitcad#4345): the holes of a component's
+/// mount face, all of them or those of a picked hole's diameter.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MountHolesQuery {
+    component: String,
+    #[serde(default)]
+    face: Option<GeomRef>,
+    #[serde(default)]
+    like: Option<GeomRef>,
+}
+
+/// What a mount made, as `build_mount` answers.
+fn mounted_json(m: &mitcad_model_build::Mounted) -> Value {
+    json!({
+        "component": m.component,
+        "occurrence": m.occurrence,
+        "joint": m.joint,
+        "points": m.points,
+        "holes": m.holes,
+        "hardware": m.hardware,
+        "copies": m.copies,
+        "warnings": m.warnings,
+    })
+}
+
+/// The `build_mount_holes` query.
+pub(crate) fn mount_holes_json<K: Kernel>(
+    doc: &Document<K>,
+    query: &MountHolesQuery,
+) -> Result<Value, ApiError> {
+    let component = doc.component_by_ref(&query.component)?;
+    // Without a face only whether the component has its setup.
+    let holes = match &query.face {
+        Some(face) => doc.mount_holes_on(component, face, query.like.as_ref())?,
+        None => Vec::new(),
+    };
+    // Where the component is first placed in the design, for the holes'
+    // marks.
+    let world = doc
+        .assembly()
+        .paths_to(component)
+        .first()
+        .map(|p| doc.path_transform(p))
+        .unwrap_or(Transform::IDENTITY);
+    let list: Vec<Value> = holes
+        .iter()
+        .map(|h| {
+            json!({
+                "body": h.body,
+                "centre": h.centre,
+                "world": world.apply_point(h.centre),
+                "diameter": h.diameter,
+                "edge": h.rim.as_ref().map(ToString::to_string),
+                "face": h.face.as_ref().map(ToString::to_string),
+                "slot": h.slot,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "component": component,
+        "holes": list,
+        "count": holes.len(),
+        "setup": doc.has_mount_setup(component),
+    }))
+}
+
+/// The `build_mounts` query (mitcad#4345): the mounted components, each with
+/// how it is mounted and whether its holes are out of date (a later
+/// timeline step moved it), with the reason in words.
+pub(crate) fn mounts_json<K: Kernel>(doc: &Document<K>) -> Value {
+    use mitcad_model_build::MountBuild;
+    let stale = doc.mounts_out_of_date();
+    // What each mount's cell holds besides its own features (mitcad#4578).
+    let folds = mitcad_model_build::mount_folds(doc);
+    let list: Vec<Value> = doc
+        .mounted_components()
+        .into_iter()
+        .map(|(component, mount)| {
+            let off = stale.iter().find(|s| s.component == component);
+            let fold = folds.get(&component);
+            // What the mount made (mitcad#4533: the application opens Mount
+            // Component's panel on any of them to edit the mount): its
+            // joint, its points, holes and hardware, and the component's
+            // occurrence in the Build host; the features it added (the
+            // linked points and the holes, mitcad#4374: the timeline marks
+            // them when out of date), and the set it is a copy in.
+            let record = doc
+                .assembly()
+                .component(component)
+                .and_then(|c| c.build.as_ref());
+            let occurrence = doc
+                .placed_in_host(component)
+                .and_then(|p| p.first().copied());
+            let features: Vec<_> = record
+                .map(|r| {
+                    r.adds
+                        .iter()
+                        .filter_map(|item| match item {
+                            mitcad_model_build::BuildItem::Feature(f) => Some(*f),
+                            mitcad_model_build::BuildItem::Component(_) => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            json!({
+                "features": features,
+                "component": component,
+                "name": doc.assembly().name(component),
+                "occurrence": occurrence,
+                "joint": record.and_then(|r| r.joint),
+                "adds": record.map(|r| r.adds.clone()).unwrap_or_default(),
+                "mount": mount,
+                "out_of_date": off.is_some(),
+                // The timeline's mount cell (mitcad#4578): the hardware
+                // the mount added with each part's derived part and joint
+                // (the features the cell stands for besides the joint,
+                // points and holes), and the repeated set it is in.
+                "hardware": mount_hardware_json(doc, record),
+                "set": record.and_then(|r| r.set),
+                // The cell is a container for what the mount did
+                // (mitcad#4578): the component's mount setup frames this
+                // mount holds (a shared setup in its earliest mount's
+                // cell only) and, for a copy the mount made, the copy's
+                // own features.
+                "setup": fold.map(|f| f.setup.clone()).unwrap_or_default(),
+                "component_features": fold
+                    .map(|f| f.component_features.clone())
+                    .unwrap_or_default(),
+                "copied": fold.is_some_and(|f| f.copied),
+                "message": off.map(|_| format!(
+                    "The holes of {} are out of date: a later step moved it. Bring them \
+                     along to cut them where it is now.",
+                    doc.assembly().name(component)
+                )),
+            })
+        })
+        .collect();
+    json!({"mounts": list, "count": list.len()})
+}
+
+/// The hardware a mount added (mitcad#4578: the timeline's mount cell and
+/// its list): each screw, washer and nut with its name, its derived part
+/// and the joint that places it.
+fn mount_hardware_json<K: Kernel>(
+    doc: &Document<K>,
+    record: Option<&mitcad_model_build::BuildRecord>,
+) -> Vec<Value> {
+    let Some(record) = record else {
+        return Vec::new();
+    };
+    record
+        .adds
+        .iter()
+        .filter_map(|item| match item {
+            mitcad_model_build::BuildItem::Component(c) => Some(*c),
+            mitcad_model_build::BuildItem::Feature(_) => None,
+        })
+        .map(|c| {
+            let own = doc.assembly().component(c).and_then(|d| d.build.as_ref());
+            json!({
+                "component": c,
+                "name": doc.assembly().name(c),
+                "part": own.and_then(|r| r.part),
+                "joint": own.and_then(|r| r.joint),
+            })
+        })
+        .collect()
+}
+
+/// The `build_mount_preview` query (mitcad#4345): what `build_mount` would
+/// make, in the design's coordinates.
+pub(crate) fn mount_preview_json<K: Kernel>(
+    doc: &Document<K>,
+    input: &mitcad_model_build::BuildMountInput,
+) -> Result<Value, ApiError> {
+    use mitcad_model_build::MountBuild;
+    let plan = doc.plan_mount_preview(input)?;
+    let mut value = mitcad_model_build::mount_plan_json(&plan, &doc.host_placement());
+    // The move from where the component is to where it goes, and its
+    // occurrence (mitcad#4533): the application draws it there.
+    if let Some((moved, path)) = mitcad_model_build::mount_plan_move(doc, &plan) {
+        value["moved"] = json!(mitcad_model::assembly::matrix_rows(&moved));
+        value["occurrence"] = json!(path);
+    }
+    // With `repeat` (mitcad#4606), where each copy goes: its offset and
+    // the move from where the component is now, the first's not repeated.
+    let copies = mitcad_model_build::mount_repeat_plans(doc, input, &plan)?;
+    if !copies.is_empty() {
+        let listed: Vec<Value> = copies
+            .iter()
+            .map(|copy| {
+                let mut entry = json!({"offset": copy.offset, "side": copy.side});
+                if let Some((moved, _)) = mitcad_model_build::mount_plan_move(doc, copy) {
+                    entry["moved"] = json!(mitcad_model::assembly::matrix_rows(&moved));
+                }
+                entry
+            })
+            .collect();
+        value["copies"] = json!(listed);
+    }
+    Ok(value)
+}
+
+/// The `build_mount_shaft_preview` query (mitcad#4605): what
+/// `build_mount_shaft` would do, in the design's coordinates; with `point`
+/// and no hole, the shaft's ghost with its tip at the pointer.
+pub(crate) fn mount_shaft_preview_json<K: Kernel>(
+    doc: &Document<K>,
+    input: &mitcad_model_build::BuildMountShaftInput,
+) -> Result<Value, ApiError> {
+    use mitcad_model_build::MountShaftBuild;
+    let plan = doc.plan_mount_shaft(input)?;
+    let mut value = mitcad_model_build::shaft_plan_json(&plan, &doc.host_placement());
+    if let Some((moved, path)) = mitcad_model_build::shaft_plan_move(doc, &plan) {
+        value["moved"] = json!(mitcad_model::assembly::matrix_rows(&moved));
+        value["occurrence"] = json!(path);
+    }
+    Ok(value)
 }
 
 /// The `build_end_caps` query (mitcad#2243): the design's end caps and,
@@ -363,6 +679,39 @@ impl<K: Kernel> BuildCrateOps<K> for Document<K> {
                 }
                 value
             }
+            // A mounted component edited (mitcad#4345): mounted again with
+            // its offset, turn and flip, its holes edited in place.
+            BuildCommand::BuildEdit(input)
+                if self
+                    .component_by_ref(&input.component)
+                    .ok()
+                    .and_then(|c| self.part_info(c))
+                    .is_some_and(|i| i.record.role == BuildRole::Mounted) =>
+            {
+                use mitcad_model_build::MountBuild;
+                let component = self.component_by_ref(&input.component)?;
+                let mut change = Map::new();
+                if let Some(at) = &input.at {
+                    let mut moved = Map::new();
+                    if let Some(offset) = &at.offset {
+                        moved.insert("offset".to_owned(), json!(offset));
+                    }
+                    if let Some(from) = at.from {
+                        moved.insert("from".to_owned(), json!(from.as_str()));
+                    }
+                    change.insert("at".to_owned(), Value::Object(moved));
+                }
+                if let Some(rotate) = &input.rotate {
+                    change.insert("rotate".to_owned(), json!(rotate));
+                }
+                if let Some(flip) = input.flip {
+                    change.insert("flip".to_owned(), json!(flip));
+                }
+                let made = self.build_mount_again(component, &Value::Object(change))?;
+                let mut answer = mounted_json(&made);
+                answer["changed"] = json!(["placement"]);
+                answer
+            }
             // A timber frame laid out again (mitcad#479).
             BuildCommand::BuildEdit(input) if input.frame.is_some() => {
                 let component = self.component_by_ref(&input.component)?;
@@ -454,6 +803,89 @@ impl<K: Kernel> BuildCrateOps<K> for Document<K> {
                     })
                     .collect();
                 json!({"caps": caps, "count": caps.len()})
+            }
+            // Mount Component (mitcad#4345).
+            BuildCommand::BuildMountSetup(input) => {
+                let component = self.component_by_ref(&input.component)?;
+                let done = self.mount_setup(&mitcad_model::MountSetupInput {
+                    component,
+                    face: input.face.clone(),
+                    holes: input.holes.clone(),
+                    name: input.name.clone(),
+                })?;
+                json!({
+                    "component": component,
+                    "face": {"feature": done.face.0, "name": done.face.1},
+                    "holes": done.holes.iter().map(|(f, name, d)| json!({
+                        "feature": f, "name": name, "diameter": d,
+                    })).collect::<Vec<_>>(),
+                })
+            }
+            BuildCommand::BuildMount(input) => {
+                use mitcad_model_build::MountBuild;
+                mounted_json(&self.build_mount(&input)?)
+            }
+            BuildCommand::BuildMountEdit(input) => {
+                use mitcad_model_build::MountBuild;
+                let component = self.component_by_ref(&input.component)?;
+                let change = Value::Object(input.change());
+                // With `pattern`, its copies mounted where the pattern puts
+                // them (mitcad#4374); with `repeat`, the whole repeated set
+                // as one.
+                let made = if let Some(pattern) = &input.pattern {
+                    if !input.change().is_empty() {
+                        return Err(ApiError(
+                            "a pattern of a mounted component takes no other fields".to_owned(),
+                        ));
+                    }
+                    let def: FeatureDef<ValueInput> = serde_json::from_value(pattern.clone())
+                        .map_err(|e| ApiError(format!("the pattern: {e}")))?;
+                    self.build_mount_pattern(component, &def)?
+                } else if input.repeat.is_some() {
+                    self.build_mount_set_edit(component, &change)?
+                } else {
+                    self.build_mount_again(component, &change)?
+                };
+                mounted_json(&made)
+            }
+            BuildCommand::BuildMountRefresh { component } => {
+                use mitcad_model_build::MountBuild;
+                let uid = self.component_by_ref(&component)?;
+                self.build_mount_refresh(uid)?;
+                json!({"component": uid})
+            }
+            // A mount dissolved (mitcad#4578): its record dropped, what it
+            // made kept.
+            BuildCommand::BuildMountDissolve { component } => {
+                use mitcad_model_build::MountDissolveBuild;
+                let uid = self.component_by_ref(&component)?;
+                let dissolved = self.build_mount_dissolve(uid)?;
+                json!({
+                    "component": uid,
+                    "dissolved": dissolved.components,
+                    "features": dissolved.features,
+                    "hardware": dissolved.hardware,
+                })
+            }
+            // A mount removed (mitcad#4578): what it made goes, the
+            // component stays where it is, unmounted.
+            BuildCommand::BuildMountRemove { component } => {
+                use mitcad_model_build::MountDissolveBuild;
+                let uid = self.component_by_ref(&component)?;
+                let removed = self.build_mount_remove(uid)?;
+                json!({
+                    "component": uid,
+                    "unmounted": removed.components,
+                    "removed": {
+                        "features": removed.features,
+                        "components": removed.hardware,
+                    },
+                })
+            }
+            // A shaft mounted into a hole (mitcad#4605).
+            BuildCommand::BuildMountShaft(input) => {
+                use mitcad_model_build::MountShaftBuild;
+                mounted_json(&self.build_mount_shaft(&input)?)
             }
             // Panel joints (mitcad#2604).
             BuildCommand::BuildPanelJoint(input) => {

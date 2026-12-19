@@ -4,7 +4,7 @@
 // value), the choice saved and told to the ribbons once per change; a
 // button's label is its command's short label or its name without the
 // mnemonic and the ellipsis; the labels' font follows Icon size and is
-// elided past two and a half icons.
+// elided past two and a half icons (macOS: a little over three).
 #include "UnitTests.hpp"
 #include "framework/RibbonLabels.hpp"
 
@@ -95,20 +95,31 @@ void labelTests() {
   CHECK(std::abs(mitcad::ribbonLabelFontScale(100, 100) - 0.85) < 1e-9);
   CHECK(std::abs(mitcad::ribbonLabelFontScale(150, 100) - 1.275) < 1e-9);
   CHECK(std::abs(mitcad::ribbonLabelFontScale(100, 125) - 0.68) < 1e-9);
+#ifdef Q_OS_MACOS
+  // A little over three icons, for its wider system font (mitcad#5196).
+  CHECK(mitcad::ribbonLabelWidthLimit(30) == 93);
+  CHECK(mitcad::ribbonLabelWidthLimit(20) == 62);
+#else
   CHECK(mitcad::ribbonLabelWidthLimit(28) == 70);
   CHECK(mitcad::ribbonLabelWidthLimit(26) == 65);
+#endif
 
   // The short labels of long names (mitcad#1975): each id once, each label
-  // at most ten letters, none for a command without one.
+  // at most twenty letters, none for a command without one. Since
+  // mitcad#5039 the table also holds names whole under an icon in English
+  // whose translations are not ("Focused See-Through"); the app.unit test
+  // ribbon_label_fit measures each label whole under its icon in English.
   QStringList ids = mitcad::shortLabelIds();
   CHECK(ids.size() > 30);
   CHECK(ids.removeDuplicates() == 0);
   for (const QString& id : ids) {
     const QString label = mitcad::defaultShortLabel(id);
-    CHECK(!label.isEmpty() && label.size() <= 10);
+    CHECK(!label.isEmpty() && label.size() <= 20);
   }
   CHECK(mitcad::defaultShortLabel(QStringLiteral("construct.offset_plane")) == QStringLiteral("Offset"));
   CHECK(mitcad::defaultShortLabel(QStringLiteral("solid.extrude")).isEmpty());
+  // Mount Component's name is elided under its icon in German (mitcad#4453).
+  CHECK(mitcad::defaultShortLabel(QStringLiteral("build.mount")) == QStringLiteral("Mount"));
 }
 
 } // namespace

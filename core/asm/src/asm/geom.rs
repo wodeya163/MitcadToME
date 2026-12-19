@@ -426,9 +426,11 @@ pub enum Chart {
     /// when the plane's `reverse_v` is set.
     Plane { root: P3, u_dir: P3, v_dir: P3 },
     /// `u` the generator distance normalised by `u_scale`, `v` the angle
-    /// from `major` towards `minor`: at the axial distance `d = u dir cos
-    /// u_scale` (`dir` -1 when `sin cos < 0`) the base ellipse scaled by
-    /// `1 + d sin / (cos |major|)`, moved by `d axis`.
+    /// from `major` towards `minor`: at the axial distance `d = u |cos|
+    /// u_scale`, negated when the cone's u sense is reversed, the base
+    /// ellipse scaled by `1 + d sin / (cos |major|)`, moved by `d axis`.
+    /// The sign of `cos` picks the normal's side only (the published
+    /// format notes, corrected 18.10.2026; mitcad#4379).
     Cone {
         center: P3,
         axis: P3,
@@ -437,6 +439,32 @@ pub enum Chart {
         sin: f64,
         cos: f64,
         u_scale: f64,
+        u_reversed: bool,
+    },
+    /// `u` the latitude from the equator towards the pole `z`, `v` the
+    /// longitude from `x` towards `y` (`z x x`, negated when the sphere's
+    /// `reverse_v` is set): `center + radius (cos u (cos v x + sin v y) +
+    /// sin u z)`, `radius` the magnitude of the stored signed one
+    /// (mitcad#4379).
+    Sphere {
+        center: P3,
+        radius: f64,
+        x: P3,
+        y: P3,
+        z: P3,
+    },
+    /// `u` the minor angle, `v` the major angle about the axis `z` from
+    /// `x` towards `y` (`z x x`, negated when the torus's `reverse_v` is
+    /// set): `center + (major + minor cos u) (cos v x + sin v y) + minor
+    /// sin u z`, with the signed major radius and the magnitude of the
+    /// minor one (mitcad#4379).
+    Torus {
+        center: P3,
+        major: f64,
+        minor: f64,
+        x: P3,
+        y: P3,
+        z: P3,
     },
     /// A spline surface's B-spline (exact or its stored approximation), in
     /// its own parameters.
@@ -466,9 +494,9 @@ impl Chart {
                 sin,
                 cos,
                 u_scale,
+                u_reversed,
             } => {
-                let dir = if sin * cos < 0.0 { -1.0 } else { 1.0 };
-                let d = u * dir * cos * u_scale;
+                let d = u * cos.abs() * u_scale * if *u_reversed { -1.0 } else { 1.0 };
                 let r = (major[0] * major[0] + major[1] * major[1] + major[2] * major[2]).sqrt();
                 let grow = if r > 0.0 {
                     1.0 + d * sin / (cos * r)
@@ -479,6 +507,30 @@ impl Chart {
                 std::array::from_fn(|k| {
                     center[k] + d * axis[k] + grow * (major[k] * c + minor[k] * s)
                 })
+            }
+            Chart::Sphere {
+                center,
+                radius,
+                x,
+                y,
+                z,
+            } => {
+                let ((su, cu), (sv, cv)) = (u.sin_cos(), v.sin_cos());
+                std::array::from_fn(|k| {
+                    center[k] + radius * (cu * (cv * x[k] + sv * y[k]) + su * z[k])
+                })
+            }
+            Chart::Torus {
+                center,
+                major,
+                minor,
+                x,
+                y,
+                z,
+            } => {
+                let ((su, cu), (sv, cv)) = (u.sin_cos(), v.sin_cos());
+                let r = major + minor * cu;
+                std::array::from_fn(|k| center[k] + r * (cv * x[k] + sv * y[k]) + minor * su * z[k])
             }
             Chart::Spline(_) | Chart::Procedural(_) => return None,
         })
@@ -615,12 +667,40 @@ pub enum SplineGeom {
     /// support's parameters. `against`: that `du x dv` runs against the
     /// normal of a plane support (its `v` reversed); a spline support's is
     /// its B-spline's `du x dv`.
+    ///
+    /// Stored with its approximation (`approx`, `fit` its fit tolerance in
+    /// model units; mitcad#5236): the converter takes the approximation
+    /// where it is close enough to the offset, else the support offset by
+    /// `|distance|` on the side the approximation lies (`against` is then
+    /// not used: false where the support's parameters' normal is not
+    /// known).
+    ///
+    /// `support_chart`: a cone support's chart (the axial scale of its
+    /// parameters, which [`AsmSurface::Cone`] does not keep), with which
+    /// the converter carries the offset's parameters onto an elliptic
+    /// cylinder it makes (mitcad#5259); `None` for other supports.
     Offset {
         support: Box<AsmSurface>,
         distance: f64,
         against: bool,
+        approx: Option<Box<Bs3Surface>>,
+        fit: f64,
+        support_chart: Option<Box<Chart>>,
     },
+    /// A vertex blend (`VBL_SURF`) stored without its approximation
+    /// (mitcad#3992): the n-sided patch that closes the corner where
+    /// roundings meet, defined by the face's boundary and the faces beside
+    /// it; the builder makes it as a plate through the face's edges.
+    VertexBlend,
     Unsupported(String),
+}
+
+/// The subtype names of a vertex blend surface ([`SplineGeom::VertexBlend`]).
+const VERTEX_BLENDS: &[&str] = &["VBL_SURF", "vbl_spl_sur"];
+
+/// Whether a spline surface's subtype is a vertex blend.
+fn is_vertex_blend(name: &str) -> bool {
+    VERTEX_BLENDS.contains(&name)
 }
 
 /// What a rolling ball rolls on, on one side.
@@ -776,7 +856,12 @@ pub fn int_curve_subtype(file: &AsmFile, pos: usize, depth: usize) -> Result<(St
             match (form, c.peek()) {
                 (_, Some(Token::Ident(k))) if k == "nubs" || k == "nurbs" => {
                     match bs3_curve(&mut c)? {
-                        Some(b) if name == "blend_int_cur" || name == "bldcur" => {
+                        Some(b)
+                            if matches!(
+                                name.as_str(),
+                                "blend_int_cur" | "bldcur" | "par_int_cur" | "parcur"
+                            ) =>
+                        {
                             blend_curve(file, &mut c, depth, &name, b)
                         }
                         Some(b) => IntGeom::BSpline(b),
@@ -844,7 +929,10 @@ fn curve_on_surface(
 /// rolling-ball blend and its parameter curve on it is stored, the curve as
 /// that blend along the parameter curve (a contact curve of the ball, an
 /// iso-parameter line of the blend; mitcad#622). Otherwise, or where the
-/// rest does not read, the approximation alone.
+/// rest does not read, the approximation alone. A `par_int_cur` the same
+/// (its support, parameter curve and fit tolerance in the same slots):
+/// on an offset of a B-spline, an iso-parameter line of a shell's inner
+/// face, whose approximation takes the face's fit tolerance (mitcad#5236).
 fn blend_curve(
     file: &AsmFile,
     c: &mut Cursor,
@@ -869,6 +957,17 @@ fn blend_curve(
         },
         _ => IntGeom::BSpline(approx),
     }
+}
+
+/// The frame of a sphere's or torus's chart: the unit axis `z`, the unit
+/// reference direction `x` (made square to `z`) and `y = z x x`, negated
+/// with `reverse_v` (which negates the angle about `z`).
+fn chart_frame(axis: P3, reference: P3, reverse_v: bool) -> (P3, P3, P3) {
+    let z = unit3(axis);
+    let along = reference[0] * z[0] + reference[1] * z[1] + reference[2] * z[2];
+    let x = unit3(std::array::from_fn(|k| reference[k] - along * z[k]));
+    let y = cross3(z, x);
+    (x, if reverse_v { y.map(|v| -v) } else { y }, z)
 }
 
 fn unit3(v: P3) -> P3 {
@@ -941,7 +1040,7 @@ fn embedded_surface_with_chart(
             let sin = c.double()?;
             let cos = c.double()?;
             let u_scale = c.double()?;
-            c.boolean()?;
+            let u_reversed = c.boolean()?;
             let axis = unit3(normal);
             (
                 AsmSurface::Cone {
@@ -960,6 +1059,7 @@ fn embedded_surface_with_chart(
                     sin,
                     cos,
                     u_scale,
+                    u_reversed,
                 }),
             )
         }
@@ -968,7 +1068,8 @@ fn embedded_surface_with_chart(
             let radius = c.double()?;
             let u_dir = c.point()?;
             let pole = c.point()?;
-            c.boolean()?;
+            let reverse_v = c.boolean()?;
+            let (x, y, z) = chart_frame(pole, u_dir, reverse_v);
             (
                 AsmSurface::Sphere {
                     center,
@@ -976,7 +1077,13 @@ fn embedded_surface_with_chart(
                     u_dir,
                     pole,
                 },
-                Err("a sphere".to_string()),
+                Ok(Chart::Sphere {
+                    center,
+                    radius: radius.abs(),
+                    x,
+                    y,
+                    z,
+                }),
             )
         }
         "torus" => {
@@ -985,7 +1092,8 @@ fn embedded_surface_with_chart(
             let major = c.double()?;
             let minor = c.double()?;
             let u_dir = c.point()?;
-            c.boolean()?;
+            let reverse_v = c.boolean()?;
+            let (x, y, z) = chart_frame(normal, u_dir, reverse_v);
             (
                 AsmSurface::Torus {
                     center,
@@ -994,7 +1102,14 @@ fn embedded_surface_with_chart(
                     minor,
                     u_dir,
                 },
-                Err("a torus".to_string()),
+                Ok(Chart::Torus {
+                    center,
+                    major,
+                    minor: minor.abs(),
+                    x,
+                    y,
+                    z,
+                }),
             )
         }
         "spline" => {
@@ -1007,6 +1122,19 @@ fn embedded_surface_with_chart(
                     approx: Some(surface),
                     ..
                 } => Ok(Chart::Spline(surface.clone())),
+                // An offset stored with its approximation, of a support
+                // whose B-spline the builder offsets in the file's
+                // parameters: the offset, as the converter makes it
+                // (below); of other supports, whose parameters the
+                // builder's surface does not keep, the approximation
+                // (mitcad#5236). Of a linear extrusion, whose parameters
+                // the converter carries onto the extrusion it makes, the
+                // offset too (mitcad#5259).
+                SplineGeom::Offset {
+                    support,
+                    approx: Some(surface),
+                    ..
+                } if !offset_parameters_carried(support) => Ok(Chart::Spline(surface.clone())),
                 _ => Err(format!("a {subtype} without a B-spline")),
             };
             let ranges = [c.interval()?, c.interval()?];
@@ -1025,14 +1153,17 @@ fn embedded_surface_with_chart(
                     },
                 ) => Ok(Chart::Procedural(Box::new(surface.clone()))),
                 // An offset of a spline, in the spline's parameters
-                // (mitcad_private#198).
+                // (mitcad_private#198), or of an elliptic cylinder in the
+                // cone's (mitcad#5259).
                 (
                     Err(_),
                     AsmSurface::Spline {
                         geom: SplineGeom::Offset { support, .. },
                         ..
                     },
-                ) if matches!(**support, AsmSurface::Spline { .. }) => {
+                ) if matches!(**support, AsmSurface::Spline { .. })
+                    || offset_parameters_carried(support) =>
+                {
                     Ok(Chart::Procedural(Box::new(surface.clone())))
                 }
                 (chart, _) => chart,
@@ -1084,9 +1215,13 @@ fn procedural_surface(name: &str) -> Option<ProceduralReader> {
 /// support surface with its bounds, the offset distance, the pair of
 /// booleans in the sense slots (the first negates the direction of the
 /// offset), the two booleans of the extension prefix (the second gates an
-/// extension run) and the shared surface tail. `None` when it stores its
-/// approximation (tail form 0). Supports: planes and splines with a
-/// B-spline, whose parameters' `du x dv` is known.
+/// extension run) and the shared surface tail. Without an approximation
+/// (tail form 2) the supports are planes and splines with a B-spline,
+/// whose parameters' `du x dv` is known. With one (tail form 0: the
+/// approximation and its fit tolerance) any support, the approximation
+/// read with it (mitcad#5236): the converter makes the offset from its
+/// definition where the approximation is farther off than the import's
+/// tolerance. `None` where the approximation does not read.
 fn offset_surface(file: &AsmFile, c: &mut Cursor, depth: usize) -> Result<Option<SplineGeom>> {
     let (support, chart) = embedded_surface_with_chart(file, c, depth + 1)?
         .ok_or_else(|| GeomError("off_spl_sur without its support".into()))?;
@@ -1111,22 +1246,58 @@ fn offset_surface(file: &AsmFile, c: &mut Cursor, depth: usize) -> Result<Option
             c.int()?;
         }
     }
-    if c.enumeration()? == 0 {
-        return Ok(None);
-    }
+    // The approximation and its fit tolerance (tail form 0; the files of
+    // mitcad#5236 store a shell's inner faces so, up to 0.07 mm off).
+    let (approx, fit) = if c.enumeration()? == 0 {
+        match bs3_surface(c) {
+            Ok(Some(s)) => match c.double() {
+                Ok(fit) => (Some(Box::new(s)), fit),
+                Err(_) => return Ok(None),
+            },
+            _ => return Ok(None),
+        }
+    } else {
+        (None, 0.0)
+    };
     let against = match (&chart, &support) {
         (Ok(Chart::Plane { u_dir, v_dir, .. }), AsmSurface::Plane { normal, .. }) => {
             let n = cross3(*u_dir, *v_dir);
             n[0] * normal[0] + n[1] * normal[1] + n[2] * normal[2] < 0.0
         }
         (Ok(Chart::Spline(_)), _) => false,
+        // The side then comes from the approximation.
+        _ if approx.is_some() => false,
         _ => return err("off_spl_sur of a support whose parameters' normal is not known"),
+    };
+    let support_chart = match chart {
+        Ok(cone @ Chart::Cone { .. }) => Some(Box::new(cone)),
+        _ => None,
     };
     Ok(Some(SplineGeom::Offset {
         support: Box::new(support),
         distance: if negated { -distance } else { distance },
         against,
+        approx,
+        fit,
+        support_chart,
     }))
+}
+
+/// Whether the converter carries the parameters of an offset of `support`
+/// onto the surface it makes (curves on such an offset are then made on
+/// it, [`Chart::Procedural`]): a B-spline's, which the offset keeps
+/// (mitcad#5236), and a linear extrusion's, a `cyl_spl_sur` or an
+/// elliptic cylinder (a cone of ratio other than 1 and no half angle),
+/// whose extrusion the converter makes (mitcad#5259).
+pub(crate) fn offset_parameters_carried(support: &AsmSurface) -> bool {
+    match support {
+        AsmSurface::Spline {
+            geom: SplineGeom::BSpline { .. } | SplineGeom::Extrusion { .. },
+            ..
+        } => true,
+        AsmSurface::Cone { ratio, sin, .. } => *sin == 0.0 && (*ratio - 1.0).abs() > 1e-9,
+        _ => false,
+    }
 }
 
 /// Reads a revision-gated `sum_spl_sur` after its revision integer: the two
@@ -1430,6 +1601,9 @@ pub fn spline_surface_subtype(
                 (Err(e), None) => {
                     SplineGeom::Unsupported(format!("{name} without a stored approximation: {e}"))
                 }
+                // A vertex blend stored without its approximation
+                // (mitcad#3992): its face is built from its edges.
+                (Ok(None), None) if is_vertex_blend(&name) => SplineGeom::VertexBlend,
                 (Ok(None), None) => {
                     SplineGeom::Unsupported(format!("{name} without a stored approximation"))
                 }
@@ -1921,15 +2095,53 @@ pub(crate) mod tests {
             }
         );
         assert_eq!(chart.eval(1.0, 2.0), Some([11.0, -2.0, 0.0]));
-        // On a support the reader cannot evaluate: said so.
+        // On a torus with `reverse_v` (mitcad#4379): the major angle runs
+        // from x against z x x (-y).
         let f = file_with(|w| {
             summary_par_int_cur(w, |w| {
                 w.ident("torus")
                     .pos([0.0; 3])
                     .vec([0.0, 0.0, 1.0])
                     .dbl(5.0)
-                    .dbl(1.0)
+                    .dbl(-1.0)
                     .vec([1.0, 0.0, 0.0])
+                    .bool(true)
+                    .bool(false)
+                    .bool(false)
+                    .bool(false)
+                    .bool(false);
+            });
+        });
+        let c = curve_record(&f, 1).unwrap();
+        let AsmCurve::Int {
+            geom: IntGeom::OnSurface { chart, .. },
+            ..
+        } = c
+        else {
+            panic!("{c:?}")
+        };
+        assert_eq!(
+            chart,
+            Chart::Torus {
+                center: [0.0; 3],
+                major: 5.0,
+                minor: 1.0,
+                x: [1.0, 0.0, 0.0],
+                y: [0.0, -1.0, 0.0],
+                z: [0.0, 0.0, 1.0],
+            }
+        );
+        let p = chart.eval(0.0, std::f64::consts::FRAC_PI_2).unwrap();
+        assert!(dist3(p, [0.0, -6.0, 0.0]) < 1e-12, "{p:?}");
+        // On a sphere of negative radius: its magnitude, the longitude
+        // from the equator direction towards pole x equator.
+        let f = file_with(|w| {
+            summary_par_int_cur(w, |w| {
+                w.ident("sphere")
+                    .pos([1.0, 2.0, 3.0])
+                    .dbl(-2.0)
+                    .vec([0.0, 1.0, 0.0])
+                    .vec([0.0, 0.0, 1.0])
                     .bool(false)
                     .bool(false)
                     .bool(false)
@@ -1938,10 +2150,207 @@ pub(crate) mod tests {
             });
         });
         let c = curve_record(&f, 1).unwrap();
+        let AsmCurve::Int {
+            geom: IntGeom::OnSurface { chart, .. },
+            ..
+        } = c
+        else {
+            panic!("{c:?}")
+        };
+        let p = chart.eval(0.0, std::f64::consts::FRAC_PI_2).unwrap();
+        assert!(dist3(p, [-1.0, 2.0, 3.0]) < 1e-12, "{p:?}");
+        let p = chart.eval(std::f64::consts::FRAC_PI_2, 1.0).unwrap();
+        assert!(dist3(p, [1.0, 2.0, 5.0]) < 1e-12, "{p:?}");
+        // On a cone whose u sense is reversed: the flag is kept.
+        let f = file_with(|w| {
+            summary_par_int_cur(w, |w| {
+                w.ident("cone")
+                    .pos([0.0; 3])
+                    .vec([0.0, 0.0, 1.0])
+                    .vec([2.0, 0.0, 0.0])
+                    .dbl(1.0)
+                    .bool(false)
+                    .bool(false)
+                    .dbl(0.6)
+                    .dbl(-0.8)
+                    .dbl(2.0)
+                    .bool(true)
+                    .bool(false)
+                    .bool(false)
+                    .bool(false)
+                    .bool(false);
+            });
+        });
+        let c = curve_record(&f, 1).unwrap();
+        let AsmCurve::Int {
+            geom: IntGeom::OnSurface { chart, .. },
+            ..
+        } = c
+        else {
+            panic!("{c:?}")
+        };
+        let Chart::Cone {
+            u_reversed,
+            u_scale,
+            sin,
+            cos,
+            ..
+        } = chart
+        else {
+            panic!("{chart:?}")
+        };
+        assert!(u_reversed);
+        assert_eq!([sin, cos, u_scale], [0.6, -0.8, 2.0]);
+    }
+
+    #[test]
+    fn surface_curves_on_offsets_of_extrusions_are_on_the_offset() {
+        // mitcad#5259: on an offset stored with its approximation, of an
+        // elliptic cylinder: the offset itself, with the cone's chart, so
+        // that the converter carries the file's parameters onto it. Of a
+        // sphere, whose parameters it does not carry: the approximation.
+        let on_offset_of = |support: &dyn Fn(&mut Writer)| {
+            file_with(|w| {
+                summary_par_int_cur(w, |w| {
+                    w.ident("spline").bool(false);
+                    w.sub_start().ident("off_spl_sur").int(20900);
+                    support(w);
+                    w.dbl(0.2).bool(false).bool(false);
+                    w.bool(false).bool(false);
+                    w.en(0);
+                    w.ident("nubs")
+                        .int(1)
+                        .int(1)
+                        .en(0)
+                        .en(0)
+                        .en(0)
+                        .en(0)
+                        .int(2)
+                        .int(2);
+                    w.dbl(0.0)
+                        .int(1)
+                        .dbl(1.0)
+                        .int(1)
+                        .dbl(0.0)
+                        .int(1)
+                        .dbl(1.0)
+                        .int(1);
+                    for p in [
+                        [2.2, 0.0, 0.0],
+                        [2.2, 0.0, 1.0],
+                        [2.2, 0.1, 0.0],
+                        [2.2, 0.1, 1.0],
+                    ] {
+                        w.dbl(p[0]).dbl(p[1]).dbl(p[2]);
+                    }
+                    w.dbl(0.005);
+                    for _ in 0..6 {
+                        w.int(0);
+                    }
+                    w.bool(false).sub_end();
+                    w.bool(false).bool(false).bool(false).bool(false);
+                });
+            })
+        };
+        let f = on_offset_of(&|w: &mut Writer| {
+            w.ident("cone")
+                .pos([0.0; 3])
+                .vec([0.0, 0.0, 1.0])
+                .vec([2.0, 0.0, 0.0])
+                .dbl(0.5)
+                .bool(false)
+                .bool(false)
+                .dbl(0.0)
+                .dbl(1.0)
+                .dbl(2.0)
+                .bool(true)
+                .bool(false)
+                .bool(false)
+                .bool(false)
+                .bool(false);
+        });
+        let c = curve_record(&f, 1).unwrap();
+        let AsmCurve::Int {
+            geom: IntGeom::OnSurface { chart, .. },
+            ..
+        } = &c
+        else {
+            panic!("{c:?}")
+        };
+        let Chart::Procedural(surface) = chart else {
+            panic!("{chart:?}")
+        };
+        let AsmSurface::Spline {
+            geom:
+                SplineGeom::Offset {
+                    support,
+                    approx: Some(_),
+                    support_chart: Some(support_chart),
+                    ..
+                },
+            ..
+        } = &**surface
+        else {
+            panic!("{surface:?}")
+        };
+        assert!(matches!(**support, AsmSurface::Cone { ratio, .. } if ratio == 0.5));
         assert!(
-            matches!(&c, AsmCurve::Int { geom: IntGeom::Unsupported(why), .. } if why == "par_int_cur on a torus"),
+            matches!(**support_chart, Chart::Cone { u_scale, u_reversed, .. } if u_scale == 2.0 && u_reversed),
+            "{support_chart:?}"
+        );
+        let f = on_offset_of(&|w: &mut Writer| {
+            w.ident("sphere")
+                .pos([0.0; 3])
+                .dbl(2.0)
+                .vec([1.0, 0.0, 0.0])
+                .vec([0.0, 0.0, 1.0])
+                .bool(false)
+                .bool(false)
+                .bool(false)
+                .bool(false)
+                .bool(false);
+        });
+        let c = curve_record(&f, 1).unwrap();
+        assert!(
+            matches!(
+                &c,
+                AsmCurve::Int {
+                    geom: IntGeom::OnSurface {
+                        chart: Chart::Spline(_),
+                        ..
+                    },
+                    ..
+                }
+            ),
             "{c:?}"
         );
+        // The supports whose parameters the converter carries.
+        let extrusion = AsmSurface::Spline {
+            reversed: false,
+            subtype: "cyl_spl_sur".into(),
+            geom: SplineGeom::Extrusion {
+                curve: Box::new(AsmCurve::Ellipse {
+                    center: [0.0; 3],
+                    normal: [0.0, 0.0, 1.0],
+                    major: [2.0, 0.0, 0.0],
+                    ratio: 0.5,
+                }),
+                dir: [0.0, 0.0, 1.0],
+            },
+            ranges: [[None; 2]; 2],
+        };
+        assert!(offset_parameters_carried(&extrusion));
+        let cone = |ratio: f64, sin: f64| AsmSurface::Cone {
+            center: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            major: [2.0, 0.0, 0.0],
+            ratio,
+            sin,
+            cos: 1.0,
+        };
+        assert!(offset_parameters_carried(&cone(0.5, 0.0)));
+        assert!(!offset_parameters_carried(&cone(1.0, 0.0)));
+        assert!(!offset_parameters_carried(&cone(0.5, 0.3)));
     }
 
     /// An embedded plane support: root, normal, u direction, `reverse_v`
@@ -2207,7 +2616,8 @@ pub(crate) mod tests {
             ] {
                 w.dbl(p[0]).dbl(p[1]).dbl(p[2]);
             }
-            w.dbl(0.0);
+            // The fit tolerance.
+            w.dbl(0.004);
         } else {
             w.bool(true).dbl(0.0).bool(true).dbl(1.0);
             w.bool(true).dbl(0.0).bool(true).dbl(1.0);
@@ -2233,6 +2643,8 @@ pub(crate) mod tests {
                     support,
                     distance,
                     against,
+                    approx,
+                    ..
                 },
             ..
         } = s
@@ -2241,25 +2653,34 @@ pub(crate) mod tests {
         };
         assert!(matches!(*support, AsmSurface::Plane { normal, .. } if normal == [0.0, 0.0, 1.0]));
         assert_eq!((distance, against), (0.5, false));
+        assert!(approx.is_none());
         let f = file_with(|w| offset_surface_record(w, 0.5, true, true, 2));
         let s = surface_record(&f, 1).unwrap();
         assert!(
             matches!(&s, AsmSurface::Spline { geom: SplineGeom::Offset { distance, against, .. }, .. } if *distance == -0.5 && *against),
             "{s:?}"
         );
-        // With its approximation: that.
+        // With its approximation (mitcad#5236): the definition and the
+        // approximation with its fit tolerance, which the converter takes
+        // where it is close enough.
         let f = file_with(|w| offset_surface_record(w, 0.5, false, false, 0));
         let s = surface_record(&f, 1).unwrap();
-        assert!(
-            matches!(
-                &s,
-                AsmSurface::Spline {
-                    geom: SplineGeom::BSpline { exact: false, .. },
+        let AsmSurface::Spline {
+            geom:
+                SplineGeom::Offset {
+                    distance,
+                    approx: Some(approx),
+                    fit,
                     ..
-                }
-            ),
-            "{s:?}"
-        );
+                },
+            ..
+        } = &s
+        else {
+            panic!("{s:?}")
+        };
+        assert_eq!((*distance, *fit), (0.5, 0.004));
+        assert_eq!((approx.nu, approx.nv), (2, 2));
+        assert_eq!(approx.ctrl[3], [1.0, 1.0, 0.5, 1.0]);
     }
 
     fn floor_side(w: &mut Writer) {
@@ -2418,6 +2839,49 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn vertex_blends_without_their_approximation_are_made_from_their_edges() {
+        // A vertex blend (mitcad#3992) of some definition and no stored
+        // B-spline: the builder makes it from its face's edges. Another
+        // procedural surface without one stays unsupported.
+        let record = |name: &str| {
+            file_with(|w| {
+                w.record("spline-surface")
+                    .head()
+                    .bool(false)
+                    .sub_start()
+                    .ident(name)
+                    .int(3)
+                    .dbl(0.5)
+                    .pos([0.0, 0.0, 0.0])
+                    .sub_end();
+                w.bool(false).bool(false).bool(false).bool(false).end();
+            })
+        };
+        let s = surface_record(&record("VBL_SURF"), 1).unwrap();
+        assert!(
+            matches!(
+                s,
+                AsmSurface::Spline {
+                    geom: SplineGeom::VertexBlend,
+                    ..
+                }
+            ),
+            "{s:?}"
+        );
+        let s = surface_record(&record("other_spl_sur"), 1).unwrap();
+        assert!(
+            matches!(
+                &s,
+                AsmSurface::Spline {
+                    geom: SplineGeom::Unsupported(why),
+                    ..
+                } if why.contains("without a stored approximation")
+            ),
+            "{s:?}"
+        );
+    }
+
+    #[test]
     fn cone_charts_follow_the_generator_and_the_angle() {
         // A cone of base radius 2 opening at 45 degrees along +z, u scaled
         // by 2: u = 1 is 2 cos(45) along the axis, where the radius is
@@ -2431,6 +2895,7 @@ pub(crate) mod tests {
             sin: s,
             cos: c,
             u_scale: 2.0,
+            u_reversed: false,
         };
         let d = 2.0 * c;
         let p = cone.eval(1.0, std::f64::consts::FRAC_PI_2).unwrap();
@@ -2446,10 +2911,176 @@ pub(crate) mod tests {
             sin: 0.0,
             cos: 1.0,
             u_scale: 2.0,
+            u_reversed: false,
         };
         let p = cylinder.eval(0.5, 0.0).unwrap();
         for (got, want) in p.iter().zip([2.0, 0.0, 1.0]) {
             assert!((got - want).abs() < 1e-12, "{p:?}");
         }
+    }
+
+    fn dot3(a: P3, b: P3) -> f64 {
+        a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    }
+
+    fn dist3(a: P3, b: P3) -> f64 {
+        let d: P3 = std::array::from_fn(|k| a[k] - b[k]);
+        dot3(d, d).sqrt()
+    }
+
+    /// The difference of two angles brought into (-pi, pi].
+    fn angle_off(a: f64, b: f64) -> f64 {
+        let tau = std::f64::consts::TAU;
+        let d = (a - b).rem_euclid(tau);
+        if d > std::f64::consts::PI { d - tau } else { d }
+    }
+
+    #[test]
+    fn cone_charts_scale_u_by_the_cosine_magnitude_and_the_u_sense() {
+        // mitcad#4379: the axial distance is u |cos| u_scale, negated when
+        // the u sense is reversed; the signs of sin and cos do not turn
+        // it. Each point lies on the cone: at its axial distance d its
+        // radius is r + d sin / cos, at the angle v from the major axis.
+        let center = [1.0, -2.0, 0.5];
+        let axis = unit3([1.0, 2.0, 2.0]);
+        let x = unit3(cross3(axis, [0.0, 0.0, 1.0]));
+        let y = cross3(axis, x);
+        let r = 2.0;
+        for (sin, cos) in [(0.6, 0.8), (0.6, -0.8), (-0.6, 0.8), (-0.6, -0.8)] {
+            for u_reversed in [false, true] {
+                let cone = Chart::Cone {
+                    center,
+                    axis,
+                    major: x.map(|c| c * r),
+                    minor: y.map(|c| c * r),
+                    sin,
+                    cos,
+                    u_scale: 2.5,
+                    u_reversed,
+                };
+                for u in [-0.4, 0.3, 0.7] {
+                    for v in [0.0, 1.0, 2.5, -2.0] {
+                        let p = cone.eval(u, v).unwrap();
+                        let q: P3 = std::array::from_fn(|k| p[k] - center[k]);
+                        let d = dot3(q, axis);
+                        let sense = if u_reversed { -1.0 } else { 1.0 };
+                        let want = u * 0.8 * 2.5 * sense;
+                        assert!((d - want).abs() < 1e-12, "{sin} {cos} {u_reversed}: {d}");
+                        let radial: P3 = std::array::from_fn(|k| q[k] - d * axis[k]);
+                        let rho = dot3(radial, radial).sqrt();
+                        assert!((rho - (r + d * sin / cos)).abs() < 1e-12, "{rho}");
+                        let angle = dot3(radial, y).atan2(dot3(radial, x));
+                        assert!(angle_off(angle, v).abs() < 1e-12, "{angle} {v}");
+                        // The reversed sense is the forward chart at -u.
+                        let flipped = Chart::Cone {
+                            center,
+                            axis,
+                            major: x.map(|c| c * r),
+                            minor: y.map(|c| c * r),
+                            sin,
+                            cos,
+                            u_scale: 2.5,
+                            u_reversed: !u_reversed,
+                        };
+                        assert!(dist3(p, flipped.eval(-u, v).unwrap()) < 1e-12);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sphere_charts_round_trip_points() {
+        // u the latitude towards the pole, v the longitude from the
+        // equator direction towards pole x equator, negated with
+        // reverse_v; the radius's magnitude (mitcad#4379).
+        let center = [3.0, -1.0, 2.0];
+        let pole = [0.0, 1.0, 1.0];
+        // Not square to the pole: the chart frame squares it.
+        let equator = [1.0, 0.5, 0.0];
+        for reverse_v in [false, true] {
+            let (x, y, z) = chart_frame(pole, equator, reverse_v);
+            assert!(dot3(x, z).abs() < 1e-12 && (dot3(x, x) - 1.0).abs() < 1e-12);
+            let chart = Chart::Sphere {
+                center,
+                radius: 1.5,
+                x,
+                y,
+                z,
+            };
+            let turn = cross3(z, x);
+            let sense = if reverse_v { -1.0 } else { 1.0 };
+            for u in [-1.2, 0.0, 0.4, 1.5] {
+                for v in [0.0, 0.8, 2.9, -1.7] {
+                    let p = chart.eval(u, v).unwrap();
+                    let q: P3 = std::array::from_fn(|k| p[k] - center[k]);
+                    assert!((dot3(q, q).sqrt() - 1.5).abs() < 1e-12);
+                    let lat = (dot3(q, z) / 1.5).asin();
+                    let lon = sense * dot3(q, turn).atan2(dot3(q, x));
+                    assert!((lat - u).abs() < 1e-12, "{lat} {u}");
+                    assert!(angle_off(lon, v).abs() < 1e-12, "{lon} {v}");
+                    assert!(dist3(chart.eval(lat, lon).unwrap(), p) < 1e-12);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn torus_charts_round_trip_points() {
+        // u the minor angle, v the major angle about the axis from the
+        // reference direction towards axis x reference, negated with
+        // reverse_v; the signed major radius and the minor radius's
+        // magnitude (mitcad#4379).
+        let center = [-1.0, 4.0, 0.5];
+        let axis = [1.0, 0.0, 1.0];
+        let reference = [0.0, 1.0, 0.0];
+        for reverse_v in [false, true] {
+            let (x, y, z) = chart_frame(axis, reference, reverse_v);
+            let chart = Chart::Torus {
+                center,
+                major: 5.0,
+                minor: 1.25,
+                x,
+                y,
+                z,
+            };
+            let turn = cross3(z, x);
+            let sense = if reverse_v { -1.0 } else { 1.0 };
+            for u in [0.0, 1.1, 3.0, -2.2] {
+                for v in [0.0, 0.6, 2.4, -3.0] {
+                    let p = chart.eval(u, v).unwrap();
+                    let q: P3 = std::array::from_fn(|k| p[k] - center[k]);
+                    let major_angle = sense * dot3(q, turn).atan2(dot3(q, x));
+                    assert!(angle_off(major_angle, v).abs() < 1e-12, "{major_angle} {v}");
+                    // The tube's centre at that angle, and the point on
+                    // its circle of radius 1.25.
+                    let out: P3 = std::array::from_fn(|k| {
+                        major_angle.cos() * x[k] + major_angle.sin() * y[k]
+                    });
+                    let w: P3 = std::array::from_fn(|k| q[k] - 5.0 * out[k]);
+                    assert!((dot3(w, w).sqrt() - 1.25).abs() < 1e-12);
+                    let minor_angle = dot3(w, z).atan2(dot3(w, out));
+                    assert!(angle_off(minor_angle, u).abs() < 1e-12, "{minor_angle} {u}");
+                    assert!(dist3(chart.eval(minor_angle, major_angle).unwrap(), p) < 1e-12);
+                }
+            }
+        }
+        // A lemon torus (negative major radius): the chart keeps the sign.
+        let (x, y, z) = chart_frame([0.0, 0.0, 1.0], [1.0, 0.0, 0.0], false);
+        let lemon = Chart::Torus {
+            center: [0.0; 3],
+            major: -1.0,
+            minor: 2.0,
+            x,
+            y,
+            z,
+        };
+        assert!(dist3(lemon.eval(0.0, 0.0).unwrap(), [1.0, 0.0, 0.0]) < 1e-12);
+        assert!(
+            dist3(
+                lemon.eval(std::f64::consts::PI, 0.0).unwrap(),
+                [-3.0, 0.0, 0.0]
+            ) < 1e-12
+        );
     }
 }

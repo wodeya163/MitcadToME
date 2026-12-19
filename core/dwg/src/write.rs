@@ -24,12 +24,13 @@
 use std::collections::BTreeMap;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
-use mitcad_dxf::{Drawing, Geometry, Layer, Point2, Spline, Text};
+use mitcad_dxf::{Drawing, Geometry, Layer, Linetype, Point2, Spline, Text, TextStyle};
 
 use crate::bits::{BitWriter, write_modular_short};
 use crate::classes::Class;
 use crate::container::{FILE_HEADER_END_SENTINEL, HEADER_END_SENTINEL, HEADER_SENTINEL};
 use crate::crc::crc16;
+use crate::objects::line_weight_index;
 use crate::{DwgError, Version};
 
 const V: Version = Version::R2000;
@@ -147,8 +148,9 @@ const HARD_POINTER: u8 = 5;
 
 /// An entity's line weight, by layer (the R2000 index).
 const LINEWEIGHT_BYLAYER: u8 = 29;
-/// A layer's flags: plotted, the default line weight (index 31).
-const LAYER_PLOTTED_DEFAULT_WEIGHT: i16 = 0x10 | (31 << 5);
+/// A layer's flags: plotted; its line weight's index goes in the bits
+/// 0x03E0 (mitcad#5403).
+const LAYER_PLOTTED: i16 = 0x10;
 
 /// The drawing written as an R2000 `.dwg` file.
 pub fn drawing(d: &Drawing, options: &WriteOptions) -> Result<Vec<u8>, DwgError> {
@@ -233,6 +235,10 @@ struct LayerEntry {
     color: i16,
     on: bool,
     frozen: bool,
+    /// Its lines' weight, hundredths of a millimetre; None: the default.
+    lineweight: Option<i16>,
+    /// The name of its line type.
+    linetype: String,
     handle: u64,
 }
 
@@ -242,6 +248,14 @@ struct LayerEntry {
 struct Plan {
     /// The layer table, layer 0 first.
     layers: Vec<LayerEntry>,
+    /// The text styles with their handles: Standard first (`STYLE`), then
+    /// one with a TrueType font for each script of full-width texts
+    /// (mitcad#4020), with handles after the layers'.
+    styles: Vec<(TextStyle, u64)>,
+    /// The drawing's own line types (dashed, chain, phantom: not ByBlock,
+    /// ByLayer or Continuous) with their handles, after the styles'
+    /// (mitcad#5403).
+    linetypes: Vec<(Linetype, u64)>,
     /// Each entity of the drawing becomes this many entities (a text of
     /// several lines one per line), with handles from `first_entity` on.
     first_entity: u64,
@@ -266,6 +280,8 @@ impl Plan {
             color: 7,
             on: true,
             frozen: false,
+            lineweight: None,
+            linetype: "Continuous".to_owned(),
             handle: LAYER_0,
         }];
         let mut next = FIRST_FREE;
@@ -279,6 +295,8 @@ impl Plan {
                     entry.color = color;
                     entry.on = layer.visible;
                     entry.frozen = layer.frozen;
+                    entry.lineweight = layer.lineweight;
+                    entry.linetype = layer.linetype.clone();
                 }
                 return;
             }
@@ -287,6 +305,8 @@ impl Plan {
                 color,
                 on: layer.visible,
                 frozen: layer.frozen,
+                lineweight: layer.lineweight,
+                linetype: layer.linetype.clone(),
                 handle: next,
             });
             next += 1;
@@ -296,6 +316,30 @@ impl Plan {
         }
         for e in &d.entities {
             add(&Layer::new(e.layer.clone()), &mut layers);
+        }
+        let styles: Vec<(TextStyle, u64)> = TextStyle::of_drawing(d)
+            .into_iter()
+            .map(|style| {
+                if style == TextStyle::STANDARD {
+                    (style, STYLE)
+                } else {
+                    next += 1;
+                    (style, next - 1)
+                }
+            })
+            .collect();
+        // The drawing's own line types, each name once, as the DXF writer
+        // writes them.
+        let mut linetypes: Vec<(Linetype, u64)> = Vec::new();
+        for linetype in &d.linetypes {
+            let known = standard_linetype(&linetype.name).is_some()
+                || linetypes
+                    .iter()
+                    .any(|(l, _)| l.name.eq_ignore_ascii_case(&linetype.name));
+            if !known {
+                linetypes.push((linetype.clone(), next));
+                next += 1;
+            }
         }
         let entity_count: u64 = d.entities.iter().map(|e| pieces(&e.geometry) as u64).sum();
         let extents = d
@@ -326,6 +370,8 @@ impl Plan {
         let c = hash.0;
         Plan {
             layers,
+            styles,
+            linetypes,
             first_entity: next,
             entity_count,
             seed: next + entity_count,
@@ -351,6 +397,33 @@ impl Plan {
             .map_or(LAYER_0, |l| l.handle)
     }
 
+    /// The handle of a layer's line type: the drawing's own one's,
+    /// Continuous for a standard one (a layer's lines are not by layer or
+    /// by block) and for one the drawing does not define.
+    fn linetype_handle(&self, name: &str) -> u64 {
+        if standard_linetype(name).is_some() {
+            return LT_CONTINUOUS;
+        }
+        self.linetypes
+            .iter()
+            .find(|(l, _)| l.name.eq_ignore_ascii_case(name))
+            .map_or(LT_CONTINUOUS, |(_, h)| *h)
+    }
+
+    /// The handle of the text style an entity is written in: its text's
+    /// style ([`TextStyle::of_text`]: by its characters and its face,
+    /// mitcad#5247), Standard for anything else.
+    fn style_handle(&self, g: &Geometry) -> u64 {
+        let Geometry::Text(t) = g else {
+            return STYLE;
+        };
+        let style = TextStyle::of_text(t);
+        self.styles
+            .iter()
+            .find(|(s, _)| *s == style)
+            .map_or(STYLE, |(_, h)| *h)
+    }
+
     /// The model space's first and last entity.
     fn entity_range(&self) -> (u64, u64) {
         if self.entity_count == 0 {
@@ -374,10 +447,11 @@ impl Plan {
         let mut h = first;
         for e in &d.entities {
             let layer = self.layer_handle(&e.layer);
+            let style = self.style_handle(&e.geometry);
             for piece in entities(&e.geometry) {
                 let prev = if h == first { 0 } else { h - 1 };
                 let next = if h == last { 0 } else { h + 1 };
-                put(entity(h, layer, &piece, prev, next));
+                put(entity(h, layer, style, &piece, prev, next));
                 h += 1;
             }
         }
@@ -400,9 +474,14 @@ impl Plan {
         put(blocks);
         let layers: Vec<u64> = self.layers.iter().map(|l| l.handle).collect();
         put(control(code::LAYER_CONTROL, LAYER_CONTROL, &layers));
-        put(control(code::STYLE_CONTROL, STYLE_CONTROL, &[STYLE]));
-        // Line types: BYLAYER and BYBLOCK are not counted, and come last.
-        let mut ltypes = control(code::LTYPE_CONTROL, LTYPE_CONTROL, &[LT_CONTINUOUS]);
+        let styles: Vec<u64> = self.styles.iter().map(|(_, h)| *h).collect();
+        put(control(code::STYLE_CONTROL, STYLE_CONTROL, &styles));
+        // Line types: Continuous and the drawing's own; BYLAYER and BYBLOCK
+        // are not counted, and come last.
+        let ltype_entries: Vec<u64> = std::iter::once(LT_CONTINUOUS)
+            .chain(self.linetypes.iter().map(|(_, h)| *h))
+            .collect();
+        let mut ltypes = control(code::LTYPE_CONTROL, LTYPE_CONTROL, &ltype_entries);
         ltypes.h(HARD_OWNER, LT_BYLAYER);
         ltypes.h(HARD_OWNER, LT_BYBLOCK);
         put(ltypes);
@@ -425,13 +504,17 @@ impl Plan {
             color,
             on,
             frozen,
+            lineweight,
+            linetype,
             handle,
         } in &self.layers
         {
             let mut o = Obj::object(code::LAYER, *handle, LAYER_CONTROL, &[]);
             o.tv(name);
             entry_flags(&mut o);
-            let mut flags = LAYER_PLOTTED_DEFAULT_WEIGHT;
+            // Plotted, with its line weight's index (the pen's width,
+            // mitcad#5403; the default's when it has none).
+            let mut flags = LAYER_PLOTTED | (i16::from(line_weight_index(*lineweight)) << 5);
             if *frozen {
                 flags |= 1;
             }
@@ -446,23 +529,26 @@ impl Plan {
             o.data.bs(if *on { *color } else { -*color });
             o.h(HARD_POINTER, 0); // xref block
             o.h(HARD_POINTER, PLOTSTYLE_NORMAL);
-            o.h(HARD_POINTER, LT_CONTINUOUS);
+            o.h(HARD_POINTER, self.linetype_handle(linetype));
             o.h(HARD_POINTER, 0);
             put(o);
         }
 
-        // The text style.
-        let mut o = Obj::object(code::STYLE, STYLE, STYLE_CONTROL, &[]);
-        o.tv("Standard");
-        entry_flags(&mut o);
-        o.data.bit(false).bit(false); // vertical, shape file
-        o.data.bd(0.0).bd(1.0).bd(0.0); // fixed height, width factor, oblique
-        o.data.rc(0); // generation
-        o.data.bd(2.5); // last height
-        o.tv("txt");
-        o.tv("");
-        o.h(HARD_POINTER, 0);
-        put(o);
+        // The text styles: Standard in `txt`, a full-width script's in its
+        // TrueType font (mitcad#4020).
+        for (style, handle) in &self.styles {
+            let mut o = Obj::object(code::STYLE, *handle, STYLE_CONTROL, &[]);
+            o.tv(style.name);
+            entry_flags(&mut o);
+            o.data.bit(false).bit(false); // vertical, shape file
+            o.data.bd(0.0).bd(1.0).bd(0.0); // fixed height, width factor, oblique
+            o.data.rc(0); // generation
+            o.data.bd(2.5); // last height
+            o.tv(style.font);
+            o.tv("");
+            o.h(HARD_POINTER, 0);
+            put(o);
+        }
 
         // The line types.
         for (handle, name, description) in [
@@ -478,6 +564,31 @@ impl Plan {
             o.data.rc(b'A').rc(0); // alignment, no dashes
             o.data.bytes(&[0; 256]); // the strings area
             o.h(HARD_POINTER, 0);
+            put(o);
+        }
+        // The drawing's own: their dashes in drawing units, each a plain
+        // dash (no shape or text in it), as the DXF writer writes them
+        // (mitcad#5403).
+        for (linetype, handle) in &self.linetypes {
+            let mut o = Obj::object(code::LTYPE, *handle, LTYPE_CONTROL, &[]);
+            o.tv(&linetype.name);
+            entry_flags(&mut o);
+            o.tv(&linetype.description);
+            let dashes = &linetype.elements[..linetype.elements.len().min(255)];
+            o.data.bd(dashes.iter().map(|e| e.abs()).sum()); // pattern length
+            o.data.rc(b'A').rc(dashes.len() as u8);
+            for &length in dashes {
+                o.data.bd(length);
+                o.data.bs(0); // shape number
+                o.data.rd(0.0).rd(0.0); // offset
+                o.data.bd(1.0).bd(0.0); // scale, rotation
+                o.data.bs(0); // shape flags: none
+            }
+            o.data.bytes(&[0; 256]); // the strings area
+            o.h(HARD_POINTER, 0); // xref block
+            for _ in dashes {
+                o.h(HARD_POINTER, 0); // the dash's shape file: none
+            }
             put(o);
         }
 
@@ -739,6 +850,18 @@ fn dictionary_items(o: &mut Obj, items: &[(&str, u64)]) {
     }
 }
 
+/// The handle of a standard line type, by its name in any case.
+fn standard_linetype(name: &str) -> Option<u64> {
+    [
+        ("ByBlock", LT_BYBLOCK),
+        ("ByLayer", LT_BYLAYER),
+        ("Continuous", LT_CONTINUOUS),
+    ]
+    .iter()
+    .find(|(n, _)| n.eq_ignore_ascii_case(name))
+    .map(|(_, h)| *h)
+}
+
 /// A table entry's flags: not referenced, not from an xref.
 fn entry_flags(o: &mut Obj) {
     o.data.bit(false).bs(0).bit(false);
@@ -845,7 +968,7 @@ fn text_lines(t: &Text) -> Vec<Piece> {
 }
 
 /// An entity in model space with its links to the one before and after.
-fn entity(handle: u64, layer: u64, piece: &Piece, prev: u64, next: u64) -> Obj {
+fn entity(handle: u64, layer: u64, style: u64, piece: &Piece, prev: u64, next: u64) -> Obj {
     let kind = match piece {
         Piece::Point(_) => code::POINT,
         Piece::Line(..) => code::LINE,
@@ -909,7 +1032,7 @@ fn entity(handle: u64, layer: u64, piece: &Piece, prev: u64, next: u64) -> Obj {
             }
             w.rd(*height);
             tv(w, value);
-            o.h(HARD_POINTER, STYLE);
+            o.h(HARD_POINTER, style);
         }
     }
     o
@@ -1297,9 +1420,10 @@ fn header(p: &Plan) -> Vec<u8> {
     w.handle(HARD_POINTER, LAYOUTS);
     w.handle(HARD_POINTER, PLOTSETTINGS);
     w.handle(HARD_POINTER, PLOTSTYLES);
-    // CELWEIGHT by layer, line weights not shown, long names, plot styles
-    // by colour.
-    w.bl(i32::from(LINEWEIGHT_BYLAYER) | 0x0200 | 0x0800 | 0x2000);
+    // CELWEIGHT by layer, line weights shown (`$LWDISPLAY` on: 0x0200
+    // clear, so the layers' weights show when the file is opened,
+    // mitcad#5403), long names, plot styles by colour.
+    w.bl(i32::from(LINEWEIGHT_BYLAYER) | 0x0800 | 0x2000);
     w.bs(p.insunits);
     w.bs(0); // CEPSNTYPE: by layer
     tv(&mut w, &p.guid[0]); // FINGERPRINTGUID
@@ -1469,6 +1593,7 @@ mod tests {
                 height: 3.5,
                 rotation: 0.0,
                 content: "4x Ø6.6 THRU – 50%% ±0.1 ⌴".into(),
+                ..Default::default()
             }),
         );
         d.push(
@@ -1478,6 +1603,7 @@ mod tests {
                 height: 2.5,
                 rotation: FRAC_PI_2,
                 content: "UP\nTWO".into(),
+                ..Default::default()
             }),
         );
         d
@@ -1660,6 +1786,75 @@ mod tests {
         assert!(error.to_string().contains("entity 0"), "{error}");
     }
 
+    /// The text styles of a read file by handle: name and font file.
+    fn styles(file: &crate::DwgFile) -> BTreeMap<u64, (String, String)> {
+        file.objects
+            .values()
+            .filter_map(|o| match &o.kind {
+                Kind::Style(s) => Some((o.handle, (s.name.clone(), s.font.clone()))),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Each TEXT's value as stored and its style's name.
+    fn text_styles(file: &crate::DwgFile) -> Vec<(String, String)> {
+        let styles = styles(file);
+        file.objects
+            .values()
+            .filter_map(|o| match &o.kind {
+                Kind::Entity(_, EntityData::Text { value, style, .. }) => {
+                    let name = style.and_then(|h| styles.get(&h)).map(|s| s.0.clone());
+                    Some((decode(value), name.unwrap_or_default()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_hangul_text_names_a_font_with_hangul_and_latin_texts_keep_txt() {
+        // mitcad#4020: a Korean note in the shape font `txt` showed each
+        // syllable as `?` in a receiving program.
+        let latin = crate::read(&drawing(&sample(), &options()).unwrap()).unwrap();
+        let standard = ("Standard".to_owned(), "txt".to_owned());
+        assert_eq!(styles(&latin), BTreeMap::from([(STYLE, standard.clone())]));
+        assert!(text_styles(&latin).iter().all(|(_, s)| s == "Standard"));
+
+        let mut d = sample();
+        d.push(
+            "TEXT",
+            Geometry::Text(Text {
+                position: Point2::new(10.0, 40.0),
+                height: 3.5,
+                rotation: 0.0,
+                content: "주의: M10 볼트\n체결".into(),
+                ..Default::default()
+            }),
+        );
+        let bytes = drawing(&d, &options()).unwrap();
+        let file = crate::read(&bytes).unwrap();
+        assert!(file.failed.is_empty(), "{:?}", file.failed);
+        assert!(file.warnings.is_empty(), "{:?}", file.warnings);
+        let h = file.header.as_ref().unwrap();
+        assert_eq!(h.handseed, Some(file.objects.keys().max().unwrap() + 1));
+        let fonts: Vec<_> = styles(&file).into_values().collect();
+        assert_eq!(
+            fonts,
+            [standard, ("Korean".to_owned(), "malgun.ttf".to_owned())]
+        );
+        // The Korean text's two lines in the Korean style, the other texts
+        // in Standard as before.
+        let texts = text_styles(&file);
+        let korean: Vec<_> = texts.iter().filter(|(_, s)| s == "Korean").collect();
+        assert_eq!(korean.len(), 2, "{texts:?}");
+        assert_eq!(korean[0].0, "주의: M10 볼트");
+        assert_eq!(korean[1].0, "체결");
+        assert_eq!(texts.iter().filter(|(_, s)| s == "Standard").count(), 3);
+        // The style control lists both.
+        assert_eq!(file.type_counts().get("STYLE"), Some(&2));
+    }
+
     #[test]
     fn texts_keep_their_characters() {
         for s in ["Ø6.6", "a – b", "50%% off", "⌀ 6", "x\ty", "€ ™ “q”"] {
@@ -1678,5 +1873,81 @@ mod tests {
         // 2000-01-01 00:00 UTC is Julian day 2451544.5: the day 2451544
         // and half of it.
         assert_eq!(julian(946_684_800.0), (2_451_544, 43_200_000));
+    }
+
+    #[test]
+    fn layers_keep_their_line_weights_and_line_types() {
+        // mitcad#5403: every layer came out with the default weight and
+        // Continuous, so the lines were thin and solid when opened and
+        // printed.
+        let mut d = sample();
+        let weigh = |name: &str, weight: Option<i16>, linetype: &str| {
+            let mut layer = Layer::new(name);
+            layer.lineweight = weight;
+            layer.linetype = linetype.to_owned();
+            layer
+        };
+        d.layers = vec![
+            weigh("VISIBLE", Some(35), "CONTINUOUS"),
+            weigh("HIDDEN", Some(18), "DASHED"),
+            weigh("CENTER", Some(18), "CHAIN"),
+            weigh("EXTRA_THICK", Some(70), "CONTINUOUS"),
+            weigh("ODD", Some(27), "UNDEFINED"),
+            weigh("TEXT", None, "CONTINUOUS"),
+        ];
+        d.linetypes = vec![
+            Linetype::of_dashes("DASHED", "Dashed __ __ __", &[3.0, 1.5]),
+            Linetype::of_dashes("CHAIN", "Long dash dotted", &[12.0, 1.5, 0.0, 1.5]),
+            // A second definition of a name is left out, as in the DXF.
+            Linetype::of_dashes("dashed", "", &[1.0, 1.0]),
+        ];
+        d.push(
+            "CENTER",
+            Geometry::Line {
+                start: Point2::new(0.0, 50.0),
+                end: Point2::new(100.0, 50.0),
+            },
+        );
+        let bytes = drawing(&d, &options()).unwrap();
+        let file = crate::read(&bytes).unwrap();
+        assert!(file.failed.is_empty(), "{:?}", file.failed);
+        assert!(file.warnings.is_empty(), "{:?}", file.warnings);
+        // Line weights shown when the file is opened.
+        assert_eq!(file.header.as_ref().unwrap().lwdisplay, Some(true));
+        // ByBlock, ByLayer, Continuous and the drawing's two.
+        assert_eq!(file.type_counts().get("LTYPE"), Some(&5));
+        let back = crate::flat::drawing(&file);
+        let layer = |name: &str| {
+            let l = back.layer(name).unwrap_or_else(|| panic!("{name}"));
+            (l.lineweight, l.linetype.to_ascii_uppercase())
+        };
+        assert_eq!(layer("0"), (None, "CONTINUOUS".into()));
+        assert_eq!(layer("VISIBLE"), (Some(35), "CONTINUOUS".into()));
+        assert_eq!(layer("HIDDEN"), (Some(18), "DASHED".into()));
+        assert_eq!(layer("CENTER"), (Some(18), "CHAIN".into()));
+        assert_eq!(layer("EXTRA_THICK"), (Some(70), "CONTINUOUS".into()));
+        // A weight between the standard ones takes the nearest; a line
+        // type the drawing does not define is Continuous.
+        assert_eq!(layer("ODD"), (Some(25), "CONTINUOUS".into()));
+        assert_eq!(layer("TEXT"), (None, "CONTINUOUS".into()));
+        // The drawing's own line types with their dashes.
+        assert_eq!(back.linetypes, d.linetypes[..2]);
+        // The entities stay by layer, the geometry as written.
+        assert_eq!(back.entities.last(), d.entities.last());
+    }
+
+    #[test]
+    fn line_weight_indices() {
+        use crate::objects::{line_weight_index, line_weight_of_index};
+        for (i, w) in crate::objects::LINE_WEIGHTS.iter().enumerate() {
+            assert_eq!(line_weight_index(Some(*w)), i as u8);
+            assert_eq!(line_weight_of_index(i as u8), Some(*w));
+        }
+        assert_eq!(line_weight_index(None), 31);
+        assert_eq!(line_weight_index(Some(-3)), 31);
+        assert_eq!(line_weight_index(Some(500)), 23);
+        for index in [24, 29, 30, 31] {
+            assert_eq!(line_weight_of_index(index), None);
+        }
     }
 }

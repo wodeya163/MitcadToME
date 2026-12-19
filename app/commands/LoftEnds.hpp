@@ -30,16 +30,26 @@ void addKeptLoftEnd(QJsonObject& end, const CommandState& state, const QString& 
 // takes, as (value, label) pairs: a direction at a sketch profile or sketch
 // curves, tangent and smooth at a face, a sharp or rounded tip at a point;
 // at right angles to a face at all but a point (Perpendicular to Face,
-// mitcad#2345); at a chain of a body's edges free or at right angles to a
-// face only (mitcad#3822, GitHub #1321: Point Sharp and Point Tangent were
+// mitcad#2345); at a chain of a body's edges free, tangent to a face
+// (Tangent to Face, mitcad#4438, the value `tangent`) or at right angles
+// to one (mitcad#3822, GitHub #1321: Point Sharp and Point Tangent were
 // offered there). No sections: a profile's.
 const QVector<QPair<QString, QString>>& loftEndChoices(const CommandState& state, bool last);
 
+// Whether an end of the condition `condition` takes a Face: Perpendicular
+// to Face anywhere, and Tangent to Face at a chain of a body's edges (the
+// first, or with `last` the last, of the input "sections" an edge;
+// mitcad#4438). A face section's Tangent continues the faces next to it
+// and takes none.
+bool loftEndTakesFace(const CommandState& state, bool last, const QString& condition);
+
 // An end whose chosen condition (`start_condition`, `end_condition`) its
 // section does not take, the sections changed or selected before the
-// command, is Free again where the section takes Free (mitcad#3822); a
-// point's ends, which have no Free, stay as they are. For Surface Loft's
-// Sections onChange and its selection made before the command.
+// command, is Free again where the section takes Free (mitcad#3822); at a
+// point, which has no Free, a condition it does not take is Point Sharp
+// (mitcad#4290: a sharp tip is left out of the definition as Free is, so a
+// loaded loft has none). For Surface Loft's Sections onChange, its
+// selection made before the command and its load.
 void settleLoftEnds(CommandState& state);
 
 } // namespace mitcad::cmd

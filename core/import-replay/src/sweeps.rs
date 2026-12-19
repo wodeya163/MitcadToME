@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Sweeps, pipes and lofts (F3): from external dumps (`commands.md`, the
+//! Sweeps, pipes and lofts (F3): from external dumps (`reference/sweeps-surfaces.md`, the
 //! F3 import table) and from the stream decoder (mitcad#34), which gives
 //! their paths, rails, sections and conditions but not every choice: a
 //! profile's region (only its sketch), a sweep's direction, orientation
@@ -148,12 +148,23 @@ impl<K: crate::ImportKernel> Importer<'_, K> {
     /// A `Path` of the dump (its `PathEntity` items, or entity references) as a
     /// Mitcad path: curves of one sketch or edges of one body.
     pub(crate) fn path_of(&self, path: Option<&Value>, what: &str) -> Result<Value, String> {
+        // A path the decoder gives in MitCad's own form (`reference/core.md`
+        // "Paths", millimetres): a fixed helix or fixed curves the file
+        // stores as geometry (the `.sldprt` import's helices and composite
+        // curves, mitcad#2930).
+        if let Some(fixed) = path.and_then(|p| p.get("_fixed_path")) {
+            return if fixed.get("helix").is_some() || fixed.get("fixed_curves").is_some() {
+                Ok(fixed.clone())
+            } else {
+                Err(format!("its {what} is not a path MitCad takes"))
+            };
+        }
         let items: Vec<&Value> = match path {
             Some(Value::Array(items)) => items.iter().collect(),
             Some(v @ Value::Object(_)) => vec![v],
             _ => return Err(format!("its {what} was not decoded")),
         };
-        let mut sketch: Option<String> = None;
+        let mut sketch: Option<FeatureUid> = None;
         let mut curves = Vec::new();
         let mut body: Option<String> = None;
         let mut edges = Vec::new();
@@ -175,8 +186,7 @@ impl<K: crate::ImportKernel> Importer<'_, K> {
                         .ids
                         .get(&id)
                         .ok_or_else(|| format!("{what} curve {id} was left out of its sketch"))?;
-                    let uid = info.uid.to_string();
-                    if *sketch.get_or_insert_with(|| uid.clone()) != uid {
+                    if *sketch.get_or_insert(info.uid) != info.uid {
                         return Err(format!("its {what} runs through several sketches"));
                     }
                     curves.push(curve.clone());
@@ -195,7 +205,10 @@ impl<K: crate::ImportKernel> Importer<'_, K> {
             }
         }
         match (sketch, body) {
-            (Some(s), None) => Ok(json!({"sketch": s, "curves": curves})),
+            (Some(uid), None) if self.doc.spatial_sketch_def(uid).is_some() => {
+                Ok(json!({"spatial_sketch": uid.to_string(), "curves": curves}))
+            }
+            (Some(uid), None) => Ok(json!({"sketch": uid.to_string(), "curves": curves})),
             (None, Some(b)) => Ok(json!({"body": b, "edges": edges})),
             (None, None) => Err(format!("its {what} is empty")),
             _ => Err(format!("its {what} mixes sketch curves and edges")),
@@ -337,10 +350,50 @@ impl<K: crate::ImportKernel> Importer<'_, K> {
     ) -> Result<Vec<(BodyUid, Vec<String>)>, String> {
         let mut by_body: Vec<(BodyUid, Vec<String>)> = Vec::new();
         for fp in faces {
-            let (b, f) = self.face_input(fp).ok_or(missing)?;
+            let Some((b, f)) = self.face_input(fp) else {
+                self.trace_unfound_face(fp);
+                return Err(missing.to_owned());
+            };
             group_face(&mut by_body, b, f.to_string());
         }
         Ok(by_body)
+    }
+
+    /// Traces a face input the replay has no face for (`MITCAD_IMPORT_TRACE`):
+    /// how the decoder found it in the file's history, its surface, point and
+    /// area, the names of its recipe, and the replay's faces nearest its
+    /// point (mitcad#4176).
+    pub(crate) fn trace_unfound_face(&self, fp: &Fingerprint) {
+        if !crate::tracing() {
+            return;
+        }
+        let f3d = fp.f3d.as_ref();
+        let names: Vec<String> = f3d
+            .and_then(|f| f.entities.as_ref())
+            .map(|e| {
+                e.iter()
+                    .map(|names| {
+                        names
+                            .iter()
+                            .map(|n| format!("{}{:?}", n.tag, n.ops))
+                            .collect::<Vec<_>>()
+                            .join("+")
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        eprintln!(
+            "import:   face input not found: {} {:?} at {:?} area {:?} cm², found {:?}, producer {:?}, recipe {:?}: {}",
+            f3d.and_then(|f| f.recipe.clone()).unwrap_or_default(),
+            fp.geometry.as_ref().and_then(|g| g.geometry_type.clone()),
+            fp.point_on_face,
+            fp.area,
+            f3d.and_then(|f| f.found.clone()),
+            f3d.and_then(|f| f.producer),
+            f3d.and_then(|f| f.object_id),
+            names.join(" | "),
+        );
+        self.trace_nearest_faces(fp, &|_| true);
     }
 
     /// Traces how far the faces of the bodies `keep` keeps are from a face
@@ -608,7 +661,7 @@ impl<K: crate::ImportKernel> Importer<'_, K> {
             if c != own && !links.contains_key(body) {
                 // The occurrence the file's reference to the body is in,
                 // where a component is placed more than once.
-                let source = match self.hinted_path(uid) {
+                let source = match self.seen_path(uid) {
                     Some(path) => path
                         .iter()
                         .map(ToString::to_string)
@@ -623,6 +676,47 @@ impl<K: crate::ImportKernel> Importer<'_, K> {
             }
         }
         Ok(links)
+    }
+
+    /// The links of the body a primitive's plane (`{"body", "face"}`) is a
+    /// face of, where that body belongs to another component than `own`
+    /// (the primitive's; mitcad#4306), as [`Importer::body_links`]: a
+    /// cylinder on a face of an inserted design's part.
+    pub fn primitive_links(
+        &self,
+        own: ComponentUid,
+        plane: &Value,
+    ) -> Result<Map<String, Value>, String> {
+        self.links_of(
+            own,
+            plane["body"].as_str().into_iter(),
+            "the face it stands on is",
+        )
+    }
+
+    /// How `body`'s coordinates go into `own`'s where
+    /// [`Importer::primitive_links`] links it (mitcad#4306): the identity
+    /// for a body of `own`, else from the occurrence the file's reference
+    /// found it in (or its component's only one) to `own`'s first
+    /// occurrence. None where neither is known.
+    pub fn body_into(&self, own: ComponentUid, body: BodyUid) -> Option<mitcad_model::Transform> {
+        let owner = self.doc.body_component(body)?;
+        if owner == own {
+            return Some(mitcad_model::Transform::IDENTITY);
+        }
+        let assembly = self.doc.assembly();
+        let source = match self.seen_path(body) {
+            Some(path) => path,
+            None => match assembly.paths_to(owner).as_slice() {
+                [path] => path.clone(),
+                _ => return None,
+            },
+        };
+        let target = assembly.paths_to(own).into_iter().min()?;
+        Some(
+            mitcad_model::assembly::inverse(&self.doc.path_transform(&target))
+                .after(&self.doc.path_transform(&source)),
+        )
     }
 
     /// A unitless value (a fraction, a weight): the imported parameter's
@@ -826,7 +920,7 @@ impl<K: crate::ImportKernel> Importer<'_, K> {
                     note: None,
                     guess: set.guess || k > 0,
                     predicted: None,
-                    input_provenance: if set.guess || k > 0 {
+                    input_provenance: if set.guess || set.inferred || k > 0 {
                         crate::InputProvenance::Inferred
                     } else if whole_path && set.exact {
                         // Orientation (mitcad#25), twist, taper, regions
@@ -934,6 +1028,7 @@ impl<K: crate::ImportKernel> Importer<'_, K> {
         // The component's bodies: those of the path's sketch.
         let sketch = path
             .get("sketch")
+            .or_else(|| path.get("spatial_sketch"))
             .and_then(Value::as_str)
             .and_then(|s| s.parse().ok());
         let operation = Self::operation(d.operation.as_deref());

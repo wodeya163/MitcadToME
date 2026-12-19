@@ -54,7 +54,7 @@ const char* const kUsage = R"(usage:
       Prints MitCad's version ("mitcad-cli <version>"). In the Linux
       AppImage, `MitCad.AppImage cli <arguments>` runs mitcad-cli.
   mitcad-cli info <file.mitcad> [--json] [--properties [--density G_PER_CM3]] [--timings]
-                  [--result-store DIR [--persist-min-ms MS]] [--diagnostics] [--names]
+                  [--result-store DIR [--persist-min-ms MS]] [--diagnostics] [--names] [--keep-links]
       Opens a design, recomputes it and prints the timeline with the
       status of each feature and the bodies with volume, area, centre of
       mass, bounding box and face and edge counts. --timings adds how long
@@ -74,17 +74,24 @@ const char* const kUsage = R"(usage:
       placed by the current one in the opened document, as the application
       does (run --save writes them so); when that is refused, a warning
       says why and the design is used as it was loaded.
-  mitcad-cli run <script.json> [--open <file.mitcad>] [--save <out.mitcad>] [--json]
+      Opening reads the files of the design's linked components again, as
+      the application does, relative to the design's folder (a component
+      whose file changed takes it, with a warning). --keep-links leaves
+      them as the design saved them, so that the links query says
+      "changed": true for a changed file.
+  mitcad-cli run <script.json> [--open <file.mitcad> [--keep-links]] [--save <out.mitcad>] [--json]
                  [--properties [--density G_PER_CM3]] [--timings]
                  [--preview <command.json> <answer.json>] [--query <query.json> <answer.json>]
+                 [--answers <answers.json>]
       Runs a script of JSON commands and expectations on a new document, or
       on an opened one, then prints the same report. A script is a JSON
       array of commands ({"cmd": ...}), expectations ({"expect": {...}}) and
-      comments ({"comment": "..."}); see core/model-api/src/commands.md.
+      comments ({"comment": "..."}); see core/model-api/src/reference/README.md.
       Before the report, a line for each item a place_on_plate took off
       another plate, such as Plates: Body1 moved from one to two (count 2),
       written to stderr with --json.
-      --save writes the resulting design.
+      --save writes the resulting design, with a preview drawn when it has
+      none (see convert).
       --preview evaluates the add_feature or edit_feature command in
       <command.json> after the script as a command panel previews it,
       nothing committed, and writes its answer (status, bodies, a
@@ -92,7 +99,19 @@ const char* const kUsage = R"(usage:
       preview is cleared before --save and the report.
       --query asks the query in <query.json> (as the model's queries take
       it, such as {"query": "profiles", "sketch": "F1"}) of the document
-      after the script and writes its answer to <answer.json>.
+      after the script and writes its answer to <answer.json>; given more
+      than once, the queries are asked in turn of the same document.
+      --answers writes each step's answer, in the order of the steps, to
+      <answers.json> as a JSON array: a command's result (update_link's
+      held and broken, ...), null for a comment or an expectation. The
+      report stays as it is.
+      --keep-links opens the design with its linked components as saved
+      (see info), not updated from their changed files: the queries links
+      ("changed": true) and link_update_preview (the components it would
+      update in "updated", the items it would leave in "broken"), and an
+      update_link with "hold_if_breaking": true, which then holds an
+      update that would leave items broken, see what is pending. --save
+      writes the design as saved plus what the script changed.
       --timings prints how long each step of the script took first,
       "Timing steps[i] <command>: <ms> ms", and adds the last recompute's
       times to the report.
@@ -135,14 +154,16 @@ const char* const kUsage = R"(usage:
       OBJ unit in millimetres (default 1). A STEP assembly comes in as a
       component per distinct part with an occurrence per instance, unless
       --structure base asks for one base feature.
-  mitcad-cli import-f3d <file.f3d> [--save <out.mitcad>] [--report <report.json>] [--json]
+)"
+                          // MSVC takes at most 16 KiB in one literal (C2026).
+                          R"(  mitcad-cli import-f3d <file.f3d> [--save <out.mitcad>] [--report <report.json>] [--json]
                         [--design <name>] [--dump <dump.json>] [--no-verify] [--no-fallback]
                         [--no-compare] [--time-limit <seconds>] [--hang-limit <seconds>]
                         [--threads N] [--learn <dir>] [--references <dir>]... [--no-references]
                         [--geometric-tolerance <mm>] [--retry-bodies keep|replace]
                         [--accept-deviations all|none|<index>,...]
                         [--own-start-time-scale <factor>] [--count-items]
-                        [--set <name>=<expression>]...
+                        [--last-item <index>] [--set <name>=<expression>]...
       Imports an .f3d or .f3z design with its timeline: parameters,
       sketches and features replayed as MitCad features, checked against
       the file's ASM history; an item that cannot be replayed becomes a
@@ -151,9 +172,22 @@ const char* const kUsage = R"(usage:
       bodies against the file's) and the document report. --report writes
       the import report as JSON; --design picks a document of an .f3z;
       --dump replays an external dump (JSON) with the file's bodies;
+      --no-verify does not use the file's history at all: besides checking
+      the replay against it, the history chooses the profiles, edges and
+      bodies the decoded definitions leave open, and gives a failing item
+      its own state's bodies; without it every item takes its definition as
+      decoded and the replay may differ from the file (the report says the
+      history was not used; the final bodies are still compared, unless
+      --no-compare). --no-fallback leaves out (skips) the items that fail
+      instead of putting the file's bodies in their place, so the result
+      need not have the file's geometry. Without these options (and in
+      File > Open and Import) the history and the fallbacks are used.
       after --time-limit seconds the remaining items take the file's bodies;
       with --hang-limit the import runs again when the geometry kernel does
       not return for that long, the item it hung on taking the file's bodies.
+      --last-item replays the timeline up to the item with that index: the
+      items after it take the file's bodies without being replayed, as
+      after a stop, and the final bodies are compared by volume only.
       --own-start-time-scale multiplies the time an item is first tried
       from the state before the operations it made (30 s, half of its
       time) and a thread's offset of the faces it sizes (2 s), e.g. by
@@ -253,12 +287,14 @@ const char* const kUsage = R"(usage:
                           R"(  mitcad-cli import-iam <file.iam> [--save <out.mitcad>] [--report <report.json>] [--json]
                         [--search <folder>]... [--file <saved>=<file>]... [--list-files]
                         [--locate <saved>=<file>]... [--history [--no-verify] [--no-fallback]
-                        [--no-compare] [--time-limit S]]
+                        [--no-compare] [--time-limit S] [--hang-limit S]]
       Imports an .iam assembly: its occurrences as components and
       occurrences placed as in the file, sub-assemblies as nested
       components, each part file once with the .ipt import: its stored
       bodies, or with --history its design replayed (much slower, much
-      more memory; the options after it apply to each part). Referenced
+      more memory; the options after it apply to each part; with
+      --hang-limit a part's replay runs again when the geometry kernel
+      does not return for S seconds, as import-ipt's). Referenced
       files are taken from a --file chosen for them (by the saved path or
       its file name; the file may have another name), else found where
       the assembly saved them, else relative to the assembly, else by the
@@ -374,6 +410,30 @@ const char* const kUsage = R"(usage:
       newer writes it as a format version newer than the reader knows.
       .serp files themselves are imported with import_file (run, or the
       application's File > Open and Import).
+  mitcad-cli import-sldprt <file.sldprt|file.sldasm> [--save <out.mitcad>] [--report <report.json>]
+                           [--configuration <name>] [--search <folder>] [--json] [--check]
+                           [--no-history]
+  mitcad-cli import-sldprt <file.sldasm> --list-files [--search <folder>]
+  mitcad-cli import-sldprt --write-test <folder>
+      Imports a .sldprt part's bodies (its active configuration, or the one
+      named) as a base feature with their colours, or a .sldasm assembly's
+      components: each part file in each configuration a component with its
+      bodies, sub-assemblies nested, each reference an occurrence placed as
+      the file places it (suppressed ones left out, hidden ones hidden).
+      Referenced files are found where the assembly saved them, beside it,
+      relative to it, by name in its folders and then in the --search
+      folder; a file not found is an empty component. No feature history.
+      Prints the import report: per part its configuration, where its
+      bodies are kept, each body built, valid, its volume and faces, and
+      the checks (every body built and valid, each body's box holding its
+      own geometry, each part within the box the assembly stores for it),
+      and the assembly's mates: one joint per pair of mated components
+      where their mates map, the others listed with why;
+      --check exits with 1 when a check fails. --list-files lists the
+      referenced files and how each is found, importing nothing.
+      --no-history imports the stored bodies only, without replaying a
+      part's feature history.
+      --write-test writes the reader's test files into a folder.
   mitcad-cli export <file.mitcad> <out> [--bodies <b>,...] [--schema ap214|ap242]
                     [--unit mm|cm|m|in|ft] [--refinement low|medium|high]
                     [--deviation MM --angle DEG] [--ascii]
@@ -571,11 +631,16 @@ const char* const kUsage = R"(usage:
       and JPEG are as the view shows the render (exposure, view transform);
       EXR is the render's linear light without them.
   mitcad-cli convert <file.mitcad> <out.mitcad> [--format v2|v3|auto]
-      Writes a design again without computing it: v3 (a design in a
+      Writes a design again: v3 (a design in a
       project) refers to B-rep data in the project's store (the output must
       be in a project), v2 is a single-file design with the data inside,
       auto (default) is v3 in a project and v2 elsewhere. --save of the other commands writes as
       auto does.
+      Every save of mitcad-cli (convert and --save) keeps the preview a
+      design has, the picture file managers show as its thumbnail; a design
+      without one is computed and gets one drawn: the bodies it shows from
+      the isometric view, 256 x 192 pixels. A design with no body to draw
+      is saved without one, with a warning.
 )";
 
 // After the commands of other files (library.cpp).
@@ -630,7 +695,6 @@ using mitcad::cli::open_document;
 using mitcad::cli::parse_arguments;
 using mitcad::cli::save_document;
 using mitcad::cli::StoreOptions;
-using mitcad::cli::warn_dropped_fields;
 
 // A JSON array of strings from a comma-separated list.
 std::string string_list(const std::string& text) {
@@ -755,8 +819,14 @@ int info_or_run(const std::string& mode, const std::vector<std::string>& args) {
   std::string preview_answer;
   // run --query (mitcad#3511): a query's answer after the script, written
   // to a file (a sketch's regions, which a script's results do not print).
-  std::string query_request;
-  std::string query_answer;
+  // Given more than once, each query is asked in turn of the same document
+  // (mitcad#4858: a test's queries without opening the design again for
+  // each).
+  std::vector<std::pair<std::string, std::string>> queries;
+  // run --answers (mitcad#4331): each step's answer, written to a file.
+  std::string answers_file;
+  // --keep-links (mitcad#4331): the linked components as saved.
+  bool keep_links = false;
   bool json = false;
   bool properties = false;
   bool timings = false;
@@ -789,8 +859,12 @@ int info_or_run(const std::string& mode, const std::vector<std::string>& args) {
       preview_command = args[++i];
       preview_answer = args[++i];
     } else if (args[i] == "--query" && i + 2 < args.size() && mode == "run") {
-      query_request = args[++i];
-      query_answer = args[++i];
+      const std::string request = args[++i];
+      queries.emplace_back(request, args[++i]);
+    } else if (args[i] == "--answers" && i + 1 < args.size() && mode == "run") {
+      answers_file = args[++i];
+    } else if (args[i] == "--keep-links") {
+      keep_links = true;
     } else if (input.empty() && !args[i].empty() && args[i][0] != '-') {
       input = args[i];
     } else {
@@ -813,13 +887,16 @@ int info_or_run(const std::string& mode, const std::vector<std::string>& args) {
   if (!store.dir.empty() && design.empty()) {
     return usage("--result-store needs a design to open");
   }
+  if (keep_links && design.empty()) {
+    return usage("--keep-links needs a design to open");
+  }
   // A recompute that would run the process out of memory stops with an
   // error that says so, rather than the system ending it (mitcad#1480).
   mitcad::guard_command_memory(0.0);
   rust::Box<mitcad::Document> document = mitcad::new_document();
   if (!design.empty()) {
     // The store's line goes before the report, or to stderr with --json.
-    document = open_document(design, store, json ? &std::cerr : &std::cout);
+    document = open_document(design, store, json ? &std::cerr : &std::cout, !keep_links);
   }
   if (mode == "run") {
     std::string script;
@@ -827,8 +904,21 @@ int info_or_run(const std::string& mode, const std::vector<std::string>& args) {
       return fail("cannot read " + input);
     }
     // The steps' times (mitcad#670) with --timings, then the plates' moves
-    // (mitcad#1595), before the report; to stderr with --json.
-    const std::string notes(timings ? document->run_script_timings(script) : document->run_script(script));
+    // (mitcad#1595), before the report; to stderr with --json. With
+    // --answers each step's answer goes to the file (mitcad#4331).
+    std::string notes;
+    if (answers_file.empty()) {
+      notes = std::string(timings ? document->run_script_timings(script) : document->run_script(script));
+    } else {
+      const rust::Vec<rust::String> ran = document->run_script_answers(script, timings);
+      notes = std::string(ran[0]);
+      std::ofstream out(answers_file, std::ios::binary);
+      out << std::string(ran[1]) << "\n";
+      out.close();
+      if (!out) {
+        return fail("cannot write " + answers_file);
+      }
+    }
     (json ? std::cerr : std::cout) << notes;
     if (!preview_command.empty()) {
       // A command panel's preview of the command (mitcad#3152: a
@@ -847,7 +937,7 @@ int info_or_run(const std::string& mode, const std::vector<std::string>& args) {
         return fail("cannot write " + preview_answer);
       }
     }
-    if (!query_request.empty()) {
+    for (const auto& [query_request, query_answer] : queries) {
       // A query of the document after the script (and after the preview,
       // which is cleared by then): its answer goes to the file.
       std::string request;
@@ -1572,8 +1662,9 @@ int convert(const std::vector<std::string>& args) {
   for (const rust::String& warning : document->load_warnings()) {
     std::cerr << "warning: " << std::string(warning) << "\n";
   }
-  warn_dropped_fields(*document, a.positional[1]);
-  const std::string text(document->save_design(a.positional[1], format));
+  // Through save_document: a design without a preview gets one drawn
+  // (mitcad#5009).
+  const std::string text(save_document(*document, a.positional[1], format));
   std::cout << "Wrote " << a.positional[1] << " (version " << json_count(text, "version") << ", "
             << text.size() << " bytes)\n";
   return 0;
@@ -1669,6 +1760,9 @@ int run(int argc, char* argv[]) {
     }
     if (mode == "serp-test-file") {
       return mitcad::cli::serp_test_file(args);
+    }
+    if (mode == "import-sldprt") {
+      return mitcad::cli::import_sldprt(args);
     }
     if (mode == "export") {
       return export_bodies(args);

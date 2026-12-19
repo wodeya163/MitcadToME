@@ -52,3 +52,15 @@ mod sketch_printable_circle_3791_tests;
 // first corner's dimensions driving the others by expressions, Flip
 // (mitcad#3942).
 mod sketch_chamfer_corners_3942_tests;
+// Sketch Chamfer and Sketch Fillet keep a trimmed line's Midpoint, midpoint
+// references and Equal length on its full side between the kept corners
+// (mitcad#4086).
+mod sketch_chamfer_midpoints_4086_tests;
+// Convert to Curve's options: mixed paths, Keep Originals, Maximum Control
+// Points, sharp corners and end conditions (mitcad#4133).
+mod sketch_convert_curve_4133_tests;
+// A stored spline the kernel cannot build: named in the recompute's
+// warnings, and opened in the form the kernel builds (mitcad#4817).
+mod sketch_kernel_splines_4817_tests;
+// Linked Convert to Curve and Edit Convert to Curve (mitcad#4153).
+mod sketch_convert_curve_4153_tests;

@@ -20,6 +20,7 @@
 #include <utility>
 
 #include <QAction>
+#include <QCoreApplication>
 #include <QMenu>
 #include <QSignalBlocker>
 #include <QToolButton>
@@ -29,6 +30,7 @@
 #include "framework/CommandRegistry.hpp"
 #include "framework/Icons.hpp"
 #include "framework/Ribbon.hpp"
+#include "framework/RibbonLabels.hpp"
 #include "framework/SelectionFilterPanel.hpp"
 #include "framework/TestSync.hpp"
 #include "sketch/SketchController.hpp"
@@ -108,6 +110,9 @@ QAction* MainWindow::createSketchFilterAction() {
   m_sketchFilterAction->setObjectName(QStringLiteral("sketchSelectionFilter"));
   m_sketchFilterAction->setMenu(menu);
   m_sketchFilterAction->setToolTip(tr("What a click and a window select in the sketch"));
+  // Under its icon in the Select group (mitcad#5039), as the model's filter.
+  m_sketchFilterAction->setProperty(kRibbonActionShortLabel,
+                                    QCoreApplication::translate("RibbonLabel", "Selection Filter"));
   return m_sketchFilterAction;
 }
 
@@ -425,6 +430,9 @@ void MainWindow::registerSelectionFilterCommands() {
       tr("Lets a click select only sketch points"), SelectFilter(SelectKind::SketchPoint).toInt());
   add("view.selection_filter_only_construction", tr("Select Only Construction Geometry"),
       tr("Lets a click select only construction planes, axes and points"), kConstructionGeometry.toInt());
+  // Select Parent and Select Child beside them (mitcad#5212,
+  // MainWindowSelectionStep.cpp).
+  registerSelectionStepCommands();
 }
 
 void MainWindow::chooseIdleFilter(int only) {

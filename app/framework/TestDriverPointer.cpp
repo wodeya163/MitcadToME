@@ -132,7 +132,10 @@ const TestDriver::StepSpec kStepSpecs[] = {
     {"click-row", 2, 2, TestDriver::kInputOfTarget},
     {"expect-timeline-hover", 1, 1, TestDriver::kIdle},
     {"expect-timeline-tooltip", 1, 1, TestDriver::kIdle},
-    {"context-menu-logged", 2, 2, TestDriver::kInputOfMain},
+    // An optional third argument: a model command run while the menu is
+    // open, before its entry is chosen (mitcad#4158: the menu's item
+    // deleted under it).
+    {"context-menu-logged", 2, 3, TestDriver::kInputOfMain},
     {"view-context-menu", 3, 3, TestDriver::kInputOfMain},
     {"view-context-menu-logged", 2, 2, TestDriver::kInputOfMain},
     {"view-pointer", 4, 5, TestDriver::kInputOfMain},
@@ -249,12 +252,25 @@ void TestDriver::runPointerStep(const QString& name, const QStringList& a, int l
       fail(line, QStringLiteral("no list named '%1'").arg(a.at(0)));
       return;
     }
-    bool ok = false;
-    const int index = a.at(1).toInt(&ok);
-    const QModelIndex item = ok ? list->model()->index(index, 0) : QModelIndex();
+    // A row from 0, or a tree's row by its path `0/1/2` (mitcad#4647): the
+    // row of its parent's children at each level, the tree's own rows first.
+    QModelIndex item;
+    bool ok = true;
+    const QStringList path = a.at(1).split(QLatin1Char('/'));
+    for (const QString& part : path) {
+      bool number = false;
+      const int index = part.toInt(&number);
+      item = ok && number ? list->model()->index(index, 0, item) : QModelIndex();
+      ok = item.isValid();
+    }
     if (!item.isValid()) { fail(line, QStringLiteral("list '%1' has no row %2").arg(a.at(0), a.at(1))); return; }
     // The rows laid out now: a list just shown lays them out later by itself.
     list->doItemsLayout();
+    // A tree's row brought into view, its parents open.
+    if (path.size() > 1) {
+      list->scrollTo(item);
+      list->doItemsLayout();
+    }
     QWidget* viewport = list->viewport();
     const QPoint local = list->visualRect(item).center();
     const QPoint global = viewport->mapToGlobal(local);
@@ -284,6 +300,19 @@ void TestDriver::runPointerStep(const QString& name, const QStringList& a, int l
       return QToolTip::isVisible() && expected.match(m_waitDetail).hasMatch();
     }, 2, QStringLiteral("timeline tooltip did not show expected feature details"));
   } else if (name == QLatin1String("context-menu-logged")) {
+    // A model command while the menu is open (mitcad#4158): run in the
+    // menu's own loop, as the choice is.
+    const QString during = a.size() > 2 ? a.at(2) : QString();
+    if (!during.isEmpty() && mac::test::active()) {
+      fail(line, QStringLiteral("context-menu-logged with a model command requires the Qt frontend"));
+      return;
+    }
+    // keep-open (mitcad#5007): the menu stays open for the next steps
+    // (expect-popup-entries, popup, key Escape).
+    if (a.at(1) == QStringLiteral("keep-open") && mac::test::active()) {
+      fail(line, QStringLiteral("context-menu-logged keep-open requires the Qt frontend"));
+      return;
+    }
     QRegularExpression re;
     if (!regex(a.at(0), re)) return;
     const auto at = std::make_shared<QPoint>();
@@ -305,7 +334,7 @@ void TestDriver::runPointerStep(const QString& name, const QStringList& a, int l
       return *receiver && (*receiver)->isVisible() && (*receiver)->isEnabled() &&
           (*receiver)->visibleRegion().contains((*receiver)->mapFrom(*window, local));
     }, 6, QStringLiteral("no visible widget at the logged context-menu point '%1'").arg(a.at(0)),
-    [this, at, receiver, window, logged, choice = a.at(1), line] {
+    [this, at, receiver, window, logged, choice = a.at(1), during, line] {
       const auto open = [this, at, receiver, window, logged, line] {
         if (!*receiver || !*window || !m_main) {
           fail(line, QStringLiteral("the context-menu target was destroyed")); return;
@@ -346,6 +375,12 @@ void TestDriver::runPointerStep(const QString& name, const QStringList& a, int l
         // execMenu owns a nested loop. Its following queued step chooses
         // the real visible QMenu in that loop, as ordinary popup input does.
         queue(open);
+        if (!during.isEmpty()) {
+          queue([this, during, line] { run(Step{line, {}, QStringLiteral("model-command"), {during}}); });
+        }
+        if (choice == QStringLiteral("keep-open")) {
+          return;
+        }
         queue([this, choice, line] {
           run(Step{line, {}, choice == QStringLiteral("cancel") ? QStringLiteral("key") : QStringLiteral("popup"),
                    {choice == QStringLiteral("cancel") ? QStringLiteral("Escape") : choice}});

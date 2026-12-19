@@ -19,8 +19,19 @@
 
 use std::collections::HashMap;
 
-use crate::references::{Linker, Referenced, split_variants};
+use crate::references::{Linker, Named, Referenced, split_variants};
 use crate::{ImportKernel, Importer};
+
+/// A trace line with the time (`MITCAD_IMPORT_TRACE`), for the steps that
+/// fill the components of other documents before the replay (mitcad#4857:
+/// they took most of an import of a design with ten linked documents).
+macro_rules! trace {
+    ($($arg:tt)*) => {
+        if crate::tracing() {
+            eprintln!("import: [{:.2}] {}", crate::trace_clock(), format!($($arg)*));
+        }
+    };
+}
 
 impl<K: ImportKernel> Importer<'_, K> {
     /// Fills the components of other documents from `sources` and puts the
@@ -48,10 +59,31 @@ impl<K: ImportKernel> Importer<'_, K> {
     fn fill_references_from(&mut self, sources: &HashMap<String, Referenced<'_, K>>) {
         // Occurrences the captured positions arrange differently inside
         // get components of their own, each filled with its own copy.
-        for (of, made) in split_variants(self.doc, &mut self.report, sources) {
-            self.components.add_inserted_copy(of, made);
+        trace!("filling the components of other documents");
+        let variants = split_variants(self.doc, &mut self.report, sources);
+        for (of, made) in &variants {
+            self.components.add_inserted_copy(*of, *made);
         }
+        trace!("components of other documents split by their variants");
         let mut linker = Linker::default();
+        // Each such component is filled from the first one's copy, and the
+        // copies made inside copies copy only what must differ: what
+        // nothing makes differ stays shared, its features evaluated once
+        // (mitcad#4905).
+        linker.share_below(Named::of_items(self.dump.timeline_items()), &variants);
+        // Where the file has the design's own occurrences above the
+        // positions inside after each item of the timeline, where it
+        // records them, and where its joints are (mitcad#4025): the
+        // positions inside are read relative to them at their captured
+        // position's point, and come in there while the file leaves them
+        // where they are and no joint comes. Read before the fills, whose
+        // copies share the components the positions place alike on every
+        // path, read so too (mitcad#5174).
+        if !self.report.components.positions_inside.is_empty() {
+            let outer = self.outer_steps();
+            linker.set_outer(outer);
+            trace!("the placements above the positions inside read");
+        }
         let mut documents: Vec<String> = Vec::new();
         for i in &self.report.components.inserted {
             if !documents.contains(&i.document) {
@@ -64,6 +96,7 @@ impl<K: ImportKernel> Importer<'_, K> {
             }
             if let Some(source) = sources.get(&document) {
                 linker.fill(self.doc, &mut self.report, &document, source);
+                trace!("components of {document} filled");
             }
         }
         if self.abandoned() {
@@ -76,7 +109,8 @@ impl<K: ImportKernel> Importer<'_, K> {
         }
         // Components placed several times inside a copy, whose occurrences
         // the design arranges differently, get a copy each.
-        linker.separate(self.doc, &mut self.report);
+        let separated = linker.separate(self.doc, &mut self.report);
+        trace!("{separated} components inside copies made unique");
         if self.abandoned() {
             return;
         }
@@ -84,6 +118,10 @@ impl<K: ImportKernel> Importer<'_, K> {
         // The occurrences inside start where the design's captured
         // positions leave them.
         let last = linker.plan(self.doc, &self.report);
+        trace!(
+            "the positions inside planned: {} occurrences to place",
+            last.len()
+        );
         // (Every placement the positions gave them, for the items between.)
         for (index, occurrence, local) in linker.trail() {
             let stored = self
@@ -93,19 +131,22 @@ impl<K: ImportKernel> Importer<'_, K> {
                 .map_or(mitcad_model::Transform::IDENTITY, |o| o.transform);
             self.captures.add_inside(occurrence, stored, index, local);
         }
-        for (_, occurrence, local) in last {
-            if self.abandoned() {
-                return;
-            }
-            let moved = self.doc.set_occurrence_transform(occurrence, local, false);
-            self.tick();
-            if let Err(e) = moved {
-                let name = self.doc.assembly().occurrence_name(occurrence);
-                self.report
-                    .warnings
-                    .push(format!("{name}: its captured position: {e}"));
-            }
+        if self.abandoned() {
+            return;
         }
+        // All in one step (mitcad#4857): one at a time, each move checked
+        // and recomputed the whole design with every filled component, some
+        // 300 times for a design with ten documents.
+        let moves: Vec<_> = last.iter().map(|(_, o, local)| (*o, *local)).collect();
+        let refused = self.doc.set_occurrence_transforms(&moves);
+        self.tick();
+        for (occurrence, e) in refused {
+            let name = self.doc.assembly().occurrence_name(occurrence);
+            self.report
+                .warnings
+                .push(format!("{name}: its captured position: {e}"));
+        }
+        trace!("the occurrences inside placed");
         // (The grounded ones the paths through the copies place otherwise
         // stay where their documents have them through the timeline, so
         // that the copied documents' joints on them hold; they move after
@@ -130,6 +171,11 @@ impl<K: ImportKernel> Importer<'_, K> {
         }
         self.doc.set_import_scopes(scopes.clone());
         self.find_contexts(&scopes, &mut linker);
+        trace!("the contexts of the filled components found");
+        // How often the documents' features are evaluated now that every
+        // copy is made, and why the copies that do not share them copy
+        // them (mitcad#4979).
+        linker.trace_evaluations(self.doc, &self.report);
         if self.abandoned() {
             return;
         }
@@ -162,8 +208,52 @@ impl<K: ImportKernel> Importer<'_, K> {
         self.linker = Some(linker);
     }
 
+    /// Where the file has the design's own occurrences on the paths of the
+    /// positions inside after each item of the timeline, and where its
+    /// joints are ([`Linker::set_outer`]).
+    fn outer_steps(&self) -> crate::references::Outer {
+        let items = self.dump.timeline_items();
+        let indices: Vec<i64> = items.iter().filter_map(|i| i.index).collect();
+        let mut outer = crate::references::Outer {
+            joints: items
+                .iter()
+                .filter(|i| i.object_type() == Some("Joint"))
+                .filter_map(|i| i.index)
+                .collect(),
+            ..Default::default()
+        };
+        let a = self.doc.assembly();
+        for p in &self.report.components.positions_inside {
+            if p.index == crate::references::INSIDE_PLACEMENTS_INDEX {
+                continue;
+            }
+            for o in &p.outer {
+                if outer.placements.contains_key(o) {
+                    continue;
+                }
+                let steps = indices
+                    .iter()
+                    .filter_map(|&i| Some((i, self.captures.placement_after(a, *o, i)?)))
+                    .collect();
+                outer.placements.insert(*o, steps);
+            }
+        }
+        outer
+    }
+
+    /// The positions inside the filled components of the design's captured
+    /// position at timeline index `index` (named `name`), placed where the
+    /// replay is ([`Linker::place_at`], mitcad#4025).
+    pub fn place_inside_at(&mut self, index: i64, name: Option<&str>) {
+        if let Some(linker) = self.linker.as_mut() {
+            linker.place_at(self.doc, index, name);
+        }
+    }
+
     /// The captured positions inside the filled components come in as
-    /// features; the document's body view is the whole one again.
+    /// features (those [`Importer::place_inside_at`] did not place at their
+    /// point of the timeline); the document's body view is the whole one
+    /// again.
     pub(crate) fn finish_references(&mut self) {
         if let Some(linker) = self.linker.take() {
             self.report.components.link = linker.finish(self.doc, &mut self.report);

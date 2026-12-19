@@ -11,19 +11,30 @@
 //   failure is about); open faces of two bodies, or of another body than
 //   the side's edges, name First Open Edges Of; one body per side passes.
 // - Surface Loft: a chain of a body's edges as the first or last section
-//   offers Free and Perpendicular to Face, no point condition; a point's
+//   offers Free, Tangent to Face (mitcad#4438, GitHub mitcad/Mitcad#1517)
+//   and Perpendicular to Face, both of these with a Face, no point
+//   condition; Tangent to Face is Free again once the sections are sketch
+//   curves, and a face section's Tangent keeps its label and no Face; a point's
 //   Point Sharp and Point Tangent stay offered at a point, a profile's and a
 //   face's choices as before. A Point Tangent chosen while the panel offered
 //   it at an edge (0.83.0) is set back to Free once the sections are
 //   edges; a condition the section takes stays, and a point's ends, which
 //   have no Free, are left as they are.
+// - Blend Surface between two simple surfaces (mitcad#4096, GitHub
+//   mitcad/Mitcad#1389): an open edge of each one-face surface selected
+//   before the command, in either order, goes to a side of its own as that
+//   single edge.
 #include "UnitTests.hpp"
 #include "commands/BlendSides.hpp"
 #include "commands/LoftEnds.hpp"
 #include "framework/Command.hpp"
 
+#include <array>
 #include <cstdio>
+#include <utility>
 
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 
@@ -181,7 +192,21 @@ void loftEndTests() {
     CHECK(!offers(edges, last, QStringLiteral("point_tangent")));
     CHECK(!offers(edges, last, QStringLiteral("point_sharp")));
     CHECK(!offers(edges, last, QStringLiteral("direction")));
-    CHECK(loftEndChoices(edges, last).size() == 2);
+    CHECK(!offers(edges, last, QStringLiteral("smooth")));
+    // Tangent to Face (mitcad#4438): Free, Tangent to Face and
+    // Perpendicular to Face, in that order.
+    const auto& choices = loftEndChoices(edges, last);
+    CHECK(choices.size() == 3);
+    if (choices.size() == 3) {
+      CHECK(choices[0].first == QStringLiteral("free") && choices[0].second == QStringLiteral("Free"));
+      CHECK(choices[1].first == QStringLiteral("tangent") && choices[1].second == QStringLiteral("Tangent to Face"));
+      CHECK(choices[2].first == QStringLiteral("perpendicular") &&
+            choices[2].second == QStringLiteral("Perpendicular to Face"));
+    }
+    // Both take a Face at a chain of edges; Free none.
+    CHECK(loftEndTakesFace(edges, last, QStringLiteral("tangent")));
+    CHECK(loftEndTakesFace(edges, last, QStringLiteral("perpendicular")));
+    CHECK(!loftEndTakesFace(edges, last, QStringLiteral("free")));
   }
   // Point Tangent at both ends, as the panel offered it there: Free again.
   edges.setChoice(start, QStringLiteral("point_tangent"));
@@ -193,6 +218,22 @@ void loftEndTests() {
   edges.setChoice(end, QStringLiteral("perpendicular"));
   settleLoftEnds(edges);
   CHECK(edges.choice(end) == QStringLiteral("perpendicular"));
+  // So does Tangent to Face (mitcad#4438); once the sections are sketch
+  // curves, which take no tangent, it is Free again.
+  CommandState tangent;
+  tangent.setItems(QStringLiteral("sections"), {edge(QStringLiteral("F2.b0"), QStringLiteral("E1")),
+                                                edge(QStringLiteral("F3.b0"), QStringLiteral("E2"))});
+  tangent.setChoice(start, QStringLiteral("tangent"));
+  tangent.setChoice(end, QStringLiteral("tangent"));
+  settleLoftEnds(tangent);
+  CHECK(tangent.choice(start) == QStringLiteral("tangent"));
+  CHECK(tangent.choice(end) == QStringLiteral("tangent"));
+  tangent.setItems(QStringLiteral("sections"),
+                   {{SelectKind::SketchCurve, QStringLiteral("F4"), QStringLiteral("c1"), QStringLiteral("line")},
+                    {SelectKind::SketchCurve, QStringLiteral("F5"), QStringLiteral("c1"), QStringLiteral("line")}});
+  settleLoftEnds(tangent);
+  CHECK(tangent.choice(start) == QStringLiteral("free"));
+  CHECK(tangent.choice(end) == QStringLiteral("free"));
 
   // A point first, edges last: the point keeps its own conditions.
   CommandState point;
@@ -207,6 +248,11 @@ void loftEndTests() {
   settleLoftEnds(point);
   CHECK(point.choice(start) == QStringLiteral("point_tangent"));
   CHECK(point.choice(end) == QStringLiteral("free"));
+  // A point's end left Free (a loaded loft's sharp tip, or the default
+  // before the point was picked): Point Sharp, which it offers (mitcad#4290).
+  point.setChoice(start, QStringLiteral("free"));
+  settleLoftEnds(point);
+  CHECK(point.choice(start) == QStringLiteral("point_sharp"));
 
   // Profiles and faces as before.
   CommandState profiles;
@@ -218,8 +264,48 @@ void loftEndTests() {
   CHECK(offers(profiles, true, QStringLiteral("tangent")));
   CHECK(offers(profiles, true, QStringLiteral("smooth")));
   CHECK(loftEndChoices(profiles, true).size() == 4);
+  // A face section's Tangent keeps its label and takes no Face (mitcad#4438).
+  for (const auto& choice : loftEndChoices(profiles, true)) {
+    if (choice.first == QStringLiteral("tangent")) {
+      CHECK(choice.second == QStringLiteral("Tangent"));
+    }
+  }
+  CHECK(!loftEndTakesFace(profiles, true, QStringLiteral("tangent")));
+  CHECK(loftEndTakesFace(profiles, true, QStringLiteral("perpendicular")));
   const CommandState none;
   CHECK(loftEndChoices(none, false).size() == 3);
+}
+
+// An open edge of a one-face surface as the view names it (mitcad#4096):
+// its opening and its middle.
+SelectionItem openEdge(const QString& body, const QString& face, const std::array<double, 3>& middle) {
+  return mitcad::freeEdgeItem(body, QJsonObject{{QStringLiteral("faces"), QJsonArray{face}}}, middle);
+}
+
+void openEdgeTests() {
+  // Two simple surfaces apart (GitHub mitcad/Mitcad#1389): an open edge of
+  // each selected before Blend Surface, in either order, goes to a side of
+  // its own, as single free edges, and each side is one body's.
+  const SelectionItem first = openEdge(QStringLiteral("F2.b0"), QStringLiteral("F2:side(c1)"), {20.0, 0.0, 5.0});
+  const SelectionItem second = openEdge(QStringLiteral("F4.b0"), QStringLiteral("F4:side(c1)"), {40.0, 0.0, 5.0});
+  CHECK(mitcad::isFreeEdge(first) && mitcad::isFreeEdge(second));
+  const std::array<std::pair<SelectionItem, SelectionItem>, 2> orders = {std::pair{first, second},
+                                                                         std::pair{second, first}};
+  for (const auto& [a, b] : orders) {
+    CommandState state;
+    state.setItems(kFirst, {a, b});
+    splitBlendPreselection(state);
+    CHECK(state.items(kFirst).size() == 1);
+    CHECK(state.items(kFirst).first().owner == a.owner);
+    CHECK(state.items(kFirst).first().name == a.name);
+    CHECK(state.items(kSecond).size() == 1);
+    CHECK(state.items(kSecond).first().owner == b.owner);
+    CHECK(state.items(kSecond).first().name == b.name);
+    Built result;
+    CHECK(blendSideOfOneBody(state, QStringLiteral("from"), result));
+    CHECK(blendSideOfOneBody(state, QStringLiteral("to"), result));
+    CHECK(result.error.isEmpty());
+  }
 }
 
 } // namespace
@@ -229,6 +315,7 @@ int blendSidesTests() {
   preselectionTests();
   mixedSideTests();
   loftEndTests();
+  openEdgeTests();
   return failures;
 }
 MITCAD_UNIT_TEST(blendSidesTests);

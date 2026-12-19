@@ -172,6 +172,7 @@ fn without_a_face_the_sketch_plane_is_the_start() {
         around_angle: None,
         rotation_angle: None,
         taper_angle: None,
+        more_faces: Vec::new(),
     }))
     .unwrap();
     assert_eq!(
@@ -850,4 +851,309 @@ fn a_taper_reaches_every_kind_of_emboss() {
         panic!("an emboss");
     };
     assert!(made.taper_angle.is_some());
+}
+
+// Several faces, New Body and New Component (mitcad#4633).
+
+/// The block's top (F2:end) and one of its sides, two faces of Body1 that
+/// share an edge.
+fn top_and_side(b: &crate::test_support::Block) -> (String, String) {
+    let top = format!("F2:end({})", b.region);
+    let side = faces(&b.doc, b.body)
+        .into_iter()
+        .find(|f| f.starts_with("F2:side("))
+        .expect("a side face");
+    (top, side)
+}
+
+/// mitcad#4633: a profile across the edge between two faces of a body.
+/// `more_faces` hands both faces to the kernel's projection together,
+/// raised or sunk; the definition keeps them, a saved design reads them
+/// back, an edit gives them back, and a single `face` stays as it was.
+#[test]
+fn a_profile_across_two_faces_is_projected_onto_both() {
+    let mut b = block();
+    let (top, side) = top_and_side(&b);
+    // Sketch2 (F3) on XY: a square over the block's corner.
+    let (sketch, region) = rectangle(&mut b.doc, SketchPlane::Xy, [-5.0, 10.0], [10.0, 10.0]);
+    let mut both = emboss(sketch, &region, Some((b.body, &top)), 1.0, "raise");
+    both["more_faces"] = json!([side]);
+    let uid = b.doc.add_feature(&def(both.clone()), None).unwrap().uid;
+    assert_eq!(status(&b.doc, uid), FeatureStatus::Ok);
+    assert_eq!(
+        last_spec(&b.doc),
+        format!("project F4 onto {top} + {side} along 0 0 1 by 1")
+    );
+    let raised = history(&b.doc, b.body);
+    assert!(raised.starts_with("join(prism(F2:0..20),"), "{raised}");
+    let FeatureDef::Emboss(made) = &b.doc.feature(uid).unwrap().def else {
+        panic!("an emboss");
+    };
+    assert_eq!(made.more_faces.len(), 1);
+    assert_eq!(made.more_faces[0].to_string(), side);
+    // Several faces imply the projection: neither flag is written.
+    assert!(!made.projection && made.direction.is_none());
+    let saved = b.doc.to_json();
+    assert!(saved.contains("\"more_faces\""), "{saved}");
+    assert!(
+        !saved.contains("\"projection\"") && !saved.contains("\"direction\""),
+        "{saved}"
+    );
+    let loaded = Document::from_json(&saved, MockKernel::default()).unwrap();
+    assert_eq!(loaded.to_json(), saved);
+    let FeatureDef::Emboss(read) = &loaded.feature(uid).unwrap().def else {
+        panic!("an emboss");
+    };
+    assert_eq!(read.more_faces, made.more_faces);
+
+    // Sunk: into the material, cut.
+    b.doc
+        .edit_feature(
+            uid,
+            &def({
+                let mut sunk = both.clone();
+                sunk["mode"] = json!("sink");
+                sunk
+            }),
+        )
+        .unwrap();
+    assert_eq!(status(&b.doc, uid), FeatureStatus::Ok);
+    assert_eq!(
+        last_spec(&b.doc),
+        format!("project F4 onto {top} + {side} along 0 0 1 by -1")
+    );
+    assert!(history(&b.doc, b.body).starts_with("cut("));
+
+    // The kernel's refusal names every face.
+    b.doc.kernel().fail.borrow_mut().insert("projected_emboss");
+    let mut deeper = both.clone();
+    deeper["depth"] = json!(1.5);
+    b.doc.edit_feature(uid, &def(deeper)).unwrap();
+    let refused = error(&b.doc, uid);
+    assert!(
+        refused.contains(&format!("to project onto faces {top}, {side}: ")),
+        "{refused}"
+    );
+    b.doc.kernel().fail.borrow_mut().clear();
+
+    // One face, as before: the top alone is extruded from (a planar face),
+    // and no `more_faces` is written.
+    b.doc
+        .edit_feature(
+            uid,
+            &def(emboss(sketch, &region, Some((b.body, &top)), 1.0, "raise")),
+        )
+        .unwrap();
+    assert!(
+        last_spec(&b.doc).starts_with("extrude F4"),
+        "{}",
+        last_spec(&b.doc)
+    );
+    assert!(!b.doc.to_json().contains("\"more_faces\""));
+}
+
+/// mitcad#4633: the further faces are checked as the face is: each once,
+/// of features before the emboss, and only with a face.
+#[test]
+fn more_faces_are_refused_twice_or_without_a_face() {
+    let mut b = block();
+    let (top, _) = top_and_side(&b);
+    let (sketch, region) = rectangle(&mut b.doc, SketchPlane::Xy, [10.0, 10.0], [10.0, 5.0]);
+    let mut twice = emboss(sketch, &region, Some((b.body, &top)), 1.0, "raise");
+    twice["more_faces"] = json!([top]);
+    let twice = b
+        .doc
+        .add_feature(&def(twice), None)
+        .unwrap_err()
+        .to_string();
+    assert!(twice.contains("listed more than once"), "{twice}");
+    let mut later = emboss(sketch, &region, Some((b.body, &top)), 1.0, "raise");
+    later["more_faces"] = json!(["F9:end(r{c1})"]);
+    let later = b
+        .doc
+        .add_feature(&def(later), None)
+        .unwrap_err()
+        .to_string();
+    assert!(later.contains("F9"), "{later}");
+    let mut faceless = emboss(sketch, &region, None, 1.0, "raise");
+    faceless["more_faces"] = json!([top]);
+    let faceless = b
+        .doc
+        .add_feature(&def(faceless), None)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        faceless.contains("needs the face to project the profiles onto"),
+        "{faceless}"
+    );
+}
+
+/// mitcad#4633: New Body and New Component raise the profiles as Raise
+/// does and make the raised shape a body of its own, in a new component
+/// for New Component; the face's body is left as it is. Listed bodies are
+/// refused, as for any new body.
+#[test]
+fn new_body_and_new_component_leave_the_face_body_as_it_is() {
+    let mut b = block();
+    let (top, side) = top_and_side(&b);
+    let (sketch, region) = rectangle(&mut b.doc, SketchPlane::Xy, [10.0, 10.0], [10.0, 5.0]);
+    let uid = b
+        .doc
+        .add_feature(
+            &def(emboss(
+                sketch,
+                &region,
+                Some((b.body, &top)),
+                2.0,
+                "new_body",
+            )),
+            None,
+        )
+        .unwrap()
+        .uid;
+    assert_eq!(status(&b.doc, uid), FeatureStatus::Ok);
+    // Out of the material, as a raise.
+    assert!(
+        last_spec(&b.doc).starts_with("extrude F4 along [0.0, 0.0, 1.0]"),
+        "{}",
+        last_spec(&b.doc)
+    );
+    assert_eq!(history(&b.doc, b.body), "prism(F2:0..20)");
+    let made = BodyUid::new(uid, 0);
+    assert!(b.doc.body_shape(made).is_some());
+    assert_eq!(
+        b.doc.body_component(made),
+        Some(crate::ids::ComponentUid::ROOT)
+    );
+    let FeatureDef::Emboss(def_made) = &b.doc.feature(uid).unwrap().def else {
+        panic!("an emboss");
+    };
+    assert_eq!(def_made.mode, EmbossMode::NewBody);
+    assert_eq!(
+        serde_json::to_value(def_made.mode).unwrap(),
+        json!("new_body")
+    );
+
+    // Projected onto two faces, a new component.
+    let mut component = emboss(sketch, &region, Some((b.body, &top)), 2.0, "new_component");
+    component["more_faces"] = json!([side]);
+    b.doc.edit_feature(uid, &def(component)).unwrap();
+    assert_eq!(status(&b.doc, uid), FeatureStatus::Ok);
+    assert_eq!(
+        last_spec(&b.doc),
+        format!("project F4 onto {top} + {side} along 0 0 1 by 2")
+    );
+    assert_eq!(history(&b.doc, b.body), "prism(F2:0..20)");
+    let placed = b.doc.body_component(made).expect("the new body");
+    assert!(!placed.is_root());
+    assert_eq!(
+        b.doc.body_component(b.body),
+        Some(crate::ids::ComponentUid::ROOT)
+    );
+
+    // Bodies to join or cut have no place in a new body.
+    let mut listed = emboss(sketch, &region, Some((b.body, &top)), 2.0, "new_body");
+    listed["participants"] = json!([b.body]);
+    let listed = b
+        .doc
+        .add_feature(&def(listed), None)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        listed.contains("a new body has no participant bodies"),
+        "{listed}"
+    );
+}
+
+/// A block whose side the mock takes for a cone of half angle 30 degrees
+/// with its apex at (0, 0, -20) and its axis tilted by `tilt` from +Z
+/// towards -Y, and a 10 x 6 rectangle on XZ (normal +Y, through the
+/// origin) above the apex: the block, the side, the sketch and its region
+/// (mitcad#5404).
+fn tilted_cone(tilt: f64) -> (crate::test_support::Block, String, FeatureUid, RegionKey) {
+    let mut b = block();
+    let (_, side) = top_and_side(&b);
+    b.doc.kernel().face_cones.borrow_mut().insert(
+        side.clone(),
+        crate::ConeFace {
+            apex: [0.0, 0.0, -20.0],
+            axis: [0.0, -tilt.sin(), tilt.cos()],
+            half_angle: std::f64::consts::FRAC_PI_6,
+            internal: false,
+        },
+    );
+    let (sketch, region) = rectangle(&mut b.doc, SketchPlane::Xz, [-5.0, -16.0], [10.0, 6.0]);
+    (b, side, sketch, region)
+}
+
+/// mitcad#5404: a sketch on a plane tangent to a cone (the axis tilted by
+/// the half angle, so XZ touches the cone along the generator through the
+/// origin) is wrapped onto it by Emboss and by Extrude's wrap: its origin
+/// 20 cos 30 up the axis, where the cone's radius is 10; a plane at
+/// another slant is refused in words.
+#[test]
+fn a_sketch_tangent_to_a_cone_is_wrapped_onto_it() {
+    let (mut b, side, sketch, region) = tilted_cone(std::f64::consts::FRAC_PI_6);
+    let uid = b
+        .doc
+        .add_feature(
+            &def(emboss(sketch, &region, Some((b.body, &side)), 1.5, "raise")),
+            None,
+        )
+        .unwrap()
+        .uid;
+    assert_eq!(status(&b.doc, uid), FeatureStatus::Ok);
+    let spec = last_spec(&b.doc);
+    assert!(spec.starts_with("wrap F4 about 0 0 -20 along "), "{spec}");
+    let radius: f64 = spec
+        .split(" radius ")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|r| r.parse().ok())
+        .expect("a radius");
+    assert!((radius - 10.0).abs() < 1e-9, "{spec}");
+    assert!(
+        history(&b.doc, b.body).contains("wrap(F4:"),
+        "{}",
+        history(&b.doc, b.body)
+    );
+
+    // Extrude's wrap shares the wrap.
+    let (mut b, side, sketch, region) = tilted_cone(std::f64::consts::FRAC_PI_6);
+    let profiles = json!([{"sketch": sketch, "region": region}]);
+    let wrapped = b
+        .doc
+        .add_feature(
+            &def(json!({"type": "extrude", "profiles": profiles,
+                        "extent": {"type": "distance", "distance": 1.0},
+                        "operation": "join", "wrap": {"body": b.body, "face": side}})),
+            None,
+        )
+        .unwrap()
+        .uid;
+    assert_eq!(status(&b.doc, wrapped), FeatureStatus::Ok);
+    assert!(
+        last_spec(&b.doc).starts_with("wrap F4 about 0 0 -20"),
+        "{}",
+        last_spec(&b.doc)
+    );
+
+    // At 45 degrees the plane cuts the cone of 30: neither parallel to its
+    // axis nor tangent to it.
+    let (mut b, side, sketch, region) = tilted_cone(std::f64::consts::FRAC_PI_4);
+    let uid = b
+        .doc
+        .add_feature(
+            &def(emboss(sketch, &region, Some((b.body, &side)), 1.5, "raise")),
+            None,
+        )
+        .unwrap()
+        .uid;
+    assert!(
+        error(&b.doc, uid).contains(
+            "the sketch plane must be parallel to the cone's axis or tangent to the cone"
+        ),
+        "{}",
+        error(&b.doc, uid)
+    );
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! The BUILD tab's planning (mitcad#375; `commands.md`, "BUILD: profile
+//! The BUILD tab's planning (mitcad#375; `reference/build.md`, "BUILD: profile
 //! assemblies"), a crate of its own above `mitcad-model` (mitcad#777):
 //! placing, editing, connecting, panels and removing (`place.rs`,
 //! `connect.rs`), timber members, joinery, spacing sets, frames and
@@ -52,6 +52,16 @@ pub(crate) mod end_cap;
 pub(crate) mod panel_joint;
 // Sheets in the cut list, wood grain (mitcad#2604).
 pub(crate) mod wood_list;
+// Mount Component: any component on a profile, its holes cut into the
+// profile (mitcad#4345).
+pub(crate) mod mount;
+// A mount dissolved into separate features (mitcad#4578).
+pub(crate) mod mount_dissolve;
+// What a mount's timeline cell holds: its component's setup, a copy's
+// features (mitcad#4578).
+pub(crate) mod mount_cell;
+// A shaft mounted into a hole (mitcad#4605).
+pub(crate) mod mount_shaft;
 
 // What the design file keeps of BUILD: the sources, the records and the
 // libraries' `build` blocks (mitcad#777).
@@ -99,6 +109,26 @@ pub use end_cap::{CapAt, CapInfo, CapMade, EndCapBuild, EndCapInput};
 pub use panel_joint::{Growth, PanelJointBuild, PanelJointInput, PanelJointKind, PanelJointPlan};
 // Sheets in the cut list, wood grain (mitcad#2604).
 pub use wood_list::{BOARD_FEET_PER_CUBIC_METRE, Grain, SheetRow, grain_of};
+// Mount Component (mitcad#4345).
+pub use mount::{
+    BuildMountHole, BuildMountInput, BuildMountPlan, HardwareInput, HoleDepth, MountBuild, Mounted,
+    OutOfDate, PARTS_LIBRARY, PARTS_URL, ProfileHole, ProfileHoleInput, RepeatInput, SCREW_LENGTHS,
+    Screw, plan_json as mount_plan_json, screw_length, screw_size_for,
+};
+// Mount Component's Rivet nut holes (mitcad#4373).
+pub use mount::{MountRivetNut, RivetNutInput};
+pub use mount::{MountSetupPicks, plan_move as mount_plan_move};
+// A mount dissolved (mitcad#4578).
+pub use mount_dissolve::{MountDissolveBuild, MountDissolved};
+// What a mount's timeline cell holds (mitcad#4578).
+pub use mount_cell::{MountFold, mount_folds};
+// The places of a repeat's copies, for Mount Component's preview (mitcad#4606).
+pub use mount::repeat_plans as mount_repeat_plans;
+// A shaft mounted into a hole (mitcad#4605).
+pub use mount_shaft::{
+    BuildMountShaftInput, MountShaftBuild, SHAFT_CLEARANCE, SHAFT_KIND, ShaftHoleInput, ShaftJoint,
+    ShaftPlan, is_shaft_mount, shaft_plan_json, shaft_plan_move,
+};
 
 // The document's BUILD methods (mitcad#777).
 pub use connect::{ConnectBuild, SetMembersBuild};
@@ -154,6 +184,12 @@ pub mod prelude {
     pub use super::end_cap::EndCapBuild;
     // Panel joints (mitcad#2604).
     pub use super::panel_joint::PanelJointBuild;
+    // Mount Component (mitcad#4345).
+    pub use super::mount::MountBuild;
+    // A mount dissolved (mitcad#4578).
+    pub use super::mount_dissolve::MountDissolveBuild;
+    // A shaft mounted into a hole (mitcad#4605).
+    pub use super::mount_shaft::MountShaftBuild;
 }
 
 /// Items other Mitcad crates use; not part of this crate's API.

@@ -12,6 +12,41 @@ use super::template::ImageKind;
 use mitcad_model::appearance::ImageData;
 use mitcad_model::drawing::annotate_def::AnnotationColor;
 
+/// The widths of a drawing's three line classes, mm (mitcad#4683, Drawing
+/// settings' Line Widths): narrow, wide and extra wide. The hatching's and
+/// the frame's widths are not among them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LineWidths {
+    pub thin: f64,
+    pub thick: f64,
+    pub extra_thick: f64,
+}
+
+impl LineWidths {
+    /// ISO 128's 0.35 series: 0.18, 0.35 and 0.7 mm, every drawing's
+    /// until it chooses others.
+    pub const ISO_128: Self = Self::of(mitcad_model::drawing::def::ISO_128_LINE_WIDTHS);
+
+    const fn of(widths: [f64; 3]) -> Self {
+        Self {
+            thin: widths[0],
+            thick: widths[1],
+            extra_thick: widths[2],
+        }
+    }
+
+    /// A drawing's Line Widths as its Drawing settings give them.
+    pub fn of_drawing(defaults: &mitcad_model::drawing::def::DrawingDefaults) -> Self {
+        Self::of(defaults.line_widths())
+    }
+}
+
+impl Default for LineWidths {
+    fn default() -> Self {
+        Self::ISO_128
+    }
+}
+
 /// The kinds of line (ISO 128-2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pen {
@@ -67,21 +102,31 @@ impl Pen {
         Self::PhantomExtraThick,
     ];
 
-    /// The line width, mm: ISO 128's 0.35 series (mitcad#1112), wide
+    /// The line width, mm, by ISO 128's 0.35 series (mitcad#1112), wide
     /// lines twice as wide as narrow ones and extra wide ones twice as wide
     /// as wide ones (narrow, wide, extra wide at 1:2:4; the extra wide line
-    /// mitcad#1402). The one table of widths: the PDF and SVG writers take
-    /// them from here and the application's sheet from the drawing query
-    /// (`pens`).
+    /// mitcad#1402): [`Pen::width_in`] with [`LineWidths::ISO_128`], what
+    /// a drawing without Line Widths of its own draws.
     pub fn width(self) -> f64 {
+        self.width_in(&LineWidths::ISO_128)
+    }
+
+    /// The line width, mm, with a drawing's Line Widths (mitcad#4683):
+    /// every pen of a width class takes its width (narrow: Thin, Hidden,
+    /// Chain, Phantom; wide and extra wide with their dashed, long dash
+    /// dotted and long dash double dotted forms), while the hatching's and
+    /// the frame's stay. The one table of widths: the PDF, SVG and DXF
+    /// writers take them from here with the sheet's [`Sheet::widths`], and
+    /// the application's sheet from the drawing query (`pens`).
+    pub fn width_in(self, widths: &LineWidths) -> f64 {
         match self {
-            Self::Thick | Self::DashedThick | Self::ChainThick | Self::PhantomThick => 0.35,
+            Self::Thick | Self::DashedThick | Self::ChainThick | Self::PhantomThick => widths.thick,
             Self::ExtraThick
             | Self::DashedExtraThick
             | Self::ChainExtraThick
-            | Self::PhantomExtraThick => 0.7,
+            | Self::PhantomExtraThick => widths.extra_thick,
             // ISO 128 draws hidden outlines with the narrow line.
-            Self::Thin | Self::Chain | Self::Hidden | Self::Phantom => 0.18,
+            Self::Thin | Self::Chain | Self::Hidden | Self::Phantom => widths.thin,
             Self::Hatch => 0.13,
             Self::Frame => 0.5,
         }
@@ -162,6 +207,12 @@ pub enum Anchor {
     End,
 }
 
+/// A text's letters (mitcad#5247): regular, bold, italic or both, as the
+/// DXF writer takes them too. Bold letters are wider ([`text_width_in`]);
+/// the PDF and SVG writers take Helvetica's bold and oblique faces for
+/// them. Every text but a table's styled header is regular.
+pub use mitcad_dxf::TextFace;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
     Line {
@@ -194,13 +245,16 @@ pub enum Item {
         paint: Gradient,
     },
     /// `height` is the height of capitals (ISO 3098's h), `angle` the
-    /// baseline's direction (radians), `at` the anchor on the baseline.
+    /// baseline's direction (radians), `at` the anchor on the baseline,
+    /// `face` its letters (mitcad#5247: regular but for a table's styled
+    /// headers).
     Text {
         at: P2,
         height: f64,
         angle: f64,
         anchor: Anchor,
         text: String,
+        face: TextFace,
     },
     /// An image (a title block's logo, mitcad#1625) stretched over its box:
     /// `at` its lower left corner, `size` its width and height, the box
@@ -249,12 +303,26 @@ impl Group {
         anchor: Anchor,
         text: impl Into<String>,
     ) {
+        self.styled_text(at, height, angle, anchor, text, TextFace::default());
+    }
+
+    /// A text in its own face (mitcad#5247).
+    pub fn styled_text(
+        &mut self,
+        at: P2,
+        height: f64,
+        angle: f64,
+        anchor: Anchor,
+        text: impl Into<String>,
+        face: TextFace,
+    ) {
         self.items.push(Item::Text {
             at,
             height,
             angle,
             anchor,
             text: text.into(),
+            face,
         });
     }
 
@@ -275,6 +343,9 @@ pub struct Sheet {
     pub height: f64,
     pub title: String,
     pub groups: Vec<Group>,
+    /// Its drawing's Line Widths (mitcad#4683): the widths its pens are
+    /// written with ([`Pen::width_in`]).
+    pub widths: LineWidths,
 }
 
 impl Sheet {
@@ -306,6 +377,21 @@ const WIDTHS: [u16; 95] = [
     334, 260, 334, 584, // '{'..'~'
 ];
 
+/// Helvetica-Bold's advance widths (per 1000 em) of the printable ASCII
+/// characters from the space on (mitcad#5247: a bold header is wider).
+const BOLD_WIDTHS: [u16; 95] = [
+    278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278,
+    278, // ' '..'/'
+    556, 556, 556, 556, 556, 556, 556, 556, 556, 556, // '0'..'9'
+    333, 333, 584, 584, 584, 611, 975, // ':'..'@'
+    722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, // 'A'..'M'
+    722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, // 'N'..'Z'
+    333, 278, 333, 584, 556, 333, // '['..'`'
+    556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, // 'a'..'m'
+    611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, // 'n'..'z'
+    389, 280, 389, 584, // '{'..'~'
+];
+
 /// The advance width of a character, per 1000 em.
 fn char_width(c: char) -> u16 {
     match c {
@@ -315,6 +401,20 @@ fn char_width(c: char) -> u16 {
         '±' | '×' => 584,
         c if is_wide(c) => 1000,
         _ => 556,
+    }
+}
+
+/// The advance width of a bold character, per 1000 em (Helvetica-Bold's;
+/// a full-width character stays one em).
+fn bold_char_width(c: char) -> u16 {
+    match c {
+        ' '..='~' => BOLD_WIDTHS[c as usize - 32],
+        'Ø' => 778,
+        'ø' => 611,
+        '°' => 400,
+        '±' | '×' => 584,
+        c if is_wide(c) => 1000,
+        _ => 611,
     }
 }
 
@@ -342,5 +442,20 @@ pub fn is_wide(c: char) -> bool {
 /// How wide a text is in the drawing's font, mm.
 pub fn text_width(text: &str, height: f64) -> f64 {
     let em: f64 = text.chars().map(|c| f64::from(char_width(c))).sum::<f64>() / 1000.0;
+    em * font_size(height)
+}
+
+/// How wide a text is in the drawing's font in this face, mm
+/// (mitcad#5247): bold letters are wider; an oblique letter is as wide as
+/// its upright one.
+pub fn text_width_in(text: &str, height: f64, face: TextFace) -> f64 {
+    if !face.bold {
+        return text_width(text, height);
+    }
+    let em: f64 = text
+        .chars()
+        .map(|c| f64::from(bold_char_width(c)))
+        .sum::<f64>()
+        / 1000.0;
     em * font_size(height)
 }

@@ -19,7 +19,10 @@
 //! - the material it added in a chart's plane (on the chart's front
 //!   surface, through the thickness, walls normal to it: an Extrude Join of
 //!   a sketch on a face of the sheet by the sheet's thickness into it, a
-//!   joined copy of a face) is united with the panel it touches, and with
+//!   joined copy of a face; only where the result's faces on the chart's
+//!   back surface cover it too, so that a side of material added to
+//!   another panel lying in the chart's front plane is not taken,
+//!   mitcad#5114) is united with the panel it touches, and with
 //!   other panels of that plane it then meets (mitcad#242, mitcad#2117); the
 //!   curves of an Extrude's added material that lie on its profile's sketch
 //!   curves keep those curves' identities, as a joined Face's do, so a
@@ -101,6 +104,11 @@ const REBUILT_DIFFERS: &str = "the result is not the sheet's material changed th
 // (mitcad#3117).
 #[path = "rederive_words.rs"]
 mod words;
+
+// What a Join's material gives up to stay sheet metal: the reliefs it
+// fills, and a corner gap from a wall it runs into (mitcad#5177).
+#[path = "rederive_gaps.rs"]
+mod gaps;
 
 /// The walls a feature's cut leaves in a folded sheet (mitcad#3088): an
 /// Extrude's `sheet_walls`, a Combine's (mitcad#3176), a Hole's and a
@@ -464,6 +472,7 @@ fn stored_reason<K: Kernel>(
     let misfit = match (read(ctx, body), ctx.body(body)) {
         (Ok((state, rules)), Ok(before)) => {
             words::added_material(ctx, &state, rules.thickness, &before, shape, &reason)
+                .map(|found| found.misfit)
         }
         _ => None,
     };
@@ -494,19 +503,21 @@ fn said_why<K: Kernel>(
     shape: &K::Shape,
     reason: String,
 ) -> String {
-    let misfit = match (read(ctx, body), ctx.body(body)) {
+    let found = match (read(ctx, body), ctx.body(body)) {
         (Ok((state, rules)), Ok(before)) => {
             words::added_material(ctx, &state, rules.thickness, &before, shape, &reason)
         }
         _ => None,
     };
     ctx.remark(
-        misfit.map_or(words::UNREAD, words::Misfit::remark),
+        found
+            .as_ref()
+            .map_or_else(|| words::UNREAD.to_owned(), words::Found::remark),
         Vec::new(),
     );
     let generic = reason.starts_with(REBUILT_DIFFERS) || reason == TOUCHES_NO_PANEL;
-    match misfit {
-        Some(misfit) if generic => misfit.reason().to_owned(),
+    match found {
+        Some(found) if generic => found.reason(),
         _ => reason,
     }
 }
@@ -726,6 +737,49 @@ pub(crate) fn rederive_from<K: Kernel>(
     })
 }
 
+/// The sheet `state` of `before` re-derived from `shape` as the adapter
+/// re-derives an ordinary feature's result (mitcad#4914): a change that
+/// removes material from folded bends across them, as Sheet Cut cuts
+/// (mitcad#1628), otherwise a change of planar charts. The copies of a
+/// pattern or mirror of a developed cut across bends take this. Returns the
+/// state and the body's shape where it is not `shape` (a cut made normal to
+/// the material in a bend, which then warns as the adapter does).
+pub(crate) fn rederive_change<K: Kernel>(
+    ctx: &mut EvalContext<'_, K>,
+    state: SheetState,
+    rules: &crate::features::sheet::SheetRulesDef<f64>,
+    before: &K::Shape,
+    shape: &K::Shape,
+) -> Result<(SheetState, Option<K::Shape>), String> {
+    let derived = derive_change(ctx, state, rules, before, shape).map_err(|f| match f {
+        Failure::Unsupported => String::from("the geometry kernel cannot read the result's faces"),
+        Failure::Reason(reason) => reason,
+    })?;
+    if let Some(warning) = derived.warning {
+        ctx.warn(warning);
+    }
+    Ok((derived.state, derived.shape))
+}
+
+fn derive_change<K: Kernel>(
+    ctx: &mut EvalContext<'_, K>,
+    state: SheetState,
+    rules: &crate::features::sheet::SheetRulesDef<f64>,
+    before: &K::Shape,
+    shape: &K::Shape,
+) -> Result<Derived<K::Shape>, Failure> {
+    curved_refusal(&state)?;
+    if let Some(derived) = bends::across_bends(ctx, state.clone(), rules, before, shape, None)? {
+        return Ok(derived);
+    }
+    let (state, rebuilt) = derive_walls(ctx, state, rules, before, shape, None)?;
+    Ok(Derived {
+        state,
+        shape: rebuilt,
+        warning: None,
+    })
+}
+
 fn derive<K: Kernel>(
     ctx: &mut EvalContext<'_, K>,
     state: SheetState,
@@ -733,7 +787,14 @@ fn derive<K: Kernel>(
     before: &K::Shape,
     shape: &K::Shape,
 ) -> Result<SheetState, Failure> {
-    derive_walls(ctx, state, rules, before, shape, None).map(|(state, _)| state)
+    match derive_walls(ctx, state, rules, before, shape, None)? {
+        (state, None) => Ok(state),
+        // A sheet whose body is not `shape` (a Join's material ripped from
+        // a wall or cut at a relief, mitcad#5177) cannot be paired with it.
+        (_, Some(_)) => Err(Failure::Reason(
+            "the added material would have to give up material to stay sheet metal".into(),
+        )),
+    }
 }
 
 /// The front of `front` moved a thickness along `f` (the direction from the
@@ -859,6 +920,54 @@ fn square_loss<K: Kernel>(
 /// tolerance) is rounding of the cutter's edges, not a cut of its own.
 const SQUARE_MINIMUM_AREA: f64 = 1e-4;
 
+/// The regions of material a feature added on a chart's front surface
+/// (`added`, chart coordinates of `domain`) that the result's faces on the
+/// chart's back surface (`back`) cover too, so that the material goes
+/// through the thickness there (mitcad#5114). A region they do not cover at
+/// all is a side of material that lies elsewhere and only touches this
+/// plane (a Join in a flange wall's plane drawn up to a slanted wall's
+/// outside surface: its side there lies in that wall's front plane), and
+/// is left to the other charts; a region covered in part stays, for the
+/// rebuild to measure.
+fn through_thickness<K: Kernel>(
+    ctx: &EvalContext<'_, K>,
+    domain: SheetDomainRef,
+    added: &[MaterialRegion],
+    back: &[MaterialRegion],
+    slot: &mut u32,
+) -> Result<Vec<MaterialRegion>, Failure> {
+    let mut kept = Vec::new();
+    for region in added {
+        let area = super::folded::develop::region_area(region)?;
+        let mut outside = 0.0;
+        if back.is_empty() {
+            outside = area;
+        } else {
+            let rest = kernel(ctx.kernel.sheet_trim_domain(&SheetTrimSpec {
+                operation: SheetTrimOperation::Difference,
+                domains: &[TrimDomain {
+                    domain,
+                    regions: vec![region.clone()],
+                    to_operation: Isometry2::IDENTITY,
+                }],
+                tools: back,
+                seams: &[],
+                tolerance: TOLERANCE,
+            }))?;
+            for d in &rest.domains {
+                for r in settled_regions(ctx.uid, slot, &d.regions)? {
+                    outside += super::folded::develop::region_area(&r)?;
+                }
+            }
+        }
+        // (A sliver is left as it was: too small to tell.)
+        if area <= SQUARE_MINIMUM_AREA || area - outside > SQUARE_MINIMUM_AREA {
+            kept.push(region.clone());
+        }
+    }
+    Ok(kept)
+}
+
 /// The refusal of a cut that keeps its cutter's walls (mitcad#3088,
 /// [`SheetWalls::Cutter`]) where they are not square to the material.
 const CUTTER_WALLS: &str = "the cut keeps the cutter's walls, which are not square to the \
@@ -896,6 +1005,12 @@ fn derive_walls<K: Kernel>(
         }
     }
     let mut slot = 0;
+    // What an Extrude Join's material gives up to stay sheet (mitcad#5177):
+    // the regions cut from it, each with its plane's chart.
+    let join = !square && joins_material(ctx);
+    let mut tool_slot = gaps::FIRST_SLOT;
+    let mut given_up: Vec<SheetPatch> = Vec::new();
+    let (mut ripped, mut relieved) = (false, false);
     for group in groups {
         // A panel of the plane holds it (a developed bend alone is not
         // re-derived).
@@ -1024,6 +1139,47 @@ fn derive_walls<K: Kernel>(
                 added.extend(added_regions(ctx.uid, &mut slot, &domain.regions)?);
             }
         }
+        // Only material through the thickness is the chart's (mitcad#5114):
+        // a side of material added to another panel may lie in this
+        // chart's front plane (a Join drawn up to a slanted wall's outside
+        // surface) without being material of this plane.
+        if !added.is_empty() {
+            let back = back_frame(&front_frame, f, thickness);
+            // (Where the back cannot be read, the material is taken as
+            // before, for the rebuild to measure. Its curves only measure,
+            // so they take no numbers from the generated curves that stay.)
+            let mut scratch = slot;
+            if let Ok(back_outline) = front_outline(ctx, &faces, shape, &back, f, &mut scratch)
+                && let Ok(kept) =
+                    through_thickness(ctx, stationary.domain, &added, &back_outline, &mut scratch)
+            {
+                added = kept;
+            }
+        }
+        // An Extrude Join's material gives up the reliefs it fills and a
+        // corner gap from a wall it runs into (mitcad#5177).
+        let given = if join && !added.is_empty() {
+            gaps::give_up(
+                ctx,
+                &state,
+                rules,
+                &stationary,
+                &mut added,
+                &mut slot,
+                &mut tool_slot,
+            )
+        } else {
+            gaps::GivenUp::default()
+        };
+        relieved |= given.relieved;
+        ripped |= !given.rips.is_empty();
+        for tool in &given.tools {
+            given_up.push(SheetPatch {
+                domain: stationary.domain,
+                regions: vec![tool.clone()],
+                embedding: stationary.embedding.clone(),
+            });
+        }
         let renamed = if added.is_empty() {
             Vec::new()
         } else {
@@ -1069,6 +1225,33 @@ fn derive_walls<K: Kernel>(
             state = merge_coplanar(ctx, trial, primary)?;
         }
         keep_old_names(&mut state, &renamed);
+        // Each rip is a corner gap of the sheet (mitcad#2098) between the
+        // face that now holds the material beside it and the wall.
+        // (Where none of the material is kept, it rests on no face.)
+        for rip in &given.rips {
+            let Some(holder) = state.charts.iter().find_map(|patch| {
+                let SheetDomainRef::Panel(id) = patch.domain else {
+                    return None;
+                };
+                let map = planar_map(&patch.embedding, &stationary.embedding).ok()?;
+                let at = super::folded::develop::inverse(map).point(rip.beside);
+                patch
+                    .regions
+                    .iter()
+                    .any(|r| super::flat::contains(r, at))
+                    .then_some(id)
+            }) else {
+                continue;
+            };
+            state
+                .gaps
+                .retain(|g| !(g.panels.contains(&holder) && g.panels.contains(&rip.wall)));
+            state.gaps.push(SheetGap {
+                panels: [holder, rip.wall],
+                line: rip.line,
+                width: thickness,
+            });
+        }
     }
     // The re-derived sheet must be the result.
     let geometry = kernel(ctx.kernel.sheet_shape(
@@ -1089,7 +1272,17 @@ fn derive_walls<K: Kernel>(
     };
     let rebuilt_shape = super::folded::cut::with_overlays(ctx, &state, solid.shape.clone())?;
     let rebuilt = kernel(ctx.kernel.mass_properties(&rebuilt_shape))?;
-    let actual = kernel(ctx.kernel.mass_properties(shape))?;
+    // Where a Join's material gave up material (mitcad#5177), the sheet must
+    // be its result less that.
+    let given_target = if given_up.is_empty() {
+        None
+    } else {
+        Some(gaps::expected(ctx, thickness, before, shape, &given_up)?)
+    };
+    let actual = kernel(
+        ctx.kernel
+            .mass_properties(given_target.as_ref().unwrap_or(shape)),
+    )?;
     let size = actual.volume.abs().cbrt().max(1.0);
     let off = |a: f64, b: f64, scale: f64| (a - b).abs() > 1e-6 * scale.max(1.0);
     if off(rebuilt.volume, actual.volume, actual.volume.abs())
@@ -1112,6 +1305,17 @@ fn derive_walls<K: Kernel>(
             rebuilt.volume, rebuilt.area, actual.volume, actual.area
         )
         .into());
+    }
+    if given_target.is_some() {
+        // The body is the re-derived sheet: the Join's material less what
+        // it gave up, which its panel says (mitcad#5177).
+        if ripped {
+            ctx.remark(gaps::RIPPED, Vec::new());
+        }
+        if relieved {
+            ctx.remark(gaps::RELIEVED, Vec::new());
+        }
+        return Ok((finished(state, rules)?, Some(rebuilt_shape)));
     }
     Ok((finished(state, rules)?, None))
 }

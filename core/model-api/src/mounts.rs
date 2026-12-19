@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Queries of mount frames and of placing a part by one (mitcad#525;
-//! `commands.md`, "Mount frames"): the frames of an occurrence's part, a
+//! `reference/linked-designs.md`, "Mount frames"): the frames of an occurrence's part, a
 //! placement's preview and its shape. Placing is `insert_component` with
 //! `mount` (`components.rs`).
 
@@ -92,6 +92,10 @@ pub(crate) fn spec_json(spec: &MountSpec) -> Value {
     }
     if spec.systems.is_some() {
         value["systems"] = json!(spec.system_names());
+    }
+    // A hole's diameter (mitcad#4345).
+    if let Some(diameter) = spec.diameter_mm() {
+        value["diameter"] = json!(diameter);
     }
     value
 }

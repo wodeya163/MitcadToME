@@ -22,9 +22,17 @@
 #include <QString>
 
 #include <BRepBndLib.hxx>
+#include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
+#include <Poly_Triangulation.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopoDS_Face.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
@@ -218,16 +226,38 @@ void testPreviewClips() {
     // where the placement puts the caps.
     const gp_Ax3 axes(gp_Pnt(10.0, 0.0, 0.0), gp_Dir(1.0, 0.0, 0.0));
     const std::shared_ptr<const mitcad::SectionCaps> caps =
-        mitcad::sectionCapsOf(placed.shape->occt(), previewed->occt(), placement, axes);
+        mitcad::sectionCapsOf(placed.shape->occt(), previewed->occt(), placement, axes, 0.5);
     CHECK(caps && !caps->faces.empty() && about(caps->area, 225.0));
     CHECK(caps && !caps->hatch.IsNull() && !caps->mirroredHatch.IsNull());
     if (caps && !caps->hatch.IsNull() && !caps->mirroredHatch.IsNull()) {
       CHECK(mitcad::sectionHatchPlaneDistance(caps->hatch, axes) < 1e-6);
       CHECK(mitcad::sectionHatchPlaneDistance(caps->mirroredHatch, axes) < 1e-6);
     }
+    // At the section's one spacing (mitcad#5023), kept with the caps; hatched
+    // again at another, the same faces and area with wider lines.
+    const auto lines = [](const TopoDS_Shape& hatch) {
+      int count = 0;
+      for (TopExp_Explorer edges(hatch, TopAbs_EDGE); edges.More(); edges.Next()) {
+        ++count;
+      }
+      return count;
+    };
+    if (caps) {
+      CHECK(caps->spacing == 0.5);
+      const std::shared_ptr<const mitcad::SectionCaps> wider = mitcad::rehatchedCaps(*caps, axes, 2.0);
+      CHECK(wider && wider->spacing == 2.0 && wider->faces.size() == caps->faces.size() &&
+            wider->area == caps->area && !wider->hatch.IsNull() && !wider->mirroredHatch.IsNull());
+      if (wider) {
+        CHECK(lines(wider->hatch) > 0 && lines(wider->hatch) < lines(caps->hatch));
+        CHECK(lines(wider->mirroredHatch) > 0 && lines(wider->mirroredHatch) < lines(caps->mirroredHatch));
+        CHECK(mitcad::sectionHatchPlaneDistance(wider->hatch, axes) < 1e-6);
+      }
+      CHECK(mitcad::sameHatchSpacing(0.5, 0.5 + 1e-12) && !mitcad::sameHatchSpacing(0.5, 0.51));
+    }
     // Not cut at that plane: no caps.
-    const std::shared_ptr<const mitcad::SectionCaps> none = mitcad::sectionCapsOf(
-        placed.shape->occt(), previewed->occt(), placement, gp_Ax3(gp_Pnt(2.0, 0.0, 0.0), gp_Dir(1.0, 0.0, 0.0)));
+    const std::shared_ptr<const mitcad::SectionCaps> none =
+        mitcad::sectionCapsOf(placed.shape->occt(), previewed->occt(), placement,
+                              gp_Ax3(gp_Pnt(2.0, 0.0, 0.0), gp_Dir(1.0, 0.0, 0.0)), 0.5);
     CHECK(none && none->faces.empty() && none->area == 0.0 && none->hatch.IsNull());
   }
 
@@ -274,12 +304,133 @@ void testPreviewClips() {
   CHECK(!clipOf(*document, planeAt(10.0), madeUid, false, here, false).error.empty());
 }
 
+// Whether every face of the shape has a triangulation.
+bool everyFaceMeshed(const TopoDS_Shape& shape) {
+  for (TopExp_Explorer faces(shape, TopAbs_FACE); faces.More(); faces.Next()) {
+    TopLoc_Location location;
+    if (BRep_Tool::Triangulation(TopoDS::Face(faces.Current()), location).IsNull()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// A section round's new clips marked as meshed to the end for the view
+// (mitcad#4530): after a meshing that ran to its end every one of them, a
+// face left without a triangulation too, so that the view never meshes
+// them on the UI thread; after one that was stopped or threw only those
+// whose faces all have a triangulation. The mark changes no mesh.
+void testMeshedForView() {
+  const auto box = [] {
+    return std::make_shared<mitcad::geometry::Shape>(BRepPrimAPI_MakeBox(10.0, 20.0, 30.0).Shape());
+  };
+  // Meshed to the end.
+  const ShapePtr meshed = box();
+  BRepMesh_IncrementalMesh(meshed->occt(), 0.1);
+  CHECK(everyFaceMeshed(meshed->occt()));
+  // One face left without a triangulation, as one the mesher failed on.
+  const ShapePtr gap = box();
+  BRepMesh_IncrementalMesh(gap->occt(), 0.1);
+  TopoDS_Face left;
+  for (TopExp_Explorer faces(gap->occt(), TopAbs_FACE); faces.More(); faces.Next()) {
+    left = TopoDS::Face(faces.Current());
+  }
+  BRep_Builder().UpdateFace(left, occ::handle<Poly_Triangulation>());
+  CHECK(!everyFaceMeshed(gap->occt()));
+  const ShapePtr bare = box();
+  CHECK(!meshed->display_meshed() && !gap->display_meshed() && !bare->display_meshed());
+
+  // Stopped (or thrown): the shapes meshed to the end only; nulls skipped.
+  mitcad::markMeshedForView({meshed, nullptr, gap, bare}, false);
+  CHECK(meshed->display_meshed());
+  CHECK(!gap->display_meshed());
+  CHECK(!bare->display_meshed());
+  // To its end: every one, the face left without a triangulation as it is.
+  mitcad::markMeshedForView({gap, nullptr}, true);
+  CHECK(gap->display_meshed());
+  CHECK(!everyFaceMeshed(gap->occt()));
+  TopLoc_Location location;
+  CHECK(BRep_Tool::Triangulation(left, location).IsNull());
+  // A removed body's clip (no faces) is meshed to the end as it is.
+  TopoDS_Compound empty;
+  BRep_Builder().MakeCompound(empty);
+  const ShapePtr nothing = std::make_shared<mitcad::geometry::Shape>(empty);
+  mitcad::markMeshedForView({nothing}, false);
+  CHECK(nothing->display_meshed());
+}
+
+// The copy a section round reads of a body (mitcad#3086), kept with the
+// body between rounds, lets go when no section is shown any more
+// (mitcad#4530); the next round copies the body again.
+void testSectionCopies() {
+  rust::Box<Document> document = mitcad::new_document();
+  const QString block = run(*document, QJsonObject{{"cmd", "sketch.create"}}).value("uid").toString();
+  run(*document, rectangle(block, 0, 0, 30, 20));
+  run(*document, extrude(block, 0, 10, "new_body"));
+  const QString body = QStringLiteral("F2.b0");
+  const ShapePtr whole = document->body_shape(body.toStdString());
+  CHECK(whole != nullptr);
+  if (!whole) {
+    return;
+  }
+  const TopLoc_Location here;
+  CHECK(whole->kept_section_copy() == nullptr);
+  const Clip first = clipOf(*document, planeAt(10.0), body, false, here, true);
+  CHECK(first.shape && first.error.empty());
+  const ShapePtr kept = whole->kept_section_copy();
+  CHECK(kept != nullptr);
+  // Another distance reads the same copy.
+  const Clip second = clipOf(*document, planeAt(12.0), body, false, here, true);
+  CHECK(second.shape && second.error.empty());
+  CHECK(whole->kept_section_copy() == kept);
+  whole->drop_section_copy();
+  CHECK(whole->kept_section_copy() == nullptr);
+  // What a round made of the copy stays as it is.
+  CHECK(second.shape && about(maxX(second.shape), 12.0));
+  const Clip again = clipOf(*document, planeAt(10.0), body, false, here, true);
+  CHECK(again.shape && again.error.empty());
+  CHECK(whole->kept_section_copy() != nullptr && whole->kept_section_copy() != kept);
+  if (again.shape) {
+    CHECK(about(maxX(again.shape), 10.0));
+  }
+}
+
+// The section's one hatch spacing (mitcad#5023, SectionHatchBoxes): a
+// 150th of the diagonal of the shown bodies' box, each whole at its
+// placement: a 10 mm and a 200 mm block give the 200 mm block's, the same
+// for both; the small one placed 300 mm along X widens it; a body's box is
+// measured once (meshing it since changes nothing); null shapes and no
+// bodies are none.
+void testHatchSpacing() {
+  mitcad::SectionHatchBoxes boxes;
+  const ShapePtr smallBlock =
+      std::make_shared<mitcad::geometry::Shape>(BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape());
+  const ShapePtr largeBlock =
+      std::make_shared<mitcad::geometry::Shape>(BRepPrimAPI_MakeBox(200.0, 200.0, 200.0).Shape());
+  const TopLoc_Location here;
+  const double together = boxes.spacing({{smallBlock, here}, {largeBlock, here}});
+  CHECK(std::abs(together - 200.0 * std::sqrt(3.0) / 150.0) < 1e-3);
+  CHECK(std::abs(boxes.spacing({{largeBlock, here}}) - together) < 1e-12);
+  CHECK(boxes.spacing({{largeBlock, here}, {nullptr, here}, {smallBlock, here}}) == together);
+  gp_Trsf along;
+  along.SetTranslation(gp_Vec(300.0, 0.0, 0.0));
+  const double apart = boxes.spacing({{smallBlock, TopLoc_Location(along)}, {largeBlock, here}});
+  CHECK(std::abs(apart - std::sqrt(310.0 * 310.0 + 2.0 * 200.0 * 200.0) / 150.0) < 1e-3);
+  BRepMesh_IncrementalMesh(largeBlock->occt(), 5.0);
+  CHECK(boxes.spacing({{smallBlock, here}, {largeBlock, here}}) == together);
+  CHECK(boxes.spacing({}) == 0.0);
+  CHECK(boxes.spacing({{nullptr, here}}) == 0.0);
+}
+
 } // namespace
 
 MITCAD_BUNDLED_TEST_ARGS(section_preview) {
   QCoreApplication app(argc, argv);
   testHelpers();
   testPreviewClips();
+  testMeshedForView();
+  testSectionCopies();
+  testHatchSpacing();
   if (failures > 0) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

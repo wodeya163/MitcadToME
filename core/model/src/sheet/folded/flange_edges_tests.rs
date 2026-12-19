@@ -139,24 +139,34 @@ fn rim_edges_across_a_rip_are_one_corner_at_the_rips_corner() {
     assert!(close(found[0].1, [40.0, 0.0, 20.0]), "{found:?}");
 }
 
+/// Whether the edges `edges` of `state` make several groups apart.
+fn edges_apart(state: &SheetState, edges: &[BoundaryRef]) -> bool {
+    let ends: Vec<EdgeEnds> = edges
+        .iter()
+        .map(|edge| EdgeEnds::of(state, edge).unwrap())
+        .collect();
+    let refs: Vec<&BoundaryRef> = edges.iter().collect();
+    apart(edges.len(), &corners(state, 1.0, &ends, &refs).unwrap())
+}
+
 #[test]
-fn without_a_recorded_gap_or_across_panels_that_are_no_neighbours_edges_are_refused() {
+fn without_a_recorded_gap_or_across_panels_that_are_no_neighbours_edges_are_apart() {
     // A sheet from before the gaps were recorded: the ends are 1.4 mm
-    // apart, which is never read as a gap.
-    let refusal = edge_corners(&tray_corner(false), 1.0, &[rim(0), rim(1)]).unwrap_err();
+    // apart, which is never read as a gap. Edges that meet none of the
+    // others are no corner, and not refused (mitcad#4051): each gets its
+    // own wall.
+    let old = tray_corner(false);
     assert!(
-        refusal.contains("must be connected at their ends"),
-        "{refusal}"
+        edge_corners(&old, 1.0, &[rim(0), rim(1)])
+            .unwrap()
+            .is_empty()
     );
+    assert!(edges_apart(&old, &[rim(0), rim(1)]));
     // Panels 0 and 2 have no gap between them; 1 and 2 neither.
     let state = tray_corner(true);
     for edges in [[rim(0), rim(2)], [rim(1), rim(2)]] {
-        let refusal = edge_corners(&state, 1.0, &edges).unwrap_err();
-        assert!(
-            refusal.contains("must be connected at their ends"),
-            "{refusal}"
-        );
-        assert!(!refusal.contains("F3"), "{refusal}");
+        assert!(edge_corners(&state, 1.0, &edges).unwrap().is_empty());
+        assert!(edges_apart(&state, &edges));
     }
     // The gap's panels, but ends at different places along it: the bottom
     // of one wall and the rim of the other do not meet.
@@ -164,7 +174,65 @@ fn without_a_recorded_gap_or_across_panels_that_are_no_neighbours_edges_are_refu
         curve: curve(0, 1),
         ..rim(0)
     };
-    assert!(edge_corners(&state, 1.0, &[bottom, rim(1)]).is_err());
+    assert!(
+        edge_corners(&state, 1.0, &[bottom.clone(), rim(1)])
+            .unwrap()
+            .is_empty()
+    );
+    assert!(edges_apart(&state, &[bottom, rim(1)]));
+    // Rims across the rip are one corner; with the rim of wall 2 beside
+    // neither, two groups: the corner and the lone edge.
+    assert!(!edges_apart(&state, &[rim(0), rim(1)]));
+    assert!(edges_apart(&state, &[rim(0), rim(1), rim(2)]));
+    assert_eq!(
+        edge_corners(&state, 1.0, &[rim(0), rim(1), rim(2)])
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn three_edges_at_one_corner_are_refused_with_their_walls_and_the_corner() {
+    // Wall 3 in the plane x = 39 from y = 0 to -10: its bottom starts where
+    // wall 0's bottom ends and its right side starts.
+    let mut state = tray_corner(false);
+    state.charts.push(rectangle(
+        3,
+        SketchFrame {
+            origin: [39.0, 0.0, 0.0],
+            x_axis: [0.0, -1.0, 0.0],
+            y_axis: [0.0, 0.0, 1.0],
+        },
+        (0.0, 10.0),
+    ));
+    let side = |slot: u32, s: u32| BoundaryRef {
+        panel: panel(slot),
+        curve: curve(slot, s),
+        piece: None,
+        range: None,
+        at: None,
+    };
+    let edges = [side(0, 1), side(0, 2), side(3, 1)];
+    let refusal = edge_corners(&state, 1.0, &edges).unwrap_err();
+    let error = FeatureError::from_text(&refusal);
+    assert!(
+        error
+            .message
+            .contains("More than two of the flange's edges meet at one corner"),
+        "{refusal}"
+    );
+    assert!(!error.message.contains("F3"), "{refusal}");
+    // The three walls and the corner are painted.
+    for edge in &edges {
+        assert!(error.places.contains(&edge_place(edge)), "{refusal}");
+    }
+    assert!(
+        error.places.iter().any(
+            |place| matches!(place, NoticePlace::Point { at } if close(*at, [39.0, 0.0, 0.0]))
+        ),
+        "{refusal}"
+    );
 }
 
 #[test]
@@ -182,7 +250,7 @@ fn walls_across_a_rip_are_mitred_on_the_rips_bisecting_plane() {
             let geometry = [rim(0), rim(1)]
                 .map(|edge| EdgeGeometry::new(&state, &edge, tangent, &metrics).unwrap());
             let ends = [rim(0), rim(1)].map(|edge| EdgeEnds::of(&state, &edge).unwrap());
-            let found = corners(&state, 1.0, &ends).unwrap();
+            let found = corners(&state, 1.0, &ends, &[&rim(0), &rim(1)]).unwrap();
             assert_eq!(found.len(), 1);
             let c = &found[0];
             assert!(c.gap);
@@ -644,4 +712,60 @@ fn a_lips_bend_across_a_gap_ends_where_each_angle_clears_the_bisecting_plane() {
     // straight line.
     let end = diagonal_end(&outward, 2.5, &mitre, allowance, [10.0, 12.0], true, 0.0);
     assert!(matches!(end, SegmentGeometry::Line { .. }), "{end:?}");
+}
+
+/// A flange on one edge whose wall passes through another feature's wall
+/// (mitcad#5004): the advice names the slot route and the other wall, the
+/// one that is no wall or bend of the flange itself; a face contact and a
+/// pair of the flange's own walls keep the advice of mitcad#2445.
+#[test]
+fn wall_clears_names_the_slot_route() {
+    let refused = "sheet walls SheetFlange1 and SheetFlange3 pass through each other";
+    let text = wall_clears(refused.to_owned(), "SheetFlange3");
+    assert_eq!(
+        FeatureError::from_text(&text).message,
+        "sheet walls SheetFlange1 and SheetFlange3 pass through each other. Flip the flange, \
+         or make it shorter or narrower (its Length or Width), so that its wall clears the \
+         sheet's other walls. Where a tab goes through a slot, cut the slot in SheetFlange1 \
+         before this flange, or draw the slot as a hole in this flange's profile (Edit \
+         Profile)."
+    );
+    // The other wall as the refusal names it, also a further wall or after
+    // the flange's own; a name that only begins as the flange's is another
+    // feature's, and a name may hold " and ".
+    let pair = |a: &str, b: &str| format!("sheet walls {a} and {b} pass through each other");
+    let other = |a: &str, b: &str, own: &str| other_wall(&pair(a, b), own).map(str::to_owned);
+    assert_eq!(
+        other("SheetFlange2 (wall 2)", "SheetFlange3", "SheetFlange3").as_deref(),
+        Some("SheetFlange2 (wall 2)")
+    );
+    assert_eq!(
+        other("SheetFlange3 (bend)", "SheetFlange1", "SheetFlange3").as_deref(),
+        Some("SheetFlange1")
+    );
+    assert_eq!(
+        other("SheetFlange30", "SheetFlange3", "SheetFlange3").as_deref(),
+        Some("SheetFlange30")
+    );
+    assert_eq!(
+        other("Tab and slot", "Lip and tab", "Lip and tab").as_deref(),
+        Some("Tab and slot")
+    );
+    assert_eq!(other("Lip (wall 2)", "Lip", "Lip"), None);
+    assert_eq!(other("Wall1", "Wall2", "Lip"), None);
+    // Without another feature's wall, and for a face contact, as before.
+    let own_walls = wall_clears(pair("Lip (wall 2)", "Lip"), "Lip");
+    assert!(own_walls.ends_with(WALL_CLEARS), "{own_walls}");
+    let touch = "sheet walls SheetFlange1 and SheetFlange3 touch over a face, which a sheet \
+                 body cannot hold: leave a seam gap between them";
+    let touched = wall_clears(touch.to_owned(), "SheetFlange3");
+    assert!(
+        touched.ends_with(WALL_CLEARS) && !touched.contains("slot"),
+        "{touched}"
+    );
+    // Other refusals unchanged.
+    assert_eq!(
+        wall_clears("the wall is too short".to_owned(), "Lip"),
+        "the wall is too short"
+    );
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! The BUILD tab's assemblies of slot profiles (mitcad#375; `commands.md`,
+//! The BUILD tab's assemblies of slot profiles (mitcad#375; `reference/build.md`,
 //! "BUILD: profile assemblies"): what the design file keeps of them. The
 //! library parts a design keeps once as its **sources**, what a library's
 //! `build` block says about a part ([`BuildMeta`], `docs/libraries.md`,
@@ -218,6 +218,19 @@ pub struct BuildRecord {
     /// A panel's banded edges and the band's thickness; None: no banding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edge_banding: Option<EdgeBanding>,
+    // Mount Component (mitcad#4345).
+    /// A mounted component's: how it is mounted (`build_mount`'s fields
+    /// without the component: the profile, the side, the offsets, the
+    /// holes' kind and the hardware), to mount it again (a Replace, a
+    /// repeat).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mount: Option<serde_json::Value>,
+    // A mount's timeline cell (mitcad#4578).
+    /// A mounted component the mount made: a copy it pasted as a new
+    /// component (`build_mount`'s `copy`, a repeat's or a pattern's
+    /// copies), whose own features the timeline's mount cell holds too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub copied: bool,
 }
 
 /// A panel's edge banding (mitcad#2604, step 5; `build_edit`'s
@@ -327,6 +340,9 @@ pub enum BuildRole {
     /// A plate closing a profile's end, made of its section (mitcad#2243):
     /// no library part.
     EndCap,
+    /// Any component put on a profile by its mount face and holes, the
+    /// holes cut into the profile (mitcad#4345): no library part.
+    Mounted,
 }
 
 impl BuildRole {
@@ -339,6 +355,7 @@ impl BuildRole {
             Self::Linear => "linear",
             Self::Cap => "cap",
             Self::EndCap => "end_cap",
+            Self::Mounted => "mounted",
         }
     }
 }

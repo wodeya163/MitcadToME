@@ -15,7 +15,7 @@
 # plate with its flat pattern (Body1) and a 40 x 30 x 10 block with a
 # counterbored hole (Body2) that sets Walls 5 of its own; the design prints
 # with the printer Bench and the process Standard:
-#   - The tabs Solid, Surface, Sheet Parts, Assembly (mitcad#2690), Build
+#   - The tabs Solid, Surface, Mesh, Sheet Parts, Assembly (mitcad#2690), Build
 #     and Manage (mitcad#1975), 3D Print, Laser and CNC in the Make
 #     workspace; the Solid tab's groups without the moved commands
 #     (Modify without Edit Materials…, Assemble (again since mitcad#2859)
@@ -31,7 +31,9 @@
 #     › Materials), Printers… and Processes… (mitcad#1135), Print Analysis,
 #     Send to Slicer (once 3D Print) and Export Flat Pattern… (its DXF
 #     written, from the Laser tab); Export Face as DXF… on Body2's top face
-#     from the Laser tab's Export group and from the face's context menu.
+#     from the Laser tab's Export group and from the face's context menu,
+#     each opening its panel with the face for its Outline (mitcad#5281)
+#     and writing the body's outline along it (Body along the face).
 #   - The Annotate group places each kind: Dimension (the counterbore's
 #     diameter), Note (its text typed; its preview before Add, the note
 #     added where the preview was, mitcad#1097), Datum Label (A), Feature Control
@@ -205,7 +207,7 @@ ui_expect_log "Browser Make markers: none" "no markers on the Solid tab"
 echo "--- The tabs, and the Solid tab without the moved commands"
 # The toolbar panel shows the Design workspace's tabs; Make is a workspace
 # of its own, chosen from the selector (mitcad#1990, ui_click_tab).
-for tab in SOLID SURFACE "SHEET PARTS" ASSEMBLY BUILD MANAGE; do
+for tab in SOLID SURFACE MESH "SHEET PARTS" ASSEMBLY BUILD MANAGE; do
   ui_expect_log "Ribbon tab $tab at" "the $tab tab"
 done
 for tab in MAKE_PRINT MAKE_LASER MAKE_CNC; do
@@ -252,13 +254,13 @@ annotate="Dimension | Note | Datum Label | Feature Control Frame | Hole Callout 
 inspect="Measure | Interference | Section Analysis | Physical Properties | Center of Mass | Add Comment"
 group_menu "MAKE_PRINT/SLICE" "Send to Slicer"
 group_menu "MAKE_PRINT/PRINTERS" "Printers… | Processes… | Plates…"
-group_menu "MAKE_PRINT/PREPARE" "Print Analysis | Split for Print Bed | Print Regions"
+group_menu "MAKE_PRINT/PREPARE" "Print Analysis | Split for Print Bed | Print Regions | Support Regions"
 group_menu "MAKE_PRINT/MATERIALS" "Material"
 group_menu "MAKE_PRINT/ANNOTATE" "$annotate"
 group_menu "MAKE_PRINT/INSPECT" "$inspect"
 # Every command of 3D Print's own groups a button of its own (the owner,
 # 18.11.2026).
-for id in make.printers make.processes make.plates inspect.print_analysis make.split_for_bed make.print_regions make.print3d; do
+for id in make.printers make.processes make.plates inspect.print_analysis make.split_for_bed make.print_regions make.support_regions make.print3d; do
   ui_expect_log "Ribbon button $id at" "$id a button on the 3D Print tab"
 done
 ui_mark
@@ -275,7 +277,7 @@ ui_expect_new "Ribbon tab shown: MAKE_CNC" "the CNC tab shown"
 for group in SETUP "2D MILLING" "3D MILLING" TURNING TOOLPATH MATERIALS ANNOTATE INSPECT; do
   ui_expect_new "Ribbon MAKE_CNC/$group at" "its $group group"
 done
-group_menu "MAKE_CNC/SETUP" "New Setup | Machines and Tools… | Tool Library… | Nest Parts… | Export Nest PDF…"
+group_menu "MAKE_CNC/SETUP" "New Setup | New Pattern | Machines and Tools… | Tool Library… | Nest Parts… | Export Nest PDF…"
 group_menu "MAKE_CNC/2D MILLING" "Facing | Contour | 2D Chamfer | Pocket | Adaptive Clearing | Rest Machining | Drill | Router Edge Milling"
 group_menu "MAKE_CNC/3D MILLING" "3D Roughing | Raster Finishing | Waterline Finishing"
 group_menu "MAKE_CNC/TURNING" "Turn Facing | Turn Roughing | Turn Finishing | Grooving | Parting Off | Threading | Points Profile"
@@ -347,16 +349,30 @@ ui_expect_new "Context menu: " "its context menu"
 grep -F "Context menu: " "$UI_LOG" | tail -1 | sed 's/…/.../g' | grep -qF "Export Face as DXF..." ||
   ui_fail "no Export Face as DXF… in the face's context menu"
 ui_step "Export Face as DXF…"              ui_menu_choose "Export Face as DXF…"
+# A planar face: the panel opens with it in Face, Outline at Body along the
+# face (mitcad#5281).
+ui_expect_new "Export Face as DXF: a planar face selected, the panel opens with it" "the panel from the context menu"
+ui_expect_new "Command Export Face as DXF... started" "the panel opened with the face"
+ui_step "Export (Enter)"                   ui_key Return
 ui_type_path "Export Face as DXF" "$WORK/face2.dxf"
 ui_focus_main
 ui_expect_new "Exported $WORK/face2.dxf: dxf outline of Body2 along F5:end(" "written from the context menu" 30
+ui_expect_new "Done Export Face as DXF..." "the panel closed"
 ui_expect_log "Selected: 1 face" "the top face selected by the right click"
-# The face still selected: the Laser tab's button.
+# The face selected again: the Laser tab's button.
+ui_step "clear the selection (Esc)"        ui_key Escape
+ui_mark
+ui_step "select the top face"              ui_click_pick "face F5.b0/F5:end(r{c1"
+ui_expect_new "Selected: 1 face" "the top face selected"
 ui_mark
 ui_step "Export Face as DXF…"              ui_click_logged "Ribbon button make.export_face_dxf"
+ui_expect_new "Export Face as DXF: a planar face selected, the panel opens with it" "the panel from the Laser tab"
+ui_expect_new "Command Export Face as DXF... started" "the panel opened with the face again"
+ui_step "Export (Enter)"                   ui_key Return
 ui_type_path "Export Face as DXF" "$WORK/face.dxf"
 ui_focus_main
 ui_expect_new "Exported $WORK/face.dxf: dxf outline of Body2 along F5:end(" "written from the Laser tab" 30
+ui_expect_new "Done Export Face as DXF..." "the panel closed again"
 [ -s "$WORK/face.dxf" ] || ui_fail "no face DXF"
 ui_step "clear the selection (Esc)"        ui_key Escape
 

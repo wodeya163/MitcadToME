@@ -393,12 +393,27 @@
 //! and its `class` (mitcad#1102), written only when set, which older
 //! versions refuse, as they refuse the `projection` `uv` and a map's
 //! `channel` (`red`, `green`, `blue`; mitcad#1862) and `factor`
-//! (mitcad#1874), and a texture's `tint` (sRGB `[r, g, b]`, mitcad#3712);
+//! (mitcad#1874), and a texture's `tint` (sRGB `[r, g, b]`, mitcad#3712),
+//! its `displacement` map with the map's `amount` (mm) and a texture
+//! without a base colour `path` (other maps only; both mitcad#4093);
 //! parameters left out are the default's), see [`crate::appearance`].
 //! Embedded images are in their texture's `data` (base64) unless a map's
 //! image is embedded or one image is embedded twice: then the file has
 //! `images` (`[{"sha256", "data"}]`, each image once) and the textures and
 //! maps refer to them by `"image": "<sha256>"` (mitcad#313).
+//!
+//! Texture sets fetched for library appearances (mitcad#4092), when there
+//! are any: `library_textures` (`[{"appearance", "texture"}]`: a library
+//! appearance's id and its texture as an appearance's, every image by
+//! `"image": "<sha256>"` in `images`). The look's other parameters are the
+//! library's of the version that reads the file; an id that version's
+//! library does not have is left out on reading. Older versions open the
+//! design with a warning that names the field (an unknown one,
+//! mitcad#1132) and show the library's own look. Only the sets of looks
+//! the design uses are written (mitcad#5142,
+//! `DocState::library_looks_in_use`): a set whose look nothing names any
+//! more stays in the open design and is left out of the file, its images
+//! with it unless an appearance refers to them.
 //!
 //! Render settings (mitcad#47), when they are not the defaults: `render`
 //! with the sections `environment`, `background`, `ground`, `film` and
@@ -440,11 +455,13 @@
 //! that what refers to them keeps working; commands give a new or edited
 //! thread `run_out` ([`crate::features::ThreadDef::settle_ends`]). So
 //! does a hole's modelled thread (`thread.ends`, mitcad#1307,
-//! [`crate::features::HoleDef::settle_thread_ends`]).
+//! [`crate::features::HoleDef::settle_thread_ends`]). The same goes for
+//! a modelled thread's undercut's `grooves` (mitcad#5242): read as `flat`
+//! without it, `run_in` from a command.
 //!
 //! A sketch stores its entities with their last solved positions (the
 //! start of the next solve), constraints, dimensions, linked projections
-//! and texts (`core/model-api/src/commands.md`). Sketches of earlier files
+//! and texts (`core/model-api/src/reference/README.md`). Sketches of earlier files
 //! (`shapes`: rectangles and circles, in version 1 and early version 2) are
 //! converted to entities, constraints and dimensions with the same curve
 //! ids and parameters, so region keys and face names keep resolving.
@@ -483,8 +500,13 @@
 //! design (see `mitcad_model_base::design_preview`). Kept beside the
 //! definition like the statistics, and changed with them: a save that
 //! changes nothing else keeps the preview the file has
-//! ([`Document::save_file_previewed`]); other saves (autosave, the command
-//! line tool) write the one the design was read with. A preview that
+//! ([`Document::save_file_previewed`]); autosave and other plain saves
+//! write the one the design was read with. The command line tool's saves
+//! (mitcad#5009, [`Document::save_file_drawing_preview`], `drawn_preview.rs`)
+//! keep a preview the design has and draw one where it has none: the bodies
+//! it shows from the isometric view, by the model's software renderer, 256
+//! x 192 pixels; a design with no body to draw is saved without one, with a
+//! warning. A preview that
 //! cannot be read is left out with a warning. Builds before it treat the
 //! field as unknown.
 //!
@@ -553,6 +575,13 @@ pub mod conversation;
 // A project's part numbering and the part numbers its designs store
 // (mitcad#3538).
 pub mod part_numbering;
+// Sketch splines saved in a form the geometry kernel cannot build, made in
+// the form it builds when the design loads (mitcad#4817).
+mod kernel_splines;
+// The preview a program without a 3D view draws when it saves a design
+// that has none (mitcad#5009, the command line tool's saves).
+mod drawn_preview;
+pub use self::drawn_preview::PreviewedSave;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
@@ -561,7 +590,7 @@ use std::sync::Arc;
 
 pub use self::project::{
     BREP_DIR, BlobStore, FsStore, GITATTRIBUTES, GITIGNORE, LOCAL_DIR, MemoryStore, PROJECT_MARKER,
-    Project, brep_path, rename_retrying, write_atomically,
+    Project, brep_path, check_writable, rename_retrying, shown_path, write_atomically,
 };
 use crate::document::{DisplayState, DocState, Document};
 use crate::expr::is_reserved_name;
@@ -860,7 +889,7 @@ impl<K: Kernel> Document<K> {
             Some(snapshot),
         );
         write_atomically(path, json.as_bytes())
-            .map_err(|e| DesignError::Io(format!("cannot write {}: {e}", path.display())))?;
+            .map_err(|e| DesignError::Io(format!("cannot write {}: {e}", shown_path(path))))?;
         Ok(json)
     }
 
@@ -941,16 +970,8 @@ impl<K: Kernel> Document<K> {
             .map_err(|e| DesignError::Io(format!("cannot resolve {}: {e}", path.display())))?;
         // Replacing a directory entry can succeed even when the existing
         // design itself is read-only. Check access to the actual target.
-        match std::fs::OpenOptions::new().write(true).open(path) {
-            Ok(file) => drop(file),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(DesignError::Io(format!(
-                    "cannot write {}: {error}",
-                    path.display()
-                )));
-            }
-        }
+        check_writable(path)
+            .map_err(|e| DesignError::Io(format!("cannot write {}: {e}", shown_path(path))))?;
         let (json, project) = self.file_text(path, format, state)?;
         // A project's file that holds a saved conversation (a single-file
         // design in a folder made a project, not recorded yet) keeps it in
@@ -976,7 +997,7 @@ impl<K: Kernel> Document<K> {
         // file that names them (mitcad#3363).
         place_point_data(path, state)?;
         write_atomically(path, json.as_bytes())
-            .map_err(|e| DesignError::Io(format!("cannot write {}: {e}", path.display())))?;
+            .map_err(|e| DesignError::Io(format!("cannot write {}: {e}", shown_path(path))))?;
         if project.is_some() {
             // In a project the design holds no saved conversation
             // (mitcad#3289): its file was written without it, and later
@@ -1223,7 +1244,7 @@ impl<K: Kernel> Document<K> {
             fields: loaded.unknown_fields,
             unreadable_cam: loaded.unreadable_cam,
         };
-        let document = Document::from_state(kernel, loaded.state)
+        let mut document = Document::from_state(kernel, loaded.state)
             .with_warnings(loaded.warnings)
             .with_statistics(KeptStatistics::read(loaded.statistics, new))
             .with_design_preview(loaded.preview)
@@ -1232,6 +1253,8 @@ impl<K: Kernel> Document<K> {
         if let Some(directory) = absolute.parent() {
             document.set_source_directory(directory);
         }
+        // The design policy of the project the file is in (mitcad#4973).
+        document.set_project_policy(crate::project_policy::of_file(&absolute));
         Ok(document)
     }
 
@@ -1464,6 +1487,10 @@ fn load_parts(json: &str) -> Result<Loaded, FileError> {
     // A part placed from a library before its library gave its material
     // gets it now (mitcad#1817): never a silent default.
     state.settle_library_materials();
+    // Splines a sketch saved in a form the geometry kernel cannot build
+    // (Insert DXF before mitcad#4682) are made in the form it builds, the
+    // same curves, and the warnings say so (mitcad#4817).
+    warnings.extend(kernel_splines::settle(&mut state));
     Ok(Loaded {
         state,
         warnings,
@@ -1863,6 +1890,17 @@ pub fn empty_design_from_preset(
     preset: crate::policy::DesignPreset,
 ) -> String {
     v2::save(&DocState::new_design_from_preset(length, preset))
+}
+
+/// The file of an empty design that starts with a built-in preset or an
+/// own preset's settings (mitcad#4973), with `display` as its sketch
+/// display when given: the projects' `new_design`.
+pub fn empty_design_for(
+    length: crate::expr::LengthUnit,
+    start: crate::project_policy::StartPreset,
+    display: Option<&crate::document::SketchDisplay>,
+) -> String {
+    v2::save(&DocState::new_design_for(length, start, display))
 }
 
 /// The preset a design file's design is ([`crate::policy::DesignPreset::of_layout`],

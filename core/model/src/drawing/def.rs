@@ -24,7 +24,9 @@
 //! - a **detail view** shows a circle of its parent at a larger scale.
 //!
 //! Any view can be shortened by breaks: bands of its plane taken out and
-//! the rest moved together.
+//! the rest moved together. A projected view in line with its parent can
+//! take the parent's breaks across the axis both share (mitcad#4712,
+//! [`DrawingView::inherit_breaks`]).
 
 use std::fmt;
 use std::str::FromStr;
@@ -36,6 +38,7 @@ pub use super::local_boundary::BoundaryShape;
 use super::local_boundary::{self, BOUNDARY_JOIN};
 pub use super::review_def::SubjectScope;
 pub use super::section_path::{SectionPath, SectionPathKind};
+use super::shared::{Shared, SharedSheet};
 use super::template_def::{Revision, SheetTemplate};
 use super::{
     BoundarySide, LocalCut, Orientation, P2, Projection, SheetSize, ViewSpec, boundary_outline,
@@ -114,7 +117,9 @@ pub struct Drawing {
     /// component, in its coordinates. The root's (`C0`) is left out.
     #[serde(default, skip_serializing_if = "is_root")]
     pub component: ComponentUid,
-    pub sheets: Vec<DrawingSheet>,
+    /// Each held shared (mitcad#4828): a clone of the drawing shares its
+    /// sheets, and a command copies only the sheet it changes.
+    pub sheets: Vec<SharedSheet>,
     /// Its revision table's rows, the latest last (mitcad#707 phase 4).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub revisions: Vec<Revision>,
@@ -132,6 +137,17 @@ pub struct Drawing {
     /// revisions of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut_sheet: Option<super::cut_sheet_def::CutSheet>,
+}
+
+/// What of a drawing a command changed (mitcad#4731,
+/// [`Drawing::changes_from`]): what is checked again before it is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DrawingChanges {
+    /// Its name, defaults, cut sheet, revisions or number of sheets.
+    pub rest: bool,
+    /// Each of its sheets, by place: whether it changed (a sheet beyond the
+    /// old drawing's did).
+    pub sheets: Vec<bool>,
 }
 
 /// What every dimension and annotation of a drawing takes unless it has
@@ -182,7 +198,147 @@ pub struct DrawingDefaults {
     /// before keep their look.
     #[serde(default, skip_serializing_if = "is_default")]
     pub decimal_separator: super::DecimalSeparator,
+    /// The step of its grid (mitcad#4137), paper mm; [`GRID_STEP`] when
+    /// left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<f64>,
+    /// Snap to Grid (mitcad#4137): views placed or dragged snap their
+    /// place to the sheet's grid, an annotation on a view to its view's
+    /// grid (the same step from the view's place), a text and a table on
+    /// the sheet to the sheet's grid; the application asks the
+    /// `drawing_snap` query, an Alt held places freely.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub snap_grid: bool,
+    /// View Label Height (mitcad#4360): the letters' height of every
+    /// view's label (`SECTION A-A`, `DETAIL B`) and of the letters its
+    /// section lines and detail circles write, paper mm;
+    /// [`LABEL_HEIGHT`] when left out, so that drawings made before keep
+    /// their look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_height: Option<f64>,
+    /// Extension Line Gap (mitcad#4359): how far every extension line of
+    /// its dimensions (linear, aligned, ordinate, angular), edge
+    /// extensions and datum labels stands off what it starts from, paper
+    /// mm; [`EXTENSION_GAP`] when left out, so that drawings made before
+    /// keep their look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_gap: Option<f64>,
+    /// Paper Units (mitcad#4580): the length unit (`mm`, `in`, ...) its
+    /// Drawing settings' paper lengths (Text Height, Center Line Reach,
+    /// Extension Line Gap, Section Letter Gap, View Label Height, Grid) are
+    /// shown and typed in, on every sheet of the drawing. Only how the
+    /// application shows them: they are kept in paper mm all the same, and
+    /// nothing the drawing draws, prints or exports changes. Left out, the
+    /// shown sheet's own Units, the design's when that has none. Kept as
+    /// the unit's symbol; an unknown one is refused when read.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "paper_units_symbol"
+    )]
+    pub paper_units: Option<crate::expr::LengthUnit>,
+    /// Line Widths (mitcad#4683): the widths of its narrow, wide and extra
+    /// wide lines on every sheet, in print and in its files; ISO 128's when
+    /// left out, so that drawings made before keep their look. Its
+    /// Standard does not change them.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub line_widths: LineWidthSet,
+    /// Custom Line Widths' Thin, Thick and Extra Thick Line Width
+    /// (mitcad#4683), paper mm; each ISO 128's when left out. Kept while
+    /// another set is chosen, and used only by Custom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thin_width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thick_width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra_thick_width: Option<f64>,
+    /// Length Display (mitcad#5022): the lengths its dimensions, hole
+    /// callouts and tables write on every sheet whose Units are inches or
+    /// feet, as decimals of the unit, fractional inches (`122 1/2"`) or
+    /// feet and fractional inches (`10' 2 1/2"`); a metric sheet stays
+    /// decimal. Decimals when left out, so that drawings made before keep
+    /// their look. A dimension's own `format` may choose another.
+    #[serde(default, skip_serializing_if = "crate::LengthDisplay::is_decimal")]
+    pub length_display: crate::LengthDisplay,
+    /// Fraction Precision (mitcad#5022): the denominator its fractions are
+    /// rounded to, 2, 4, 8, 16, 32 or 64 (1/2 to 1/64 inch); 64, as the
+    /// design's display, when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fraction_precision: Option<u8>,
 }
+
+/// A drawing's Line Widths (mitcad#4683): the widths of its narrow, wide
+/// and extra wide lines.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LineWidthSet {
+    /// ISO 128's 0.35 series: 0.18, 0.35 and 0.7 mm.
+    #[default]
+    #[serde(rename = "iso_128")]
+    Iso128,
+    /// ASME Y14.2's thin and thick lines, 0.3 and 0.6 mm, and an extra
+    /// thick one twice the thick one, 1.2 mm.
+    #[serde(rename = "asme_y14_2")]
+    AsmeY142,
+    /// The drawing's own (`thin_width`, `thick_width`,
+    /// `extra_thick_width`).
+    #[serde(rename = "custom")]
+    Custom,
+}
+
+/// ISO 128's line widths (mitcad#1112): narrow, wide, extra wide, mm.
+pub const ISO_128_LINE_WIDTHS: [f64; 3] = [0.18, 0.35, 0.7];
+/// ASME Y14.2's line widths (mitcad#4683): thin 0.3 mm, thick 0.6 mm, and
+/// an extra thick line twice the thick one, mm.
+pub const ASME_Y14_2_LINE_WIDTHS: [f64; 3] = [0.3, 0.6, 1.2];
+/// The narrowest and the widest line a drawing's Custom Line Widths take,
+/// paper mm (mitcad#4683).
+pub const MIN_LINE_WIDTH: f64 = 0.05;
+pub const MAX_LINE_WIDTH: f64 = 2.0;
+
+/// A drawing's Paper Units (mitcad#4580) as their symbol in the file.
+mod paper_units_symbol {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use crate::expr::LengthUnit;
+
+    pub fn serialize<S: Serializer>(unit: &Option<LengthUnit>, s: S) -> Result<S::Ok, S::Error> {
+        match unit {
+            Some(unit) => s.serialize_str(unit.symbol()),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<LengthUnit>, D::Error> {
+        let Some(symbol) = Option::<String>::deserialize(d)? else {
+            return Ok(None);
+        };
+        super::DrawingDefaults::paper_unit(&symbol)
+            .map(Some)
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+/// The letters' height of a view's label and of its section and detail
+/// letters by default, paper mm (mitcad#4360:
+/// [`DrawingDefaults::label_height`]).
+pub const LABEL_HEIGHT: f64 = 5.0;
+/// The smallest and the largest View Label Height a drawing takes, paper
+/// mm (mitcad#4360).
+pub const MIN_LABEL_HEIGHT: f64 = 1.8;
+pub const MAX_LABEL_HEIGHT: f64 = 20.0;
+
+/// How far an extension line stands off what it starts from by default,
+/// paper mm (mitcad#4359: [`DrawingDefaults::extension_gap`]).
+pub const EXTENSION_GAP: f64 = 1.0;
+/// The widest Extension Line Gap a drawing takes, paper mm (mitcad#4359).
+pub const MAX_EXTENSION_GAP: f64 = 10.0;
+
+/// A drawing's grid step by default, paper mm (mitcad#4137).
+pub const GRID_STEP: f64 = 5.0;
+/// The finest and the coarsest grid step a drawing takes, paper mm
+/// (mitcad#4137).
+pub const MIN_GRID_STEP: f64 = 0.1;
+pub const MAX_GRID_STEP: f64 = 100.0;
 
 /// How far a section's letter stands behind its arrow by default, paper
 /// mm (mitcad#3466: [`DrawingDefaults::letter_gap`]).
@@ -201,13 +357,80 @@ impl DrawingDefaults {
         self.letter_gap.unwrap_or(LETTER_GAP)
     }
 
+    /// The letters' height of its views' labels and of their section and
+    /// detail letters (mitcad#4360).
+    pub fn label_height(&self) -> f64 {
+        self.label_height.unwrap_or(LABEL_HEIGHT)
+    }
+
+    /// How far its extension lines stand off what they start from
+    /// (mitcad#4359), paper mm.
+    pub fn extension_gap(&self) -> f64 {
+        self.extension_gap.unwrap_or(EXTENSION_GAP)
+    }
+
     /// The letters' height of an item whose own is `own`.
     pub fn text(&self, own: Option<f64>) -> f64 {
         own.or(self.text_height)
             .unwrap_or(super::annotate_def::DIMENSION_TEXT)
     }
 
+    /// The length unit of a Paper Units symbol (mitcad#4580: `mm`, `in`,
+    /// ..., as a sheet's `units` takes them); refused in words when it is
+    /// none.
+    pub fn paper_unit(symbol: &str) -> Result<crate::expr::LengthUnit, String> {
+        crate::expr::LengthUnit::ALL
+            .into_iter()
+            .find(|u| u.symbol() == symbol)
+            .ok_or_else(|| format!("unknown length unit “{symbol}”"))
+    }
+
+    /// The widths of its narrow, wide and extra wide lines, paper mm
+    /// (mitcad#4683): its Line Widths' set, or its Custom widths (each
+    /// ISO 128's where it has none).
+    pub fn line_widths(&self) -> [f64; 3] {
+        match self.line_widths {
+            LineWidthSet::Iso128 => ISO_128_LINE_WIDTHS,
+            LineWidthSet::AsmeY142 => ASME_Y14_2_LINE_WIDTHS,
+            LineWidthSet::Custom => [
+                self.thin_width.unwrap_or(ISO_128_LINE_WIDTHS[0]),
+                self.thick_width.unwrap_or(ISO_128_LINE_WIDTHS[1]),
+                self.extra_thick_width.unwrap_or(ISO_128_LINE_WIDTHS[2]),
+            ],
+        }
+    }
+
+    /// Its grid's step, paper mm (mitcad#4137).
+    pub fn grid_step(&self) -> f64 {
+        self.grid.unwrap_or(GRID_STEP)
+    }
+
+    /// The step places snap to while its Snap to Grid is on (mitcad#4137);
+    /// None while it is off.
+    pub fn snapping_grid(&self) -> Option<f64> {
+        self.snap_grid.then(|| self.grid_step())
+    }
+
+    /// The denominator its fractions are rounded to (mitcad#5022): its
+    /// Fraction Precision, 1/64 inch when left out.
+    pub fn fraction_precision(&self) -> u8 {
+        self.fraction_precision
+            .unwrap_or(crate::DEFAULT_FRACTION_PRECISION)
+    }
+
     fn check(&self) -> Result<(), String> {
+        // Its Fraction Precision (mitcad#5022).
+        if let Some(precision) = self.fraction_precision {
+            crate::check_fraction_precision(precision)?;
+        }
+        // Its grid's step (mitcad#4137).
+        if let Some(step) = self.grid
+            && !(step.is_finite() && (MIN_GRID_STEP..=MAX_GRID_STEP).contains(&step))
+        {
+            return Err(format!(
+                "a drawing's grid step is {MIN_GRID_STEP} to {MAX_GRID_STEP} mm"
+            ));
+        }
         if let Some(decimals) = self.decimals
             && decimals > crate::document::MAX_DECIMALS
         {
@@ -233,6 +456,33 @@ impl DrawingDefaults {
             return Err(format!(
                 "a section letter's gap from its arrow is 0 to {MAX_DEFAULT_REACH} mm"
             ));
+        }
+        // Its views' labels' height (mitcad#4360).
+        if let Some(height) = self.label_height
+            && !(height.is_finite() && (MIN_LABEL_HEIGHT..=MAX_LABEL_HEIGHT).contains(&height))
+        {
+            return Err(format!(
+                "a view label's letters are {MIN_LABEL_HEIGHT} to {MAX_LABEL_HEIGHT} mm high"
+            ));
+        }
+        // Its extension lines' gap (mitcad#4359).
+        if let Some(gap) = self.extension_gap
+            && !(gap.is_finite() && (0.0..=MAX_EXTENSION_GAP).contains(&gap))
+        {
+            return Err(format!(
+                "an extension line's gap is 0 to {MAX_EXTENSION_GAP} mm"
+            ));
+        }
+        // Its Custom Line Widths (mitcad#4683).
+        for width in [self.thin_width, self.thick_width, self.extra_thick_width]
+            .into_iter()
+            .flatten()
+        {
+            if !(width.is_finite() && (MIN_LINE_WIDTH..=MAX_LINE_WIDTH).contains(&width)) {
+                return Err(format!(
+                    "a line's width is {MIN_LINE_WIDTH} to {MAX_LINE_WIDTH} mm"
+                ));
+            }
         }
         Ok(())
     }
@@ -306,6 +556,13 @@ pub struct TitleBlock {
     /// YYYY-MM-DD.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date: Option<String>,
+    /// The sheet's values of named properties (mitcad#4505: a template's
+    /// own properties, filled in in Sheet…): a field's `{Checked By}`
+    /// shows the value kept here, ahead of the template's default and the
+    /// component's property of that name. Left out while empty, so that
+    /// older designs read and write as before.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub properties: std::collections::BTreeMap<String, String>,
 }
 
 impl TitleBlock {
@@ -360,6 +617,12 @@ pub struct DrawingView {
     /// a base view 1:1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<f64>,
+    /// Its scale as an architectural scale (mitcad#5022), when it was
+    /// chosen or typed so: `5/8" = 1'-0"`, written in its label and the
+    /// title block in place of `1:19.2`. Kept only while it reads as its
+    /// own `scale`; a ratio chosen after it writes the ratio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_notation: Option<String>,
     /// Left out, a view other than a base view takes its parent's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<ViewStyle>,
@@ -375,8 +638,10 @@ pub struct DrawingView {
     /// A section view's two letters on its parent's cutting line moved by
     /// hand (mitcad#3466): each one's offset from its place behind its own
     /// arrow, sheet mm, the first at the line's start and the second at
-    /// its end. Zero: behind its arrow, as always. Not a section's: both
-    /// zero.
+    /// its end. Zero: behind its arrow, as always. A detail view's letter
+    /// beside its circle on its parent (mitcad#4635): the first, its offset
+    /// from its place up and right of the circle, the second zero. Neither
+    /// a section's nor a detail's: both zero.
     #[serde(default, skip_serializing_if = "no_letter_offsets")]
     pub letter_offsets: [P2; 2],
     /// A section view's two arrows on its parent's cutting line moved by
@@ -395,8 +660,8 @@ pub struct DrawingView {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub breaks: Vec<ViewBreak>,
     /// Its local sections (mitcad#3519): in-place cuts within a closed
-    /// boundary drawn on it, each to its depth; a base or projected view's
-    /// only. Its details show them; the views projected from it do not.
+    /// boundary drawn on it, each to its depth; a base, projected or auxiliary
+    /// view's only. Its details show them; the views projected from it do not.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub local_sections: Vec<LocalSection>,
     /// A projected or section view stays in line with its parent when
@@ -468,6 +733,136 @@ pub struct DrawingView {
     /// the view. Other views take their base view's.
     #[serde(default, skip_serializing_if = "is_default")]
     pub frame: ViewFrame,
+    /// Its own style's Hidden Edges was turned on while it was isometric
+    /// (mitcad#4116), when isometric views began to draw their hidden
+    /// edges: only then does an isometric view draw them
+    /// ([`DrawingSheet::style`]). One of a design file written before,
+    /// whose Hidden Edges drew nothing, is read with it off, so that its
+    /// sheet looks as it did. Written only where it is set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub isometric_hidden_lines: bool,
+    /// Inherit Break (mitcad#4712): a projected view in line with its
+    /// parent beside, above or below it takes the parent's breaks across
+    /// the sheet axis both share, with their gaps, as they are now
+    /// ([`DrawingSheet::breaks`]): so the two views stay in line when the
+    /// parent's breaks are added, edited or removed. Its own breaks are
+    /// then those along the other axis. On for such a view added since;
+    /// off for a view of a design file written before, and where it was
+    /// turned off. Does nothing while the view is not in line with its
+    /// parent (turned on its own, moved off its line, from a corner).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub inherit_breaks: bool,
+    /// Its threads drawn by convention, ISO 6410 (mitcad#4690: *Show
+    /// Thread Symbols*); off, it draws them as their faces' edges show
+    /// them: a cosmetic thread's bore or shaft with its own outline, a
+    /// modelled thread's projected geometry. Its own, not its parent's or
+    /// its children's ([`DrawingSheet::thread_symbols_at_start`] gives a
+    /// new view's). On in a design file written before, so that its
+    /// sheets look as they did; written only where it is off.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub thread_symbols: bool,
+    /// Hidden Edges and Tangent Edges chosen in it for single bodies or
+    /// for the bodies an occurrence places (mitcad#5158, the Shows list's
+    /// Hidden and Tangent columns): each wins over its style's switch for
+    /// what it names ([`DrawingSheet::body_lines`]). Its own, used where
+    /// its style is its own; a view that takes its parent's style takes
+    /// these with it ([`DrawingSheet::body_edges`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub body_edges: Vec<BodyEdges>,
+}
+
+/// Hidden Edges and Tangent Edges chosen in a view (mitcad#5158) for one
+/// body (`body`, where `occurrence` places it, as a [`LineStyle`]'s) or for
+/// every body an occurrence places (`occurrence` alone). `hidden` and
+/// `tangent`: whether its hidden (tangent) lines are drawn; None, as the
+/// view's own switch says. A body's choice wins over its occurrence's, and
+/// a deeper occurrence's over the one it lies in ([`BodyEdges::rank`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BodyEdges {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<BodyUid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occurrence: Option<OccurrencePath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tangent: Option<bool>,
+}
+
+impl BodyEdges {
+    /// The occurrence path it names, empty for none.
+    pub fn path(&self) -> &[OccurrenceUid] {
+        self.occurrence.as_ref().map_or(&[], |p| p.0.as_slice())
+    }
+
+    /// Whether another names the same body or occurrence.
+    pub fn same_target(&self, other: &Self) -> bool {
+        self.body == other.body && self.path() == other.path()
+    }
+
+    /// Whether it names a body placed at `path`, or an occurrence within
+    /// the occurrence `within` (a path from the drawing's component) or
+    /// that occurrence itself: what an occurrence's choice replaces.
+    pub fn lies_within(&self, within: &[OccurrenceUid]) -> bool {
+        !within.is_empty() && self.path().starts_with(within)
+    }
+
+    /// How closely it names a body placed at `path` (lower first), as a
+    /// line style does ([`LineStyle::rank`]): 0 the body itself, then its
+    /// occurrences from the deepest; None when it does not name the body.
+    pub fn rank(&self, body: BodyUid, path: &[OccurrenceUid]) -> Option<usize> {
+        match self.body {
+            Some(own) => (own == body && self.path() == path).then_some(0),
+            None => {
+                let own = self.path();
+                (!own.is_empty() && path.starts_with(own)).then(|| 1 + path.len() - own.len())
+            }
+        }
+    }
+
+    /// What it names in words, for agents: `the body F2.b0 in O1`, `the
+    /// occurrence O1`.
+    pub fn target_text(&self) -> String {
+        let at = self
+            .occurrence
+            .as_ref()
+            .filter(|p| !p.is_empty())
+            .map_or(String::new(), |p| format!(" in {p}"));
+        match &self.body {
+            Some(body) => format!("the body {body}{at}"),
+            None => match &self.occurrence {
+                Some(p) => format!("the occurrence {p}"),
+                None => "nothing".to_owned(),
+            },
+        }
+    }
+
+    /// What it names in plain words, for a person: `a body`, `an
+    /// occurrence`.
+    pub fn target_words(&self) -> &'static str {
+        match (&self.body, &self.occurrence) {
+            (Some(_), _) => "a body",
+            (None, Some(_)) => "an occurrence",
+            (None, None) => "nothing",
+        }
+    }
+
+    /// Why it cannot be kept, if it cannot: it names nothing, or it
+    /// chooses nothing.
+    pub fn check(&self) -> Result<(), String> {
+        if self.body.is_none() && self.path().is_empty() {
+            return Err(
+                "a choice of hidden and tangent edges names a body or an occurrence".to_owned(),
+            );
+        }
+        if self.hidden.is_none() && self.tangent.is_none() {
+            return Err(
+                "a choice of hidden and tangent edges chooses hidden or tangent edges".to_owned(),
+            );
+        }
+        Ok(())
+    }
 }
 
 /// Whose coordinates a base view looks in (mitcad#3661, *Orient In*).
@@ -680,6 +1075,62 @@ pub enum ViewKind {
         radius: f64,
         letter: String,
     },
+    /// An auxiliary view (mitcad#5184): its parent seen along a direction
+    /// in the parent's plane square to a straight line on it (an edge
+    /// picked there), so that a face the parent sees edge on along that
+    /// line shows its true shape and size. It stands on the side of its
+    /// parent it looks from (third angle) or on the other side (first
+    /// angle), as a projected view does, and its parent carries a viewing
+    /// arrow with its letter.
+    Auxiliary {
+        parent: u32,
+        /// Where its viewing arrow points on its parent: the middle of the
+        /// edge picked, in the model's coordinates.
+        origin: Vec3,
+        /// The direction to its eye, a unit vector square to its parent's
+        /// (in the parent's plane), in the model's coordinates: so it
+        /// follows the model and its parent's turns as a section's normal
+        /// does.
+        toward_eye: Vec3,
+        letter: String,
+    },
+}
+
+/// The axes of an auxiliary view (mitcad#5184) looking towards
+/// `toward_eye` (square to the parent's eye) from a parent with these
+/// axes: laid out on the sheet along its projection line, as a projected
+/// view beside its parent is, so that what lies along the parent's line
+/// square to the projection line keeps its place along it and the
+/// parent's depth runs along the projection line, away from the parent.
+/// A view to the parent's right (its eye the parent's x) gets a projected
+/// view's axes. None when `toward_eye` is not square to the parent's eye.
+pub fn auxiliary_axes(toward_eye: Vec3, parent: (Vec3, Vec3)) -> Option<(Vec3, Vec3)> {
+    let (pe, px) = parent;
+    if dot(toward_eye, pe).abs() > 1e-6 {
+        return None;
+    }
+    let eye = unit(toward_eye)?;
+    let py = cross(pe, px);
+    let (e0, e1) = (dot(eye, px), dot(eye, py));
+    // Along the parent's line square to the projection line.
+    let along = cross(pe, eye);
+    let x = std::array::from_fn(|i| -e0 * pe[i] - e1 * along[i]);
+    Some((eye, unit(x)?))
+}
+
+/// The direction on the sheet from a parent with these axes towards the
+/// side an auxiliary view looking towards `toward_eye` looks from
+/// (mitcad#5184): its projection line, a unit vector; None when the
+/// direction is not in the parent's plane.
+pub fn auxiliary_sheet_direction(toward_eye: Vec3, parent: (Vec3, Vec3)) -> Option<P2> {
+    let (pe, px) = parent;
+    if dot(toward_eye, pe).abs() > 1e-6 {
+        return None;
+    }
+    let py = cross(pe, px);
+    let d = [dot(toward_eye, px), dot(toward_eye, py)];
+    let length = d[0].hypot(d[1]);
+    (length > 1e-9).then(|| [d[0] / length, d[1] / length])
 }
 
 /// What a section shows (mitcad#3892, ISO 128-44).
@@ -773,7 +1224,9 @@ impl ViewKind {
     pub fn parent(&self) -> Option<u32> {
         match self {
             Self::Base { .. } => None,
-            Self::Projected { parent, .. } | Self::Detail { parent, .. } => Some(*parent),
+            Self::Projected { parent, .. }
+            | Self::Detail { parent, .. }
+            | Self::Auxiliary { parent, .. } => Some(*parent),
             Self::Section { parent, .. } => *parent,
         }
     }
@@ -785,12 +1238,27 @@ impl ViewKind {
             Self::Projected { .. } => "projected",
             Self::Section { .. } => "section",
             Self::Detail { .. } => "detail",
+            Self::Auxiliary { .. } => "auxiliary",
         }
     }
 
+    /// A section's, a detail's or an auxiliary view's letter: one sequence
+    /// for the drawing (mitcad#5184).
     pub fn letter(&self) -> Option<&str> {
         match self {
-            Self::Section { letter, .. } | Self::Detail { letter, .. } => Some(letter),
+            Self::Section { letter, .. }
+            | Self::Detail { letter, .. }
+            | Self::Auxiliary { letter, .. } => Some(letter),
+            _ => None,
+        }
+    }
+
+    /// Its letter to change, where it has one.
+    pub fn letter_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Section { letter, .. }
+            | Self::Detail { letter, .. }
+            | Self::Auxiliary { letter, .. } => Some(letter),
             _ => None,
         }
     }
@@ -1096,7 +1564,7 @@ impl Side {
 }
 
 /// How a view is drawn.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ViewStyle {
     /// Hidden edges, dashed.
@@ -1112,6 +1580,34 @@ pub struct ViewStyle {
     /// the exact edges.
     #[serde(default, skip_serializing_if = "is_false")]
     pub polygonal: bool,
+    /// Its projected model strokes drawn over the shading (mitcad#4621,
+    /// Edges): on unless turned off, and turned off only where the view is
+    /// shaded. Off, the sheet, the PDF, the SVG and the print show the
+    /// faces alone (no outlines, hole rims, hidden or tangent edges); the
+    /// projection stays for the view's box and its annotations' references,
+    /// and the DXF and the DWG, which draw no shading, keep the lines.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub edges: bool,
+}
+
+impl Default for ViewStyle {
+    fn default() -> Self {
+        Self {
+            hidden_lines: false,
+            tangent_edges: false,
+            shaded: false,
+            polygonal: false,
+            edges: true,
+        }
+    }
+}
+
+impl ViewStyle {
+    /// Whether its projected model strokes are drawn on the sheet
+    /// (mitcad#4621): always but where it is shaded with Edges off.
+    pub fn draws_edges(&self) -> bool {
+        self.edges || !self.shaded
+    }
 }
 
 /// What a base view shows, in the drawing's component. Visibility in the
@@ -1140,14 +1636,22 @@ pub enum Subject {
     /// pattern's frame so that it is the cut sheet's and the DXF's picture;
     /// with its bend lines, each with its note (`bend_notes`, on unless
     /// turned off). A base view of it keeps that direction whatever it is
-    /// given; it has no projected or section views. A body whose pattern
-    /// cannot be made keeps the view, not drawn, with the reason.
+    /// given; it has no projected, auxiliary or section views. A body
+    /// whose pattern cannot be made keeps the view, not drawn, with the
+    /// reason.
+    /// `flipped` (mitcad#4696, Flip, off unless set) shows the blank seen
+    /// from the other side of the body's Seen From: its frame, outline and
+    /// bend directions as the Flat Pattern of that side has them, the
+    /// body's settings unchanged. A view written before it follows the
+    /// body's Seen From.
     FlatPattern {
         body: BodyUid,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         occurrence: Option<OccurrencePath>,
         #[serde(default = "yes", skip_serializing_if = "is_true")]
         bend_notes: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        flipped: bool,
     },
 }
 
@@ -1373,6 +1877,20 @@ impl LocalSection {
         }
         for side in &mut self.sides {
             side.carried(f, turn);
+        }
+    }
+
+    /// Mirrored with its view (mitcad#4827: a Flat Pattern view seen from
+    /// the other side): its corners and sides by `mirror` (a reflection
+    /// about the origin of the view's coordinates), each side still running
+    /// from where the one before it ends. Its depth stays: it cuts as deep
+    /// from the side the view now looks from.
+    pub fn mirrored(&mut self, mirror: [[f64; 2]; 2]) {
+        for p in &mut self.boundary {
+            *p = super::mirrored_point(mirror, *p);
+        }
+        for side in &mut self.sides {
+            side.mirrored(mirror);
         }
     }
 
@@ -1611,12 +2129,28 @@ impl Drawing {
             .collect()
     }
 
-    /// Every occurrence path it keeps, to change in place: its views'
-    /// occurrence subjects, chosen bodies' occurrences and annotation
-    /// picks' (balloons' included). Paths from the drawing's component.
+    /// Changes its sheets one by one with `edit`, which says whether it
+    /// changed the sheet (mitcad#4828): a sheet it leaves alone stays the
+    /// pointer it was, shared with the states that hold it
+    /// ([`Shared::change`]). Whether any sheet changed.
+    pub fn change_sheets(&mut self, mut edit: impl FnMut(&mut DrawingSheet) -> bool) -> bool {
+        let mut changed = false;
+        for sheet in &mut self.sheets {
+            changed |= Shared::change(sheet, &mut edit);
+        }
+        changed
+    }
+}
+
+impl DrawingSheet {
+    /// Every occurrence path the sheet keeps, to change in place: its
+    /// views' occurrence subjects, chosen bodies' occurrences and
+    /// annotation picks' (balloons' included). Paths from the drawing's
+    /// component. A pass goes sheet by sheet ([`Drawing::change_sheets`],
+    /// mitcad#4828), so that a sheet it leaves alone stays shared.
     pub(crate) fn occurrence_paths_mut(&mut self) -> Vec<&mut OccurrencePath> {
         let mut out: Vec<&mut OccurrencePath> = Vec::new();
-        for view in self.sheets.iter_mut().flat_map(|s| s.views.iter_mut()) {
+        for view in self.views.iter_mut() {
             match &mut view.subject {
                 Some(Subject::Occurrence { occurrence }) => out.push(occurrence),
                 Some(Subject::Bodies { bodies }) => {
@@ -1628,12 +2162,20 @@ impl Drawing {
                 }) => out.push(occurrence),
                 Some(Subject::FlatPattern { .. } | Subject::Design) | None => {}
             }
-            out.extend(
-                view.annotations
-                    .iter_mut()
-                    .flat_map(|a| a.picks.iter_mut())
-                    .filter_map(|p| p.occurrence.as_mut()),
-            );
+            // With the second edges of where two edges cross
+            // (mitcad#4626) and the reference edges (mitcad#5429).
+            for pick in view
+                .annotations
+                .iter_mut()
+                .flat_map(ViewAnnotation::all_picks_mut)
+            {
+                if let Some(p) = pick.occurrence.as_mut() {
+                    out.push(p);
+                }
+                if let Some(p) = pick.crossing.as_mut().and_then(|c| c.occurrence.as_mut()) {
+                    out.push(p);
+                }
+            }
             // A drawn line's or arc's references (mitcad#3323).
             out.extend(
                 view.sketch
@@ -1643,6 +2185,12 @@ impl Drawing {
             );
             // The lines' styles (mitcad#1546).
             out.extend(view.lines.iter_mut().filter_map(|l| l.occurrence.as_mut()));
+            // The bodies' hidden and tangent edges (mitcad#5158).
+            out.extend(
+                view.body_edges
+                    .iter_mut()
+                    .filter_map(|b| b.occurrence.as_mut()),
+            );
             // What its recorded bodies stand for (mitcad#3649).
             if let Some(scope) = &mut view.scope {
                 out.extend(scope.occurrence_paths_mut());
@@ -1650,7 +2198,9 @@ impl Drawing {
         }
         out
     }
+}
 
+impl Drawing {
     /// Turns the datums its frames refer to, and with `labels` its datum
     /// labels' letters, after `renamed` (old letter to new); whether
     /// anything changed.
@@ -1659,30 +2209,33 @@ impl Drawing {
         renamed: &std::collections::BTreeMap<String, String>,
         labels: bool,
     ) -> bool {
-        let mut changed = false;
-        let annotations = self
-            .sheets
-            .iter_mut()
-            .flat_map(|s| s.views.iter_mut())
-            .flat_map(|v| v.annotations.iter_mut());
-        for annotation in annotations {
-            if labels
-                && let Some(letter) = &mut annotation.letter
-                && let Some(new) = renamed.get(letter.as_str())
-            {
-                letter.clone_from(new);
-                changed = true;
-            }
-            if let Some(frame) = &mut annotation.frame {
-                for datum in &mut frame.datums {
-                    if let Some(new) = renamed.get(datum.as_str()) {
-                        datum.clone_from(new);
-                        changed = true;
+        // Sheet by sheet: one without such a letter stays shared
+        // (mitcad#4828).
+        self.change_sheets(|sheet| {
+            let mut changed = false;
+            let annotations = sheet
+                .views
+                .iter_mut()
+                .flat_map(|v| v.annotations.iter_mut());
+            for annotation in annotations {
+                if labels
+                    && let Some(letter) = &mut annotation.letter
+                    && let Some(new) = renamed.get(letter.as_str())
+                {
+                    letter.clone_from(new);
+                    changed = true;
+                }
+                if let Some(frame) = &mut annotation.frame {
+                    for datum in &mut frame.datums {
+                        if let Some(new) = renamed.get(datum.as_str()) {
+                            datum.clone_from(new);
+                            changed = true;
+                        }
                     }
                 }
             }
-        }
-        changed
+            changed
+        })
     }
 
     /// Its linked sketched local sections made again of the lines and
@@ -1710,7 +2263,25 @@ impl Drawing {
                     .collect(),
             )
         };
-        for sheet in &mut self.sheets {
+        for (i, sheet) in self.sheets.iter_mut().enumerate() {
+            // A sheet held as it was (the same pointer as the old
+            // drawing's at its place) has its drawn lines as they were: it
+            // is neither read nor copied (mitcad#4828).
+            if old
+                .and_then(|old| old.sheets.get(i))
+                .is_some_and(|before| Shared::ptr_eq(before, sheet))
+            {
+                continue;
+            }
+            // Nothing to relink: the sheet is left as it is, not copied.
+            if sheet
+                .views
+                .iter()
+                .all(|v| v.local_sections.iter().all(|l| l.sketch.is_empty()))
+            {
+                continue;
+            }
+            let sheet = Shared::make_mut(sheet);
             let scales: Vec<f64> = sheet.views.iter().map(|v| sheet.scale(v.id)).collect();
             for (view, scale) in sheet.views.iter_mut().zip(scales) {
                 let join = local_boundary::SKETCH_JOIN / scale.max(1e-9);
@@ -1738,19 +2309,66 @@ impl Drawing {
 
     /// Why the drawing cannot be kept, if it cannot (not its geometry).
     pub fn check(&self) -> Result<(), String> {
+        self.check_parts(None)
+    }
+
+    /// What of the drawing differs from `old` (mitcad#4731), part by part:
+    /// each sheet at its place, and the rest (its name, defaults, cut
+    /// sheet, revisions, number of sheets) as one; none when nothing does.
+    /// A sheet that is the same pointer as the old one at its place is
+    /// unchanged without being read (mitcad#4828: a command copies only the
+    /// sheet it changes); another's comparison stops at its first
+    /// difference.
+    pub fn changes_from(&self, old: &Drawing) -> Option<DrawingChanges> {
+        let rest = self.uid != old.uid
+            || self.name != old.name
+            || self.component != old.component
+            || self.exported != old.exported
+            || self.defaults != old.defaults
+            || self.sheets.len() != old.sheets.len()
+            || self.cut_sheet != old.cut_sheet
+            || self.revisions != old.revisions;
+        let sheets: Vec<bool> = self
+            .sheets
+            .iter()
+            .enumerate()
+            .map(|(i, sheet)| old.sheets.get(i) != Some(sheet))
+            .collect();
+        (rest || sheets.contains(&true)).then_some(DrawingChanges { rest, sheets })
+    }
+
+    /// Why the drawing, changed from one that could be kept, cannot be kept
+    /// (mitcad#4731): [`Drawing::check`] of what `changes` says changed (its
+    /// sheets that changed, its defaults, cut sheet and revisions when the
+    /// rest did), with the rules over the whole drawing (each view id,
+    /// annotation id and datum letter once) as before.
+    pub fn check_changes(&self, changes: &DrawingChanges) -> Result<(), String> {
+        self.check_parts(Some(changes))
+    }
+
+    /// [`Drawing::check`] of every part (`changes` none), or of the parts
+    /// `changes` names.
+    fn check_parts(&self, changes: Option<&DrawingChanges>) -> Result<(), String> {
+        let rest = changes.is_none_or(|c| c.rest);
+        let sheet_changed =
+            |i: usize| changes.is_none_or(|c| c.sheets.get(i).copied().unwrap_or(true));
         if self.name.trim().is_empty() {
             return Err("a drawing needs a name".to_owned());
         }
         if self.sheets.is_empty() {
             return Err(format!("{}: a drawing needs a sheet", self.name));
         }
-        self.defaults
-            .check()
-            .map_err(|e| format!("{}: {e}", self.name))?;
+        if rest {
+            self.defaults
+                .check()
+                .map_err(|e| format!("{}: {e}", self.name))?;
+        }
         // A cut sheet (mitcad#853) is its material and its parts: one
         // sheet, nothing drawn on it of its own.
         if let Some(cut) = &self.cut_sheet {
-            cut.check().map_err(|e| format!("{}: {e}", self.name))?;
+            if rest {
+                cut.check().map_err(|e| format!("{}: {e}", self.name))?;
+            }
             let plain = self.sheets.iter().all(|s| {
                 s.views.is_empty()
                     && s.linked.is_empty()
@@ -1765,37 +2383,43 @@ impl Drawing {
                 ));
             }
         }
-        let mut ids = Vec::new();
+        // Each id and letter once over the whole drawing, whatever changed;
+        // kept in sets, so that a large drawing is checked in one pass.
+        let mut ids = std::collections::HashSet::new();
         for (i, sheet) in self.sheets.iter().enumerate() {
-            sheet
-                .check()
-                .map_err(|e| format!("{} sheet {}: {e}", self.name, i + 1))?;
+            if sheet_changed(i) {
+                sheet
+                    .check()
+                    .map_err(|e| format!("{} sheet {}: {e}", self.name, i + 1))?;
+            }
             let linked = sheet.linked.iter().map(|l| l.id);
             for id in sheet.views.iter().map(|v| v.id).chain(linked) {
-                if ids.contains(&id) {
+                if !ids.insert(id) {
                     return Err(format!("{}: view {id} is listed more than once", self.name));
                 }
-                ids.push(id);
             }
         }
-        let mut annotations: Vec<u32> = Vec::new();
+        let mut annotations = std::collections::HashSet::new();
         for id in self.annotation_ids() {
             if id == 0 {
                 return Err(format!("{}: annotation ids start from 1", self.name));
             }
-            if annotations.contains(&id) {
+            if !annotations.insert(id) {
                 return Err(format!(
                     "{}: annotation {id} is listed more than once",
                     self.name
                 ));
             }
-            annotations.push(id);
         }
-        let letters = self.datum_letters();
-        for (i, letter) in letters.iter().enumerate() {
-            if letters[..i].contains(letter) {
+        let mut letters = std::collections::HashSet::new();
+        for letter in self.datum_letters() {
+            if letters.contains(&letter) {
                 return Err(format!("{}: datum {letter} is there twice", self.name));
             }
+            letters.insert(letter);
+        }
+        if !rest {
+            return Ok(());
         }
         for (i, revision) in self.revisions.iter().enumerate() {
             revision
@@ -1903,6 +2527,43 @@ impl DrawingSheet {
                 Some(parent) => section_view_axes(*normal, self.axes(*parent)?),
                 None => section_axes(*normal),
             },
+            // Along its direction in its parent's plane (mitcad#5184).
+            ViewKind::Auxiliary {
+                parent, toward_eye, ..
+            } => auxiliary_axes(*toward_eye, self.axes(*parent)?).ok_or_else(|| {
+                "an auxiliary view looks along a direction square to its parent's".to_owned()
+            })?,
+        })
+    }
+
+    /// The direction on the sheet along which an auxiliary view is kept in
+    /// line with its parent (mitcad#5184): its projection line, from the
+    /// parent towards the side it stands on, a unit vector; None for other
+    /// views, and for one not kept in line or turned on its own (Rotation
+    /// frees it from its line, as it does a projected view).
+    pub fn aligned_direction(&self, id: u32) -> Option<P2> {
+        let view = self.view(id)?;
+        if !view.aligned || view.rotation != 0.0 {
+            return None;
+        }
+        self.auxiliary_side(id)
+    }
+
+    /// The side of its parent an auxiliary view stands on (mitcad#5184), a
+    /// unit direction on the sheet: the side it looks from in third angle,
+    /// the other side in first angle, as for a projected view. None for
+    /// other views.
+    pub fn auxiliary_side(&self, id: u32) -> Option<P2> {
+        let ViewKind::Auxiliary {
+            parent, toward_eye, ..
+        } = &self.view(id)?.kind
+        else {
+            return None;
+        };
+        let d = auxiliary_sheet_direction(*toward_eye, self.axes(*parent).ok()?)?;
+        Some(match self.projection {
+            Projection::ThirdAngle => d,
+            Projection::FirstAngle => [-d[0], -d[1]],
         })
     }
 
@@ -1924,6 +2585,49 @@ impl DrawingSheet {
         let (e, x) = self.axes(*parent).ok()?;
         let y = cross(e, x);
         Some((*parent, [dot(*origin, x), dot(*origin, y)]))
+    }
+
+    /// A view's scale as an architectural scale (mitcad#5022), `5/8" =
+    /// 1'-0"`: its own notation while that reads as its own scale; a view
+    /// that takes its parent's scale (a projected view, a section, a
+    /// revolved cross-section) takes its parent's notation too. None for a
+    /// ratio, and for a detail that takes twice its parent's.
+    pub fn scale_notation(&self, id: u32) -> Option<String> {
+        let view = self.view(id)?;
+        if let ViewKind::Section {
+            parent: Some(parent),
+            placement: SectionPlacement::Revolved,
+            ..
+        } = &view.kind
+            && *parent != id
+        {
+            return self.scale_notation(*parent);
+        }
+        if let Some(scale) = view.scale {
+            let (read, text) = super::parse_architectural_scale(view.scale_notation.as_deref()?)?;
+            return ((read - scale).abs() <= 1e-9 * read.max(scale)).then_some(text);
+        }
+        match &view.kind {
+            ViewKind::Base { .. } | ViewKind::Detail { .. } => None,
+            kind => kind.parent().and_then(|p| self.scale_notation(p)),
+        }
+    }
+
+    /// A view's scale as the drawing writes it (mitcad#5022): its
+    /// architectural scale where it has one, else ISO 5455's ratio
+    /// (`1:2`).
+    pub fn scale_text(&self, id: u32) -> String {
+        self.scale_notation(id)
+            .unwrap_or_else(|| super::scale_text(self.scale(id)))
+    }
+
+    /// The view whose scale the title block gives: the first base view,
+    /// else the first view.
+    pub fn title_scale_view(&self) -> Option<&DrawingView> {
+        self.views
+            .iter()
+            .find(|v| matches!(v.kind, ViewKind::Base { .. }))
+            .or(self.views.first())
     }
 
     /// A view's scale: its own, or after its parent's.
@@ -1952,12 +2656,109 @@ impl DrawingSheet {
         }
     }
 
-    /// A view's style: its own, or its parent's.
+    /// A view's style: its own, or its parent's. An isometric view's Hidden
+    /// Edges (mitcad#4116) is its own (or, for a detail of one, the view it
+    /// enlarges), never its parent's, and on only where it was turned on
+    /// since isometric views draw hidden edges
+    /// ([`DrawingView::isometric_hidden_lines`]): new isometric views start
+    /// with it off, and those of files written before read it off.
     pub fn style(&self, id: u32) -> ViewStyle {
-        match self.lineage(id) {
-            Ok(views) => views.iter().find_map(|v| v.style).unwrap_or_default(),
-            Err(_) => ViewStyle::default(),
+        let Ok(views) = self.lineage(id) else {
+            return ViewStyle::default();
+        };
+        let mut style = views.iter().find_map(|v| v.style).unwrap_or_default();
+        if self.isometric(id) {
+            // The view itself, its details' chain down to the view they
+            // enlarge.
+            let seen = views
+                .iter()
+                .position(|v| !matches!(v.kind, ViewKind::Detail { .. }))
+                .map_or(views.len(), |i| i + 1);
+            style.hidden_lines = views[..seen]
+                .iter()
+                .find(|v| v.style.is_some())
+                .is_some_and(|v| {
+                    v.isometric_hidden_lines && v.style.is_some_and(|s| s.hidden_lines)
+                });
         }
+        style
+    }
+
+    /// The hidden and tangent edges chosen per body that a view follows
+    /// (mitcad#5158): those of the view its style is taken from (itself
+    /// when its style is its own, else its parent's ...), so that a
+    /// projected, section or detail view that takes its parent's style
+    /// takes its body choices too. Empty for a view that is not there.
+    pub fn body_edges(&self, id: u32) -> &[BodyEdges] {
+        let Ok(views) = self.lineage(id) else {
+            return &[];
+        };
+        views
+            .iter()
+            .find(|v| v.style.is_some())
+            .or(views.last())
+            .map_or(&[], |v| v.body_edges.as_slice())
+    }
+
+    /// Whether a body placed at `path` draws its hidden lines and its
+    /// tangent lines in a view (mitcad#5158): of the view's body choices
+    /// ([`DrawingSheet::body_edges`]) the closest that chooses each
+    /// ([`BodyEdges::rank`]), else the view's own Hidden Edges and Tangent
+    /// Edges ([`DrawingSheet::style`], with its isometric rule). A view that
+    /// draws no hidden edges whatever its style
+    /// ([`DrawingSheet::no_hidden_lines`]: a section) draws none of any
+    /// body either.
+    pub fn body_lines(&self, id: u32, body: BodyUid, path: &[OccurrenceUid]) -> (bool, bool) {
+        let style = self.style(id);
+        let choices = self.body_edges(id);
+        let chosen = |of: fn(&BodyEdges) -> Option<bool>| {
+            choices
+                .iter()
+                .filter_map(|c| Some((c.rank(body, path)?, of(c)?)))
+                .min_by_key(|(rank, _)| *rank)
+                .map(|(_, on)| on)
+        };
+        let hidden = self.no_hidden_lines(id).is_none()
+            && chosen(|c| c.hidden).unwrap_or(style.hidden_lines);
+        let tangent = chosen(|c| c.tangent).unwrap_or(style.tangent_edges);
+        (hidden, tangent)
+    }
+
+    /// Whether a view is isometric (mitcad#729, mitcad#4116): its eye is
+    /// an isometric view's however it is turned, or it is projected from a
+    /// corner of its parent; a detail of one too. A section never is.
+    pub fn isometric(&self, id: u32) -> bool {
+        let Ok((toward_eye, _)) = self.axes(id) else {
+            return false;
+        };
+        let Some(seen) = self.lineage(id).ok().and_then(|views| {
+            views
+                .into_iter()
+                .find(|v| !matches!(v.kind, ViewKind::Detail { .. }))
+        }) else {
+            return false;
+        };
+        is_isometric(toward_eye, seen)
+    }
+
+    /// Marks a view whose own style was just given (mitcad#4116): its
+    /// Hidden Edges counts while it is isometric when it is on
+    /// ([`DrawingView::isometric_hidden_lines`]). Set only for an isometric
+    /// view, so that the files of other views stay as they were.
+    pub fn mark_isometric_hidden_lines(&mut self, id: u32) {
+        let on = self.isometric(id);
+        if let Some(view) = self.views.iter_mut().find(|v| v.id == id) {
+            view.isometric_hidden_lines = on && view.style.is_some_and(|s| s.hidden_lines);
+        }
+    }
+
+    /// Whether a view just added starts with its thread symbols on
+    /// (mitcad#4690): off for a pictorial view, one that is isometric
+    /// ([`Self::isometric`]) or shaded ([`Self::style`]), on for the
+    /// others. Worked out once, when it is added: a later style or
+    /// orientation leaves its choice as it is.
+    pub fn thread_symbols_at_start(&self, id: u32) -> bool {
+        !(self.isometric(id) || self.style(id).shaded)
     }
 
     /// The subject of a view: its base view's.
@@ -2082,6 +2883,78 @@ impl DrawingSheet {
         }
     }
 
+    /// Whether a view can take its parent's breaks (mitcad#4712, Inherit
+    /// Break): a projected view in line with its parent beside, above or
+    /// below it, which shares a sheet axis with it and, along that axis,
+    /// the coordinate of its own plane (both measured from the
+    /// component's origin, whatever the projection method).
+    pub fn can_inherit_breaks(&self, id: u32) -> bool {
+        self.view(id)
+            .is_some_and(|v| matches!(v.kind, ViewKind::Projected { .. }))
+            && self.aligned_axis(id).is_some()
+    }
+
+    /// The sheet axis along which a view takes its parent's breaks
+    /// (mitcad#4712), if it does: Inherit Break on and in line with its
+    /// parent.
+    pub fn inherited_break_axis(&self, id: u32) -> Option<usize> {
+        let view = self.view(id)?;
+        if view.inherit_breaks && self.can_inherit_breaks(id) {
+            self.aligned_axis(id)
+        } else {
+            None
+        }
+    }
+
+    /// A view's breaks as it is drawn (mitcad#4712): its own, and, where
+    /// it takes its parent's ([`DrawingSheet::inherited_break_axis`]),
+    /// its own along the other axis only and its parent's (as that one is
+    /// drawn) across the shared one, which lie at the same coordinates of
+    /// its plane.
+    pub fn breaks(&self, id: u32) -> Vec<ViewBreak> {
+        self.breaks_within(id, 0)
+    }
+
+    /// What a view takes of its parent's breaks (mitcad#4712): none unless
+    /// it inherits them.
+    pub fn inherited_breaks(&self, id: u32) -> Vec<ViewBreak> {
+        let parent = self.view(id).and_then(|v| v.kind.parent());
+        match (self.inherited_break_axis(id), parent) {
+            (Some(k), Some(parent)) => self
+                .breaks_within(parent, 1)
+                .into_iter()
+                .filter(|b| b.direction.axis() == k)
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// [`DrawingSheet::breaks`] `depth` views down a chain of inheriting
+    /// views, which ends at the sheet's number of views (no view is its
+    /// own parent, but a broken file must not loop).
+    fn breaks_within(&self, id: u32, depth: usize) -> Vec<ViewBreak> {
+        let Some(view) = self.view(id) else {
+            return Vec::new();
+        };
+        let (Some(k), Some(parent)) = (self.inherited_break_axis(id), view.kind.parent()) else {
+            return view.breaks.clone();
+        };
+        let mut out: Vec<ViewBreak> = view
+            .breaks
+            .iter()
+            .filter(|b| b.direction.axis() != k)
+            .copied()
+            .collect();
+        if depth < self.views.len() {
+            out.extend(
+                self.breaks_within(parent, depth + 1)
+                    .into_iter()
+                    .filter(|b| b.direction.axis() == k),
+            );
+        }
+        out
+    }
+
     /// Whether a view looks along a direction given as such: a base view
     /// whose `Given` direction is none of the standard views', or a detail
     /// of one (mitcad#722). Projected views, the presets and sections are
@@ -2102,16 +2975,16 @@ impl DrawingSheet {
     }
 
     /// Why a view draws no hidden edges whatever its style's Hidden Edges
-    /// (mitcad#2447): an isometric view and a section never do, and a
-    /// detail of one neither. None when the style decides.
+    /// (mitcad#2447): a section never does, and a detail of one neither.
+    /// None when the style decides, as for an isometric view since
+    /// mitcad#4116.
     pub fn no_hidden_lines(&self, id: u32) -> Option<NoHiddenLines> {
-        let (toward_eye, _) = self.axes(id).ok()?;
         let seen = self
             .lineage(id)
             .ok()?
             .into_iter()
             .find(|v| !matches!(v.kind, ViewKind::Detail { .. }))?;
-        no_hidden_lines(toward_eye, seen)
+        no_hidden_lines(seen)
     }
 
     /// The view spec of a view in its own style: a section's with its
@@ -2176,7 +3049,7 @@ impl DrawingSheet {
         } else {
             Vec::new()
         };
-        let no_hidden = no_hidden_lines(toward_eye, seen);
+        let no_hidden = no_hidden_lines(seen);
         Ok(ViewSpec {
             toward_eye,
             x_axis,
@@ -2210,10 +3083,11 @@ impl DrawingSheet {
                 ..
             } => None,
             ViewKind::Section { letter, .. } => Some(format!("SECTION {letter}-{letter}")),
-            ViewKind::Detail { letter, .. } => Some(format!(
-                "DETAIL {letter} ({})",
-                super::scale_text(self.scale(id))
-            )),
+            ViewKind::Detail { letter, .. } => {
+                Some(format!("DETAIL {letter} ({})", self.scale_text(id)))
+            }
+            // Named by its viewing arrow's letter (mitcad#5184).
+            ViewKind::Auxiliary { letter, .. } => Some(format!("VIEW {letter}")),
             _ => None,
         }
     }
@@ -2270,22 +3144,40 @@ impl DrawingSheet {
                 return Err(format!("{at}: only a base view has a subject"));
             }
             // A section's letters on its parent's line (mitcad#3466).
+            // A detail's one letter beside its circle (mitcad#4635): the
+            // first.
+            // An auxiliary view's one letter behind its viewing arrow
+            // (mitcad#5184): the first.
             if view.letter_offsets != [[0.0; 2]; 2] {
-                if !matches!(view.kind, ViewKind::Section { .. }) {
+                let detail = matches!(view.kind, ViewKind::Detail { .. });
+                let auxiliary = matches!(view.kind, ViewKind::Auxiliary { .. });
+                if !detail && !auxiliary && !matches!(view.kind, ViewKind::Section { .. }) {
                     return Err(format!(
                         "{at}: only a section view has letters on a cutting line"
                     ));
+                }
+                if detail && view.letter_offsets[1] != [0.0; 2] {
+                    return Err(format!("{at}: a detail has one letter"));
+                }
+                if auxiliary && view.letter_offsets[1] != [0.0; 2] {
+                    return Err(format!("{at}: an auxiliary view has one letter"));
                 }
                 if !view.letter_offsets.iter().flatten().all(|v| v.is_finite()) {
                     return Err(format!("{at}: a letter's place is two numbers"));
                 }
             }
             // A section's arrows moved along their end legs (mitcad#3954).
+            // An auxiliary view's one viewing arrow moved along its
+            // direction of sight (mitcad#5184): the first.
             if view.arrow_offsets != [0.0; 2] {
-                if !matches!(view.kind, ViewKind::Section { .. }) {
+                let auxiliary = matches!(view.kind, ViewKind::Auxiliary { .. });
+                if !auxiliary && !matches!(view.kind, ViewKind::Section { .. }) {
                     return Err(format!(
                         "{at}: only a section view has arrows on a cutting line"
                     ));
+                }
+                if auxiliary && view.arrow_offsets[1] != 0.0 {
+                    return Err(format!("{at}: an auxiliary view has one viewing arrow"));
                 }
                 if !view
                     .arrow_offsets
@@ -2315,6 +3207,7 @@ impl DrawingSheet {
             if matches!(
                 view.kind,
                 ViewKind::Projected { .. }
+                    | ViewKind::Auxiliary { .. }
                     | ViewKind::Section {
                         parent: Some(_),
                         ..
@@ -2322,7 +3215,7 @@ impl DrawingSheet {
             ) && self.subject(view.id).flat_pattern().is_some()
             {
                 return Err(format!(
-                    "{at}: a Flat Pattern view has no projected or section views"
+                    "{at}: a Flat Pattern view has no projected, auxiliary or section views"
                 ));
             }
             if matches!(
@@ -2430,6 +3323,28 @@ impl DrawingSheet {
                     }
                     check_letter(letter).map_err(|e| format!("{at}: {e}"))?;
                 }
+                // Square to its parent's eye (mitcad#5184).
+                ViewKind::Auxiliary {
+                    parent,
+                    origin,
+                    toward_eye,
+                    letter,
+                } => {
+                    let length = dot(*toward_eye, *toward_eye).sqrt();
+                    if !(origin.iter().all(|v| v.is_finite()) && (length - 1.0).abs() < 1e-6) {
+                        return Err(format!(
+                            "{at}: an auxiliary view looks along a unit direction from a point"
+                        ));
+                    }
+                    if let Ok(axes) = self.axes(*parent)
+                        && auxiliary_axes(*toward_eye, axes).is_none()
+                    {
+                        return Err(format!(
+                            "{at}: an auxiliary view looks along a direction square to its parent's"
+                        ));
+                    }
+                    check_letter(letter).map_err(|e| format!("{at}: {e}"))?;
+                }
             }
             for b in &view.breaks {
                 if !(b.from.is_finite() && b.to.is_finite() && b.from < b.to) {
@@ -2469,16 +3384,32 @@ impl DrawingSheet {
                     .text());
                 }
             }
-            // Local sections (mitcad#3519): in a base or projected view,
-            // each closed and apart from the others.
+            // Hidden and tangent edges per body (mitcad#5158).
+            for (k, choice) in view.body_edges.iter().enumerate() {
+                choice.check().map_err(|e| format!("{at}: {e}"))?;
+                if view.body_edges[..k].iter().any(|c| c.same_target(choice)) {
+                    return Err(crate::notice::FeatureError::new(format!(
+                        "{} has two choices of hidden and tangent edges",
+                        choice.target_words()
+                    ))
+                    .with_detail(format!(
+                        "{at}: {} has two choices of hidden and tangent edges",
+                        choice.target_text()
+                    ))
+                    .text());
+                }
+            }
+            // Local sections (mitcad#3519): in a base, projected or
+            // auxiliary view (mitcad#5184), each closed and apart from the
+            // others.
             if !view.local_sections.is_empty()
                 && !matches!(
                     view.kind,
-                    ViewKind::Base { .. } | ViewKind::Projected { .. }
+                    ViewKind::Base { .. } | ViewKind::Projected { .. } | ViewKind::Auxiliary { .. }
                 )
             {
                 return Err(format!(
-                    "{at}: a local section is cut in a base or projected view"
+                    "{at}: a local section is cut in a base, projected or auxiliary view"
                 ));
             }
             for (k, local) in view.local_sections.iter().enumerate() {
@@ -2550,30 +3481,37 @@ fn check_letter(letter: &str) -> Result<(), String> {
 /// view's Hidden Edges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoHiddenLines {
-    /// An isometric view, however it is turned (mitcad#729), or a
-    /// projected view from a corner of its parent.
-    Isometric,
     /// A section view: what is cut away is gone, the rest drawn as seen.
+    /// (An isometric view was one too until mitcad#4116.)
     Section,
 }
 
 impl NoHiddenLines {
     pub fn key(self) -> &'static str {
         match self {
-            NoHiddenLines::Isometric => "isometric",
             NoHiddenLines::Section => "section",
         }
     }
 }
 
-/// [`DrawingSheet::no_hidden_lines`] of a view looking towards
-/// `toward_eye` that shows `seen` (itself, or the view a detail enlarges).
-fn no_hidden_lines(toward_eye: Vec3, seen: &DrawingView) -> Option<NoHiddenLines> {
+/// [`DrawingSheet::no_hidden_lines`] of a view that shows `seen` (itself,
+/// or the view a detail enlarges).
+fn no_hidden_lines(seen: &DrawingView) -> Option<NoHiddenLines> {
     match &seen.kind {
         ViewKind::Section { .. } => Some(NoHiddenLines::Section),
-        ViewKind::Projected { side, .. } if side.is_corner() => Some(NoHiddenLines::Isometric),
-        _ if StandardView::isometric_eye(toward_eye) => Some(NoHiddenLines::Isometric),
         _ => None,
+    }
+}
+
+/// [`DrawingSheet::isometric`] of a view looking towards `toward_eye` that
+/// shows `seen` (itself, or the view a detail enlarges): an isometric eye
+/// however the view is turned (mitcad#729), or a projection from a corner
+/// of its parent; never a section.
+fn is_isometric(toward_eye: Vec3, seen: &DrawingView) -> bool {
+    match &seen.kind {
+        ViewKind::Section { .. } => false,
+        ViewKind::Projected { side, .. } if side.is_corner() => true,
+        _ => StandardView::isometric_eye(toward_eye),
     }
 }
 
@@ -2657,6 +3595,12 @@ pub struct LinkedView {
     /// own scale in its drawing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<f64>,
+    /// Its own scale as an architectural scale (mitcad#5188, as a
+    /// [`DrawingView::scale_notation`]), when it was chosen or typed so:
+    /// `5/8" = 1'-0"`, written in place of `1:19.2`. Kept only while it
+    /// reads as its own `scale`; a ratio chosen after it writes the ratio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_notation: Option<String>,
     /// The drawing's name and the view's label when it was placed: what a
     /// view that is gone is called.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -2688,6 +3632,16 @@ impl LinkedView {
             return Err(format!("{at}: a scale is a positive number"));
         }
         Ok(())
+    }
+
+    /// Its own scale as an architectural scale (mitcad#5188), `5/8" =
+    /// 1'-0"`: its notation while that reads as its own scale; None for a
+    /// ratio, for its own drawing's scale and for a notation that no
+    /// longer matches.
+    pub fn scale_notation_text(&self) -> Option<String> {
+        let scale = self.scale?;
+        let (read, text) = super::parse_architectural_scale(self.scale_notation.as_deref()?)?;
+        ((read - scale).abs() <= 1e-9 * read.max(scale)).then_some(text)
     }
 
     /// What it is called in words: its name as kept (its drawing's name

@@ -61,13 +61,21 @@ QString defaultShortLabel(const QString& id);
 // Every command id the table above has, for the tests.
 QStringList shortLabelIds();
 
+// The property of an action that is no command's, a button the code adds
+// to a toolbar group (Ribbon::addGroupExtras: the Select group's filters),
+// holding its short label (context RibbonLabel) for under its icon
+// (mitcad#5039); without it the button shows the action's text.
+inline constexpr const char* kRibbonActionShortLabel = "mitcadRibbonShortLabel";
+
 // The labels' font as a factor of the ribbon's font: the group captions'
 // 0.85, at Icon size rather than Text size (the ribbon's font is at Text
 // size already), so that a label grows with its icon.
 double ribbonLabelFontScale(int iconPercent, int textPercent);
 
 // The widest a label is before it is elided, for an icon of `iconPixels`:
-// two and a half icons.
+// two and a half icons; a little over three on macOS (mitcad#5196),
+// whose system font, 13 pt and wide at the labels' size, takes up to a fifth
+// more for the same label.
 int ribbonLabelWidthLimit(int iconPixels);
 
 } // namespace mitcad

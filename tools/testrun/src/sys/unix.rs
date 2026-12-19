@@ -30,6 +30,8 @@ pub struct Process {
     current: Option<u64>,
     oom: bool,
     rusage: Option<(f64, u64)>,
+    /// The scope's CPU time at the last sample (Linux scopes, cpu.stat).
+    cgroup_cpu: f64,
     exit: Option<Exit>,
     #[cfg(target_os = "macos")]
     tree: Option<super::macos_process::Tree>,
@@ -69,6 +71,11 @@ pub fn spawn(spec: &Spec) -> io::Result<Process> {
         .stdout(log)
         .stderr(errors)
         .process_group(0);
+    // `systemd-run --scope` runs the test in its own process, so the
+    // test keeps this folder too.
+    if let Some(cwd) = &spec.cwd {
+        command.current_dir(cwd);
+    }
     let child = command.spawn()?;
     let pid = child.id() as i32;
     Ok(Process {
@@ -80,6 +87,7 @@ pub fn spawn(spec: &Spec) -> io::Result<Process> {
         current: None,
         oom: false,
         rusage: None,
+        cgroup_cpu: 0.0,
         exit: None,
         #[cfg(target_os = "macos")]
         tree: super::macos_process::Tree::new(pid),
@@ -136,6 +144,13 @@ impl Process {
             let working_set = super::working_set(current, &stat);
             self.peak = self.peak.max(working_set);
             self.current = Some(working_set);
+        }
+        // The CPU of the whole scope, also of processes never waited for
+        // (a test ended at its timeout leaves its children unreaped:
+        // wait4's rusage then counts only ctest's own; mitcad#4837).
+        let cpu_stat = fs::read_to_string(dir.join("cpu.stat")).unwrap_or_default();
+        if let Some(cpu) = super::cgroup_cpu_seconds(&cpu_stat) {
+            self.cgroup_cpu = self.cgroup_cpu.max(cpu);
         }
         let events = fs::read_to_string(dir.join("memory.events"));
         let events = events.unwrap_or_default();
@@ -203,7 +218,10 @@ impl Process {
 
     /// What the test used (after the exit).
     pub fn usage(&mut self) -> Usage {
-        let (cpu, rss) = self.rusage.unwrap_or((0.0, 0));
+        let (rusage_cpu, rss) = self.rusage.unwrap_or((0.0, 0));
+        // The larger of the two: the scope's counts the children a timeout
+        // left unreaped; rusage covers a test without a scope.
+        let cpu = rusage_cpu.max(self.cgroup_cpu);
         Usage {
             cpu,
             peak: self.peak.max(rss),

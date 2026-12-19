@@ -183,6 +183,30 @@ mod milling_tool_kinds_tests;
 // material, and `cam_cutting_calculate`.
 mod cutting_calculator_tests;
 mod playback_tests;
+// The post gate (H8).
+mod post_gate_h8_tests;
 // A Contour's Entry Positions, lead kinds and Lead-Out (LK5a).
 mod entry_positions_tests;
 mod timeline_tests;
+// A post of your own without a first move up, the first tool kept at its
+// length offset's height to its entry (mitcad#4319).
+mod my_post_4319_tests;
+// The machine's table (FX1).
+mod table_fx1_tests;
+// A setup's fixtures (FX2).
+mod fixture_library_tests;
+mod fixtures_fx2_tests;
+// Drilling hops along the retract height (B1).
+mod drill_hops_b1_tests;
+mod operation_notes_b4_tests;
+// A fixed-size box as the stock (idea I6a).
+mod stock_fixed_i6_tests;
+// Whether a setup chose its program units (mitcad#5152).
+mod program_units_5152_tests;
+// The MASSO G3 controller as a milling post (mitcad#5414).
+mod masso_5414_tests;
+// The checks of a setup with a failed operation (mitcad#5405).
+mod checks_partial_5405_tests;
+// A 3-axis operation's Boundary of curved faces: the area they cover seen
+// from above (mitcad#5415).
+mod boundary_faces_5415_tests;

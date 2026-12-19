@@ -259,6 +259,16 @@ fn fillet_and_chamfer_options_come_in_as_their_definitions() {
             json!({"_type": "VariableRadiusFilletEdgeSet", "startRadius": radius,
                       "endRadius": radius, "midRadii": [three], "midPositions": [0.25]}),
         ),
+        // A tangent set's weight (mitcad#4862): 2 shapes its conic, 1 is
+        // the rolling ball.
+        fillet(
+            json!({"radius": radius, "continuity": "TangentSurfaceContinuityType",
+                      "tangencyWeight": param("d7", "2", 2.0, "")}),
+        ),
+        fillet(
+            json!({"radius": radius, "continuity": "TangentSurfaceContinuityType",
+                      "tangencyWeight": param("d7", "1", 1.0, "")}),
+        ),
         fillet(
             json!({"_type": "AsymmetricFilletEdgeSet", "offsetOne": radius,
                       "offsetTwo": three, "isFlipped": true}),
@@ -302,6 +312,19 @@ fn fillet_and_chamfer_options_come_in_as_their_definitions() {
         let set = &def["sets"][0];
         match def["type"].as_str().unwrap() {
             "chamfer" => assert_eq!(def["corner"], "miter"),
+            // Weight 1: the plain rolling ball rounding.
+            _ if def.get("sets").is_none() => {
+                assert_eq!(value(&def["radius"]), Some(2.0), "{def}");
+                assert_eq!(Candidate::new(def.clone()).tolerance(), history::RELATIVE);
+                continue;
+            }
+            // Weight 2: the file's own conic, held to the plain tolerance.
+            _ if set["size"]["type"] == "constant" && set.get("continuity").is_none() => {
+                assert_eq!(value(&set["tangency_weight"]), Some(2.0), "{def}");
+                assert_eq!(value(&set["size"]["radius"]), Some(2.0));
+                assert_eq!(Candidate::new(def.clone()).tolerance(), history::RELATIVE);
+                continue;
+            }
             _ if set["continuity"] == "curvature" => {
                 assert_eq!(value(&set["tangency_weight"]), Some(1.5));
                 // The file's own cross-section (mitcad#3878): held to the
@@ -583,6 +606,136 @@ fn replace_faces_come_in_with_the_faces_the_history_lost() {
         Candidate::new(json!({"type": "replace_face"})).tolerance(),
         history::CONVENTIONS
     );
+}
+
+/// A replace face whose faces and tangent chain the stream decoder read
+/// (mitcad#4376): the face it names, the chain as stored, its inputs read.
+/// A face the replay does not have leaves the faces to the history, as for
+/// a dump that names none.
+#[test]
+fn replace_faces_the_file_names_come_in_read() {
+    let (items, geometry, top) = replace_face_history();
+    let run = |point: [f64; 3], mut geometry: TestGeometry| {
+        let mut items = items.clone();
+        items[2]["detail"]["isTangentChain"] = json!(false);
+        items[2]["detail"]["sourceFaces"] = json!([{"kind": "face", "objectType": "BRepFace",
+            "geometry": {"type": "Plane"}, "point_on_face": point.map(|x| x / 10.0),
+            "_f3d": {"recipe": "face"}}]);
+        let mut doc = Document::new(TestKernel {
+            face_listing: true,
+            ..TestKernel::default()
+        });
+        let report = import_design(
+            &mut doc,
+            &timeline_dump(items),
+            &mut geometry,
+            &Options::default(),
+        );
+        let def = report.items[2].features.first().map(|uid| {
+            serde_json::from_str::<Value>(
+                &doc.query(&format!(r#"{{"query": "feature", "uid": "{uid}"}}"#))
+                    .unwrap(),
+            )
+            .unwrap()["def"]
+                .clone()
+        });
+        (report, def)
+    };
+    let point = face_point(&top.parse::<mitcad_model::FaceName>().unwrap());
+    let again = TestGeometry {
+        states: geometry.states.clone(),
+        items: geometry.items.clone(),
+        ..TestGeometry::default()
+    };
+    let (report, def) = run(point, geometry);
+    let item = &report.items[2];
+    assert_eq!(item.outcome, Outcome::Parametric, "{}", report.text());
+    assert_eq!(item.verified, Some(true), "{}", report.text());
+    assert_eq!(
+        item.input_provenance,
+        Some(InputProvenance::Read),
+        "{}",
+        report.text()
+    );
+    let def = def.unwrap();
+    assert_eq!(def["faces"], json!([top]), "{def}");
+    assert_eq!(def["target"], "xy", "{def}");
+    assert_eq!(def["tangent_chain"], false, "{def}");
+    // A face the replay does not have: the faces the history lost.
+    let (report, def) = run([999.0, 999.0, 999.0], again);
+    let item = &report.items[2];
+    assert_eq!(item.outcome, Outcome::Parametric, "{}", report.text());
+    assert_eq!(
+        item.input_provenance,
+        Some(InputProvenance::Inferred),
+        "{}",
+        report.text()
+    );
+    assert_eq!(def.unwrap()["faces"], json!([top]));
+}
+
+/// A replace face whose tangent chain the stream decoder read on
+/// (mitcad#4429): the file's chain carries the faces tangent to those
+/// replaced along with them, so the read replace face carries them
+/// (`carry_tangent`), its inputs read, verified against the history made
+/// with it.
+#[test]
+fn replace_faces_with_the_files_tangent_chain_carry_it() {
+    let (items, geometry, top) = replace_face_history();
+    let mut reference = Document::new(TestKernel::default());
+    import_design(
+        &mut reference,
+        &timeline_dump(items[..2].to_vec()),
+        &mut NoGeometry,
+        &Options::default(),
+    );
+    add(
+        &mut reference,
+        json!({"type": "replace_face", "body": "F2.b0", "faces": [top], "target": "xy",
+               "tangent_chain": true, "carry_tangent": true}),
+    );
+    let mut geometry = TestGeometry {
+        states: vec![Vec::new(), geometry.states[1].clone(), shapes(&reference)],
+        items: geometry.items.clone(),
+        ..TestGeometry::default()
+    };
+    let point = face_point(&top.parse::<mitcad_model::FaceName>().unwrap());
+    let mut items = items;
+    items[2]["detail"]["isTangentChain"] = json!(true);
+    items[2]["detail"]["sourceFaces"] = json!([{"kind": "face", "objectType": "BRepFace",
+        "geometry": {"type": "Plane"}, "point_on_face": point.map(|x| x / 10.0),
+        "_f3d": {"recipe": "face"}}]);
+    let mut doc = Document::new(TestKernel {
+        face_listing: true,
+        ..TestKernel::default()
+    });
+    let report = import_design(
+        &mut doc,
+        &timeline_dump(items),
+        &mut geometry,
+        &Options::default(),
+    );
+    let item = &report.items[2];
+    assert_eq!(item.outcome, Outcome::Parametric, "{}", report.text());
+    assert_eq!(item.verified, Some(true), "{}", report.text());
+    assert_eq!(
+        item.input_provenance,
+        Some(InputProvenance::Read),
+        "{}",
+        report.text()
+    );
+    let def = serde_json::from_str::<Value>(
+        &doc.query(&format!(
+            r#"{{"query": "feature", "uid": "{}"}}"#,
+            item.features[0]
+        ))
+        .unwrap(),
+    )
+    .unwrap()["def"]
+        .clone();
+    assert_eq!(def["faces"], json!([top]), "{def}");
+    assert!(def["tangent_chain"].as_bool().unwrap_or(true), "{def}");
+    assert_eq!(def["carry_tangent"], true, "{def}");
 }
 
 #[test]
@@ -1163,6 +1316,9 @@ fn a_one_face_offset_comes_in_with_its_inputs_read() {
     assert_eq!(def["body"], "F2.b0", "{def}");
     assert_eq!(def["faces"], json!([side.to_string()]), "{def}");
     assert_eq!(def["distance"], "d5", "{def}");
+    // The file's offset carries the smooth faces running along the face,
+    // its roundings across kept at their radius (mitcad#4531).
+    assert_eq!(def["carry_tangent"], true, "{def}");
 
     // With a reference that is not a face beside it: the face is still
     // offset, but its inputs are not all accounted for.
@@ -1297,4 +1453,151 @@ fn drafts_about_fixed_edges_come_in_with_each_face_s_edge() {
         report.text()
     );
     assert!(def.is_none());
+}
+
+/// A parting-line draft (mitcad#4618): its pull plane and a parting tool of
+/// two faces, the top and the bottom, which the drafted sides meet along
+/// edges, come in as MitCad's draft from a parting line: the edges between
+/// the drafted faces and the tool's faces, the pull plane as the draft's
+/// pull direction (`pull`, mitcad#4819), its inputs read. A two-sided one
+/// comes in with its second angle on the other side (mitcad#4819).
+#[test]
+fn parting_line_drafts_come_in_with_the_edges_at_the_parting_tool() {
+    let kernel = || TestKernel {
+        face_listing: true,
+        edge_points: true,
+        ..TestKernel::default()
+    };
+    let base = vec![
+        rectangle_sketch(0),
+        extrude(1, 0, "NewBodyFeatureOperation", "d2"),
+    ];
+    let mut reference = Document::new(kernel());
+    import_design(
+        &mut reference,
+        &timeline_dump(base.clone()),
+        &mut NoGeometry,
+        &Options::default(),
+    );
+    let shape = shapes(&reference)[0].clone();
+    let sides: Vec<_> = shape
+        .faces
+        .iter()
+        .filter(|f| f.role == "side")
+        .cloned()
+        .collect();
+    let top = shape
+        .faces
+        .iter()
+        .find(|f| f.role == "end")
+        .cloned()
+        .expect("a top");
+    let bottom = shape
+        .faces
+        .iter()
+        .find(|f| f.role == "start")
+        .cloned()
+        .expect("a bottom");
+    let face = |f: &mitcad_model::FaceName| {
+        json!({"kind": "face", "objectType": "BRepFace", "geometry": {"type": "Plane"},
+               "point_on_face": face_point(f).map(|x| x / 10.0),
+               "_f3d": {"recipe": "bounded_face"}})
+    };
+    let run = |tool: Value, two_sided: bool| {
+        let mut items = base.clone();
+        let mut detail = json!({
+            "inputFaces": [face(&sides[0]), face(&sides[1])],
+            "_f3d_pull_plane": {"kind": "construction_plane", "name": "XY", "origin": "XY"},
+            "_f3d_parting_tool": tool,
+            "isTangentChain": true,
+            "draftDefinition": {"_type": "AngleExtentDefinition",
+                                "angle": param("d7", "5 deg", 5f64.to_radians(), "deg")}});
+        if two_sided {
+            detail["_f3d_angle_two"] = param("d8", "3 deg", 3f64.to_radians(), "deg");
+        }
+        items.push(
+            json!({"index": 2, "name": "Draft1", "objectType": "DraftFeature",
+                          "detail": detail}),
+        );
+        let dump = dump(json!({
+            "schema": "mitcad-f3d-dump", "schema_version": 2,
+            "source": {"mode": "f3d_stream", "file": "test.f3d"},
+            "parameters": {"model": [
+                {"name": "d2", "expression": "10 mm", "value": 1.0, "unit": "mm"},
+                {"name": "d3", "expression": "0.0 deg", "value": 0.0, "unit": "deg"},
+                {"name": "d7", "expression": "5 deg", "value": 5f64.to_radians(), "unit": "deg"},
+                {"name": "d8", "expression": "3 deg", "value": 3f64.to_radians(), "unit": "deg"}
+            ]},
+            "timeline": {"items": items}
+        }));
+        let mut doc = Document::new(kernel());
+        let report = import_design(&mut doc, &dump, &mut NoGeometry, &Options::default());
+        let query = json!({"query": "feature", "uid": "F3"}).to_string();
+        let def = doc
+            .query(&query)
+            .ok()
+            .and_then(|a| serde_json::from_str::<Value>(&a).ok())
+            .map(|a| a["def"].clone())
+            .filter(|d| d["type"] == "draft");
+        (report, def)
+    };
+
+    let (report, def) = run(json!([face(&top), face(&bottom)]), false);
+    let item = report.items.iter().find(|i| i.name == "Draft1").unwrap();
+    assert_eq!(item.outcome, Outcome::Parametric, "{}", report.text());
+    assert_eq!(item.input_provenance, Some(InputProvenance::Read));
+    let def = def.expect("a draft");
+    assert_eq!(
+        def["faces"],
+        json!([sides[0].to_string(), sides[1].to_string()]),
+        "{def}"
+    );
+    let name = |a: &mitcad_model::FaceName, b: &mitcad_model::FaceName| {
+        mitcad_model::EdgeName::new(a.clone(), b.clone()).to_string()
+    };
+    // Each side meets both faces of the tool, in the faces' order.
+    assert_eq!(
+        def["parting_edges"],
+        json!([
+            name(&sides[0], &top),
+            name(&sides[0], &bottom),
+            name(&sides[1], &top),
+            name(&sides[1], &bottom)
+        ]),
+        "{def}"
+    );
+    // The pull direction as `pull`, as the Draft command writes it
+    // (mitcad#4819), not as the plane.
+    assert_eq!(def["pull"], "xy", "{def}");
+    assert!(def.get("plane").is_none(), "{def}");
+    assert!(def.get("angle2").is_none(), "{def}");
+
+    // One face of the tool: the edges along it.
+    let (_, def) = run(json!([face(&top)]), false);
+    assert_eq!(
+        def.expect("a draft")["parting_edges"],
+        json!([name(&sides[0], &top), name(&sides[1], &top)])
+    );
+
+    // Two-sided (mitcad#4819): the second angle drafts the faces on the
+    // other side of the parting line; parametric, its sides inferred.
+    let (report, def) = run(json!([face(&top)]), true);
+    let item = report.items.iter().find(|i| i.name == "Draft1").unwrap();
+    assert_eq!(item.outcome, Outcome::Parametric, "{}", report.text());
+    assert_eq!(item.input_provenance, Some(InputProvenance::Inferred));
+    assert!(
+        item.note
+            .as_deref()
+            .is_some_and(|n| n.contains("two-sided")),
+        "{}",
+        report.text()
+    );
+    let def = def.expect("a draft");
+    assert_eq!(def["angle"], "d7", "{def}");
+    assert_eq!(def["angle2"], "d8", "{def}");
+    assert_eq!(def["pull"], "xy", "{def}");
+    assert_eq!(
+        def["parting_edges"],
+        json!([name(&sides[0], &top), name(&sides[1], &top)])
+    );
 }

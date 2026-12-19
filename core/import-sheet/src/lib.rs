@@ -13,3 +13,13 @@
 mod sheet;
 
 pub use sheet::Sheets;
+
+// Contour flanges: base flanges of open profiles (mitcad#2930).
+mod contour;
+
+pub use contour::Contours;
+
+// Conversions to sheet metal: insert bends of a curved wall (mitcad#5444).
+mod convert;
+
+pub use convert::Converts;

@@ -113,7 +113,12 @@ private:
 // process), "3D mouse: button <n> runs <command>" (debug;
 // "3D mouse: button <n> has no command"), "3D mouse axes: tx …, ty …, tz …,
 // rx …, ry …, rz …; strongest <axis>: in Object mode the model …" (debug,
-// when the cap comes to rest; mitcad#1720), "3D mouse: rotation locked"
+// when the cap comes to rest; mitcad#1720) and after it "3D mouse axes at
+// once: up to <n> sent, <n> moved the view" (debug, mitcad#5095),
+// "3D mouse: the device's axes came one at a time in 2 motions along
+// several axes; its driver may keep only the axis moved most (its
+// Dominant setting)" and "3D mouse: the device's axes came several at
+// once again" (mitcad#5095), "3D mouse: rotation locked"
 // and "3D mouse: rotation unlocked" (debug, Lock Rotation; " in the
 // sketch" in a sketch), "3D mouse: button <n> runs <command> by default"
 // (a device's known labeled keys; mitcad#1910, mitcad#2642), "3D mouse:
@@ -133,8 +138,10 @@ private:
 // Lock Rotation (mitcad#1910): outside a sketch it toggles the settings'
 // Lock rotation (saved through the `change` hook, as Preferences saves
 // it). In a sketch (a flat view) the rotation starts locked whatever the
-// settings say, and the toggle frees it for that sketch only: the next
-// sketch, or the same one entered again, starts locked (sketchChanged).
+// settings' Lock rotation says while their Lock rotation in sketches is on
+// (the default), and as Lock rotation says while it is off (mitcad#4963);
+// the toggle turns it around for that sketch only: the next sketch, or the
+// same one entered again, starts as the settings say (sketchChanged).
 // A drawing's sheet (the `planar` hook, mitcad#3132) takes the pan and the
 // zoom only, which Lock Rotation never frees.
 class SpaceMouseController : public QObject {
@@ -210,7 +217,8 @@ public:
   // as it is now, and the toggle, which returns the new state.
   bool rotationLocked() const;
   bool toggleRotationLock();
-  // A sketch began or ended: the rotation in a sketch starts locked again.
+  // A sketch began or ended: the rotation in a sketch starts again as the
+  // settings say (locked by default).
   void sketchChanged();
   // The design's window is shown in its frame (mitcad#2152): the backend
   // may now find the native window it found none of at start.
@@ -279,8 +287,9 @@ private:
   // each device that connects.
   SpaceMouseMemory m_memory;
   bool m_fromDevice = false;
-  // Lock Rotation freed the rotation in the sketch being edited.
-  bool m_sketchFree = false;
+  // Lock Rotation toggled the rotation lock in the sketch being edited,
+  // from the state the sketch started in (spaceMouseRotationLocked).
+  bool m_sketchToggled = false;
   // The QuickView keys waiting for their release or hold, and the timer of
   // the next hold due (mitcad#2642).
   SpaceMouseKeyGestures m_keys;
@@ -294,6 +303,13 @@ private:
   SpaceMouseMemory m_navigateMemory;
   QTimer* m_navigateTimer = nullptr;
   bool m_moving = false;
+  // Whether the device's driver keeps only the axis moved most
+  // (mitcad#5095), read from the device's own motions: every frame of the
+  // motion being logged came from the device (not the test driver's or
+  // another program's input), and the evidence of the motions so far,
+  // afresh for each device that connects.
+  bool m_motionFromDevice = true;
+  SpaceMouseOneAxisEvidence m_oneAxis;
 };
 
 } // namespace mitcad

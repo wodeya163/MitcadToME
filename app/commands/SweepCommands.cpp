@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Sweep, Loft, Rib, Web, Coil and Pipe (commands.md, "sweep",
+// Sweep, Loft, Rib, Web, Coil and Pipe (reference/sweeps-surfaces.md, "sweep",
 // "loft", "pipe", "coil", "rib, web"), with all of their panel options, and
-// Helix (mitcad#27; commands.md, "helix"); the curve tools Intersection
+// Helix (mitcad#27; reference/sweeps-surfaces.md, "helix"); the curve tools Intersection
 // Curve, Helix Curve, Isoparametric Curve and Blend Curve.
 #include <algorithm>
 #include <array>
@@ -9,19 +9,33 @@
 #include <exception>
 #include <initializer_list>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
 
+#include <QCoreApplication>
 #include <QDebug>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStringList>
+
+#include <BRep_Tool.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Shape.hxx>
+#include <gp_Trsf.hxx>
+#include <gp_Vec.hxx>
 
 #include "../browser/DocumentSnapshot.hpp"
 #include "CommandFactories.hpp"
 #include "CommandSupport.hpp"
+#include "CurveOnFaceInsert.hpp"
+#include "LoftEdit.hpp"
 #include "LoftEnds.hpp"
+#include "PathLinks.hpp"
 #include "PlaceInputs.hpp"
 #include "RibDraft.hpp"
 #include "SketchNormal.hpp"
@@ -120,14 +134,25 @@ QVector<InputDef> pathInputs(const QString& id, const QString& name, const Comma
 // when the preview found the profile past the start of an open path (inside
 // it, or at its end, where Distance 2 is all there is), or when the edited
 // sweep has one of its own. The preview's place of the profile is kept in
-// the state as "sweep_path" (commands.md, "sweep").
+// the state as "sweep_path" (reference/sweeps-surfaces.md, "sweep").
 bool distance2Shown(const CommandState& state) {
+  const QJsonObject place = state.object(QStringLiteral("sweep_path"));
+  // A point as a profile at the path's start (mitcad#4115): the part
+  // before the profile is swept whole, to the point.
+  if (place.value(QStringLiteral("start_tip")).toBool()) {
+    return false;
+  }
   if (state.checked(QStringLiteral("fraction2_kept"))) {
     return true;
   }
-  const QJsonObject place = state.object(QStringLiteral("sweep_path"));
   const QString at = place.value(QStringLiteral("profile_at")).toString();
   return !place.value(QStringLiteral("closed")).toBool(true) && !at.isEmpty() && at != QStringLiteral("start");
+}
+
+// Distance 1 is hidden while a point is a profile at the path's end
+// (mitcad#4115): the part beyond the profile is swept whole, to the point.
+bool distance1Shown(const CommandState& state) {
+  return !state.object(QStringLiteral("sweep_path")).value(QStringLiteral("end_tip")).toBool();
 }
 
 // A distance typed as a plain 1 (not an expression that happens to be 1,
@@ -141,13 +166,17 @@ bool wholeDistance(const CommandState& state, const QString& id) {
 // The extent of a path: `full` for 1 / 1 (the design format of before),
 // else `partial` with Distance 1 and, when shown, Distance 2.
 QJsonObject pathExtent(const CommandState& state, bool second) {
+  // A hidden Distance 1 (a point at the path's end, mitcad#4115) is the
+  // whole part.
+  const bool first = distance1Shown(state);
   const bool both = second && distance2Shown(state);
-  if (wholeDistance(state, QStringLiteral("fraction")) &&
+  if ((!first || wholeDistance(state, QStringLiteral("fraction"))) &&
       (!both || wholeDistance(state, QStringLiteral("fraction2")))) {
     return {{QStringLiteral("type"), QStringLiteral("full")}};
   }
   QJsonObject extent{{QStringLiteral("type"), QStringLiteral("partial")},
-                     {QStringLiteral("fraction"), state.expression(QStringLiteral("fraction"))}};
+                     {QStringLiteral("fraction"),
+                      first ? state.expression(QStringLiteral("fraction")) : QStringLiteral("1")}};
   if (both) {
     extent.insert(QStringLiteral("fraction2"), state.expression(QStringLiteral("fraction2")));
   }
@@ -177,8 +206,10 @@ bool takeSweepPath(const QJsonObject& report, CommandState& state) {
     return false;
   }
   const bool shown = distance2Shown(state);
+  const bool shown1 = distance1Shown(state);
   state.setObject(QStringLiteral("sweep_path"), place);
   const bool now = distance2Shown(state);
+  const bool now1 = distance1Shown(state);
   const QString at = place.value(QStringLiteral("profile_at")).toString();
   const QString where = at == QStringLiteral("start") ? QStringLiteral("at the start of")
                         : at == QStringLiteral("end") ? QStringLiteral("at the end of")
@@ -188,7 +219,17 @@ bool takeSweepPath(const QJsonObject& report, CommandState& state) {
                                  place.value(QStringLiteral("closed")).toBool() ? QStringLiteral("a closed")
                                                                                  : QStringLiteral("an open"),
                                  now ? QStringLiteral("shown") : QStringLiteral("hidden"));
-  return shown != now;
+  // Points as profiles at the path's ends (mitcad#4115).
+  const bool atStart = place.value(QStringLiteral("start_tip")).toBool();
+  const bool atEnd = place.value(QStringLiteral("end_tip")).toBool();
+  if (atStart || atEnd) {
+    qDebug().noquote() << QStringLiteral("Sweep: a point is a profile at the path's %1; Distance 1 %2")
+                              .arg(atStart && atEnd ? QStringLiteral("start and end")
+                                   : atStart        ? QStringLiteral("start")
+                                                    : QStringLiteral("end"),
+                                   now1 ? QStringLiteral("shown") : QStringLiteral("hidden"));
+  }
+  return shown != now || shown1 != now1;
 }
 
 bool pathEditable(const QJsonValue& path) {
@@ -229,6 +270,51 @@ QJsonValue pathOfInput(const CommandState& state, const QString& id, bool chain,
   return pathOf(state.items(id), chain, result, id, context, pathReversed(state, id));
 }
 
+// The links of a path's curves of another component than the active one
+// (mitcad#5438): a curve feature, or a sketch's or a 3D sketch's curves,
+// picked in an occurrence of that component, linked from that occurrence
+// to where the active component is seen (its first occurrence; none in the
+// root), into `datumLinks` (the model's `datum_links` of a Pipe, a Sweep or
+// a Loft). Edges, faces and the active component's own curves add none.
+void addPathLinks(const Selection& items, const CommandContext& context, QJsonObject& datumLinks) {
+  QString active = QStringLiteral("C0");
+  try {
+    active = componentsOf(context).value(QStringLiteral("active")).toString(QStringLiteral("C0"));
+  } catch (const std::exception&) {
+    // The root then.
+  }
+  QString home;
+  if (active != QStringLiteral("C0")) {
+    bool found = false;
+    eachOccurrence(context, [&active, &home, &found](const QJsonObject& node, const QString& at) {
+      if (!found && str(node, "component") == active) {
+        home = at;
+        found = true;
+      }
+    });
+  }
+  addPickLinks(
+      items, active, home, [&context](const QString& path) { return occurrenceComponent(path, context); },
+      datumLinks);
+}
+
+// An edited Sweep's or Loft's `datum_links` as saved (mitcad#5456): the
+// links of what the panel keeps without showing it, an auxiliary curve.
+const QString kKeptPathLinks = QStringLiteral("kept_path_links");
+
+// The picks of input `id` back in the occurrences their links were made
+// from (mitcad#5438), so that an edited feature shows them there and links
+// them again as they were.
+void unlinkPath(CommandState& state, const QString& id, const QJsonObject& datumLinks) {
+  if (datumLinks.isEmpty()) {
+    return;
+  }
+  Selection items = state.items(id);
+  if (relinkPicks(items, datumLinks)) {
+    state.setItems(id, items);
+  }
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -250,15 +336,19 @@ CommandDef sweepCommand(const CommandContext& context) {
                   {{QStringLiteral("single"), QStringLiteral("Single Path")},
                    {QStringLiteral("rail"), QStringLiteral("Path + Guide Rail")},
                    {QStringLiteral("surface"), QStringLiteral("Path + Guide Surface")}},
-                  QStringLiteral("single")),
+                  QStringLiteral("single"))
+          .withTooltip(QObject::tr("Along the path alone, or also turned by a guide rail or by the faces the path "
+                                   "lies on")),
       // Sketch curves alone too, of one sketch or several, that close: a
       // profile of curves (mitcad#3447, `profile_curves`); a curve clicked
       // leaves out the profiles held and a profile the curves
       // (keepCurvesOrProfiles). A 3D sketch's curves in its sketch plane.
+      // Points too (mitcad#4115): at an end of the path, the sweep ends in
+      // a tip there.
       selectionInput(QStringLiteral("profiles"), QObject::tr("Profiles"),
-                     SelectKind::Profile | SelectKind::SketchCurve, 1, 0)
-          .withTooltip(QObject::tr("Profiles of one sketch, or sketch curves that close, of one sketch or "
-                                   "several"))
+                     SelectKind::Profile | SelectKind::SketchCurve | kPointKinds, 1, 0)
+          .withTooltip(QObject::tr("Profiles of one sketch, or sketch curves that close; points at the path's "
+                                   "ends make tips"))
           .withAccepts([&context](const SelectionItem& item) { return planeCurveTakes(item, context); })
           .withRefusedHint([&context](const SelectionItem& item, const CommandState&) {
             return planeCurveRefusal(item, context);
@@ -290,7 +380,8 @@ CommandDef sweepCommand(const CommandContext& context) {
                          {QStringLiteral("path"), QStringLiteral("rail"), QStringLiteral("rail2")});
           }),
       valueInput(QStringLiteral("fraction"), QObject::tr("Distance 1"), ValueKind::Unitless, QStringLiteral("1"))
-          .withTooltip(QObject::tr("The part of the path beyond the profile, 0 to 1")),
+          .withTooltip(QObject::tr("The part of the path beyond the profile, 0 to 1"))
+          .withVisible(distance1Shown),
       valueInput(QStringLiteral("fraction2"), QObject::tr("Distance 2"), ValueKind::Unitless, QStringLiteral("1"))
           .withTooltip(QObject::tr("The part of the path before the profile, 0 to 1"))
           .withVisible(distance2Shown),
@@ -298,10 +389,14 @@ CommandDef sweepCommand(const CommandContext& context) {
                   {{QStringLiteral("perpendicular"), QStringLiteral("Perpendicular")},
                    {QStringLiteral("parallel"), QStringLiteral("Parallel")}},
                   QStringLiteral("perpendicular"))
+          .withTooltip(QObject::tr("Perpendicular: the profile keeps its angle to the path. Parallel: it keeps "
+                                   "its direction"))
           .withVisible(single),
       valueInput(QStringLiteral("taper"), QObject::tr("Taper Angle"), ValueKind::Angle, QStringLiteral("0 deg"))
+          .withTooltip(QObject::tr("Positive widens the profile as it goes along the path; negative narrows it"))
           .withVisible(single),
       valueInput(QStringLiteral("twist"), QObject::tr("Twist Angle"), ValueKind::Angle, QStringLiteral("0 deg"))
+          .withTooltip(QObject::tr("How far the profile turns about the path over the swept length"))
           .withVisible(single),
       // mitcad#464.
       valueInput(QStringLiteral("end_scale"), QObject::tr("End Scale"), ValueKind::Unitless, QStringLiteral("1"))
@@ -313,6 +408,8 @@ CommandDef sweepCommand(const CommandContext& context) {
                    {QStringLiteral("stretch"), QStringLiteral("Stretch")},
                    {QStringLiteral("none"), QStringLiteral("None")}},
                   QStringLiteral("scale"))
+          .withTooltip(QObject::tr("How the rail sizes the profile: Scale evenly, Stretch only toward the rail, "
+                                   "or None"))
           .withVisible(rail),
       // mitcad#469: new sweeps take the plane rule; a loaded definition
       // without `rail_point` keeps the fraction rule.
@@ -349,7 +446,21 @@ CommandDef sweepCommand(const CommandContext& context) {
 
   def.build = [](const CommandState& state, const CommandContext& context) {
     Built result;
-    const Selection& profiles = state.items(QStringLiteral("profiles"));
+    // Points as profiles (mitcad#4115) apart from the profiles and curves.
+    Selection profiles;
+    QJsonArray points;
+    for (const SelectionItem& item : state.items(QStringLiteral("profiles"))) {
+      if (kPointKinds.testFlag(item.kind)) {
+        points.append(item.reference());
+      } else {
+        profiles.append(item);
+      }
+    }
+    if (profiles.isEmpty()) {
+      return Built::asking(QObject::tr("Select a profile beside the points: a point is a profile only at an end "
+                                       "of the path."),
+                           QStringLiteral("profiles"));
+    }
     // Sketch curves alone, of one sketch or several (mitcad#3447): a
     // profile of curves, which the model joins and cuts at their joins.
     const bool ofCurves = sketchCurvesAlone(profiles);
@@ -358,7 +469,7 @@ CommandDef sweepCommand(const CommandContext& context) {
         })) {
       return Built::failure(QObject::tr("Select profiles or sketch curves, not both."), QStringLiteral("profiles"));
     }
-    if (!ofCurves && oneSketch(profiles, result, QStringLiteral("profiles")).isEmpty()) {
+    if (!ofCurves && oneSketch(profiles, result, QStringLiteral("profiles"), context).isEmpty()) {
       return result;
     }
     const bool chain = state.checked(QStringLiteral("chain"));
@@ -369,15 +480,23 @@ CommandDef sweepCommand(const CommandContext& context) {
     result.def = {{QStringLiteral("type"), QStringLiteral("sweep")},
                   {QStringLiteral("path"), path},
                   {QStringLiteral("extent"), pathExtent(state, true)}};
+    // Curves of other components the path and the rails run along
+    // (mitcad#5438).
+    QJsonObject datumLinks;
+    addPathLinks(state.items(QStringLiteral("path")), context, datumLinks);
     // Each sketch's curves as picked, unchained (mitcad#3447).
     result.def.insert(ofCurves ? QStringLiteral("profile_curves") : QStringLiteral("profiles"),
                       ofCurves ? profileCurvesOf(profiles, false) : profileRefsOf(profiles, state, context));
+    if (!points.isEmpty()) {
+      result.def.insert(QStringLiteral("profile_points"), points);
+    }
     if (state.choice(QStringLiteral("type")) == QStringLiteral("rail")) {
       const QJsonValue rail = pathOfInput(state, QStringLiteral("rail"), chain, result, context);
       if (!result.error.isEmpty()) {
         return result;
       }
       result.def.insert(QStringLiteral("guide_rail"), rail);
+      addPathLinks(state.items(QStringLiteral("rail")), context, datumLinks);
       result.def.insert(QStringLiteral("profile_scaling"), state.choice(QStringLiteral("scaling")));
       if (state.choice(QStringLiteral("rail_point")) == QStringLiteral("plane")) {
         result.def.insert(QStringLiteral("rail_point"), QStringLiteral("plane"));
@@ -388,6 +507,7 @@ CommandDef sweepCommand(const CommandContext& context) {
           return result;
         }
         result.def.insert(QStringLiteral("guide_rail2"), rail2);
+        addPathLinks(state.items(QStringLiteral("rail2")), context, datumLinks);
       }
     } else if (state.choice(QStringLiteral("type")) == QStringLiteral("surface")) {
       QJsonArray faces;
@@ -417,10 +537,16 @@ CommandDef sweepCommand(const CommandContext& context) {
             result.def.insert(key, kept.value(key));
           }
         }
+        // An auxiliary curve of another component keeps its link
+        // (mitcad#5456).
+        addFrameLink(kept.value(QStringLiteral("frame")).toObject(), state.object(kKeptPathLinks), datumLinks);
       }
     }
     if (state.checked(QStringLiteral("flip"))) {
       result.def.insert(QStringLiteral("flip"), true);
+    }
+    if (!datumLinks.isEmpty()) {
+      result.def.insert(QStringLiteral("datum_links"), datumLinks);
     }
     addOperation(result.def, state);
     return result;
@@ -432,11 +558,24 @@ CommandDef sweepCommand(const CommandContext& context) {
     if (const auto curves = profileCurvesItems(feature.value(QStringLiteral("profile_curves")), context)) {
       state.setItems(QStringLiteral("profiles"), *curves);
     }
+    // Points as profiles (mitcad#4115), after the profiles.
+    const QJsonArray points = feature.value(QStringLiteral("profile_points")).toArray();
+    if (!points.isEmpty()) {
+      Selection picks = state.items(QStringLiteral("profiles"));
+      for (const QJsonValue& point : points) {
+        picks.append(itemOf(point, context));
+      }
+      state.setItems(QStringLiteral("profiles"), picks);
+    }
     loadPath(feature.value(QStringLiteral("path")), state, QStringLiteral("path"), context);
+    // Curves of other components back where they were picked (mitcad#5438).
+    const QJsonObject datumLinks = feature.value(QStringLiteral("datum_links")).toObject();
+    unlinkPath(state, QStringLiteral("path"), datumLinks);
     if (feature.contains(QStringLiteral("guide_rail"))) {
       state.setChoice(QStringLiteral("type"), QStringLiteral("rail"));
       const bool chain = state.checked(QStringLiteral("chain"));
       loadPath(feature.value(QStringLiteral("guide_rail")), state, QStringLiteral("rail"), context);
+      unlinkPath(state, QStringLiteral("rail"), datumLinks);
       state.setChecked(QStringLiteral("chain"), chain || state.checked(QStringLiteral("chain")));
       state.setChoice(QStringLiteral("scaling"),
                       feature.value(QStringLiteral("profile_scaling")).toString(QStringLiteral("scale")));
@@ -445,6 +584,7 @@ CommandDef sweepCommand(const CommandContext& context) {
       if (feature.contains(QStringLiteral("guide_rail2"))) {
         const bool chained = state.checked(QStringLiteral("chain"));
         loadPath(feature.value(QStringLiteral("guide_rail2")), state, QStringLiteral("rail2"), context);
+        unlinkPath(state, QStringLiteral("rail2"), datumLinks);
         state.setChecked(QStringLiteral("chain"), chained || state.checked(QStringLiteral("chain")));
       }
     }
@@ -474,6 +614,8 @@ CommandDef sweepCommand(const CommandContext& context) {
       }
     }
     state.setObject(QStringLiteral("kept"), kept);
+    // The links, for the kept frame's auxiliary curve (mitcad#5456).
+    state.setObject(kKeptPathLinks, datumLinks);
     if (!kept.isEmpty()) {
       qDebug().noquote() << QStringLiteral("Sweep: keeps %1")
                                 .arg(QString::fromUtf8(QJsonDocument(kept).toJson(QJsonDocument::Compact)));
@@ -591,11 +733,15 @@ QVector<InputDef> endInputs(bool last) {
           .withTooltip(QObject::tr("How the loft leaves the section: free, a direction, tangent, smooth, perpendicular "
                                    "or a tip")),
       // Perpendicular to Face (mitcad#2345): the face to leave at right
-      // angles; none, the face or plane the section lies on.
+      // angles; none, the face or plane the section lies on. Tangent to
+      // Face at a chain of edges (mitcad#4438): the face to continue across
+      // them; none, the face the edges bound.
       selectionInput(endKey(last, "face"), QObject::tr("Face"), SelectKind::Face, 0, 1)
-          .withTooltip(QObject::tr("The face the section lies on, to leave at right angles; none: the "
-                                   "section's own face or plane"))
-          .withVisible(is([](const QString& c) { return c == kPerpendicular; })),
+          .withTooltip(QObject::tr("The face to leave at right angles or to continue; none: the section's own "
+                                   "face"))
+          .withVisible([last](const CommandState& state) {
+            return loftEndTakesFace(state, last, endCondition(state, last));
+          }),
       valueInput(endKey(last, "angle"), QObject::tr("Takeoff Angle"), ValueKind::Angle, QStringLiteral("0 deg"))
           .withTooltip(QObject::tr("From the profile's normal, outwards for a positive angle"))
           .withVisible(is([](const QString& c) { return c == QStringLiteral("direction"); })),
@@ -652,6 +798,41 @@ std::optional<Selection> loftSectionPicks(const QJsonObject& section, const Comm
   return Selection{itemOf(section.value(QStringLiteral("point")), context)};
 }
 
+// What an edited loft keeps that the panel's controls do not hold
+// (mitcad#4625, LoftEdit.hpp): each rail's and the centre line's own chain
+// flag and direction, and the saved sections' boundaries.
+const QString kKeptPaths = QStringLiteral("kept_paths");
+const QString kKeptSections = QStringLiteral("kept_sections");
+
+// What the Loft panel shows of a saved loft's inputs (loftEditBlocker):
+// sections whose picks it lists, a point it can pick among them, and rails
+// and a centre line of curves or edges it lists.
+LoftInputChecks loftInputChecks(const CommandContext& context) {
+  LoftInputChecks checks;
+  checks.section = [&context](const QJsonObject& section) {
+    if (str(section, "type") == QStringLiteral("point") &&
+        !isShowable(section.value(QStringLiteral("point")), context)) {
+      return false;
+    }
+    // A profile of curves (mitcad#3447): its curves as picked, unchained
+    // and without portions to keep, which only the model's commands set.
+    return loftSectionPicks(section, context).has_value();
+  };
+  checks.rail = [&context](const QJsonValue& path) {
+    return pathEditable(path) && pathItems(path, context).has_value();
+  };
+  checks.centerline = checks.rail;
+  return checks;
+}
+
+// The sections of the Profiles picks: an edited loft's saved sections
+// whole (keptSectionGroups), the rest as a new loft groups them.
+QVector<Selection> loftSections(const CommandState& state, const CommandContext& context) {
+  return keptSectionGroups(state.items(QStringLiteral("sections")),
+                           state.object(kKeptSections).value(QStringLiteral("groups")).toArray(),
+                           [&context](const Selection& picks) { return loftProfileGroups(picks, context); });
+}
+
 } // namespace
 
 // --- A loft's end conditions, shared with Surface Loft (mitcad#2345)
@@ -669,9 +850,10 @@ void addLoftEnds(QJsonObject& def, const CommandState& state) {
     if (condition == QStringLiteral("direction")) {
       end.insert(QStringLiteral("angle"), state.expression(endKey(last, "angle")));
     }
-    // The face picked for Perpendicular to Face; none, the section's own.
+    // The face picked for Perpendicular to Face, and for Tangent to Face at
+    // a chain of edges (mitcad#4438); none, the section's own.
     const Selection& face = state.items(endKey(last, "face"));
-    if (condition == kPerpendicular && !face.isEmpty()) {
+    if (loftEndTakesFace(state, last, condition) && !face.isEmpty()) {
       end.insert(QStringLiteral("face"),
                  QJsonObject{{QStringLiteral("body"), face.first().owner}, {QStringLiteral("face"), face.first().name}});
     }
@@ -681,6 +863,24 @@ void addLoftEnds(QJsonObject& def, const CommandState& state) {
     addKeptLoftEnd(end, state, endKey(last, "condition"));
     def.insert(endKey(last, "condition"), end);
   }
+}
+
+QString loftEndsConflict(const CommandState& state, QString* input) {
+  for (const bool last : {false, true}) {
+    if (!imposes(endCondition(state, last))) {
+      continue;
+    }
+    if (input != nullptr) {
+      *input = endKey(last, "condition");
+    }
+    if (state.checked(QStringLiteral("closed"))) {
+      return QObject::tr("A closed loft takes no start or end condition: choose Free, or clear Closed.");
+    }
+    if (state.checked(QStringLiteral("ruled"))) {
+      return QObject::tr("A ruled loft takes no start or end condition: choose Free, or clear Ruled.");
+    }
+  }
+  return QString();
 }
 
 void loadLoftEnds(const QJsonObject& feature, CommandState& state, const CommandContext& context) {
@@ -718,15 +918,23 @@ CommandDef loftCommand(const CommandContext& context) {
       // one plane are one section, a profile of curves of one sketch or
       // several (loftProfileGroups). A 3D sketch's curves in its sketch
       // plane.
+      // A curve feature's curve clicked is refused with what to use
+      // instead (mitcad#5021, solidCurveFeatureHint).
       selectionInput(QStringLiteral("sections"), QObject::tr("Profiles"),
-                     SelectKind::Profile | SelectKind::SketchCurve | SelectKind::Face | kPointKinds, 2, 0)
+                     SelectKind::Profile | SelectKind::SketchCurve | SelectKind::Face | SelectKind::Feature |
+                         kPointKinds,
+                     2, 0)
           .withTooltip(QObject::tr("Sections in order; curves picked together on one plane are one section; "
                                    "points first or last"))
           .withAccepts([&context](const SelectionItem& item) {
-            return (item.kind != SelectKind::Face || item.geometry == QStringLiteral("plane")) &&
+            return item.kind != SelectKind::Feature &&
+                   (item.kind != SelectKind::Face || item.geometry == QStringLiteral("plane")) &&
                    planeCurveTakes(item, context);
           })
           .withRefusedHint([&context](const SelectionItem& item, const CommandState&) {
+            if (item.kind == SelectKind::Feature) {
+              return isFeatureCurve(item) ? solidCurveFeatureHint(QObject::tr("Surface Loft")) : QString();
+            }
             return planeCurveRefusal(item, context);
           })
           // A region under the cursor before a curve across it: a rail
@@ -741,7 +949,8 @@ CommandDef loftCommand(const CommandContext& context) {
                   {{QStringLiteral("none"), QStringLiteral("None")},
                    {QStringLiteral("rails"), QStringLiteral("Rails")},
                    {QStringLiteral("centerline"), QStringLiteral("Centerline")}},
-                  QStringLiteral("none")),
+                  QStringLiteral("none"))
+          .withTooltip(QObject::tr("None, Rails the sections follow, or a Centerline the loft runs along")),
       // A 3D sketch's curves too, or its route whole from the Browser
       // (mitcad#1550).
       listInput(kRails, QObject::tr("Rails"),
@@ -775,7 +984,8 @@ CommandDef loftCommand(const CommandContext& context) {
     Built result;
     QJsonArray sections;
     // Curves of one section count as one (mitcad#3447): a loft needs two.
-    const QVector<Selection> groups = loftProfileGroups(state.items(QStringLiteral("sections")), context);
+    // An edited loft's sections stay as saved (mitcad#4625).
+    const QVector<Selection> groups = loftSections(state, context);
     if (groups.size() < 2) {
       return Built::asking(QObject::tr("Select the next section: a profile, a face, a point, or sketch curves "
                                        "on another plane."),
@@ -815,28 +1025,48 @@ CommandDef loftCommand(const CommandContext& context) {
     }
     result.def = {{QStringLiteral("type"), QStringLiteral("loft")}, {QStringLiteral("sections"), sections}};
     addLoftEnds(result.def, state);
+    // A condition Closed or Ruled excludes, said in the panel (mitcad#4625).
+    QString endInput;
+    const QString endsConflict = loftEndsConflict(state, &endInput);
+    if (!endsConflict.isEmpty()) {
+      return Built::failure(endsConflict, endInput);
+    }
     const QString guide = state.choice(QStringLiteral("guide"));
+    const QJsonObject keptPaths = state.object(kKeptPaths);
+    // Curves of other components the rails or the centre line run along
+    // (mitcad#5456), as the Pipe and Sweep panels write them.
+    QJsonObject datumLinks;
     if (guide == QStringLiteral("rails")) {
       const bool chain = state.checked(QStringLiteral("chain"));
       QJsonArray rails;
       for (int i = 0; i < state.rows(kRails); ++i) {
         const QString key = CommandState::rowKey(kRails, i, QStringLiteral("path"));
+        const Selection picks = state.row(kRails, i).items(QStringLiteral("path"));
         // A 3D sketch's curves in their typed form (mitcad#1550), running
-        // as an edited rail ran.
-        rails.append(pathOf(state.row(kRails, i).items(QStringLiteral("path")), chain, result, key, context,
-                            keptPathReversed(state, key)));
+        // as an edited rail ran; an edited rail chained and turned as it
+        // was saved while its picks stay (mitcad#4625).
+        QJsonValue rail =
+            pathOf(picks, pathChainFlag(keptPaths, picks, chain), result, key, context, keptPathReversed(state, key));
         if (!result.error.isEmpty()) {
           return result;
         }
+        addKeptReversed(rail, keptPaths, picks);
+        rails.append(rail);
+        addPathLinks(picks, context, datumLinks);
       }
       result.def.insert(kRails, rails);
     } else if (guide == QStringLiteral("centerline")) {
       const QString id = QStringLiteral("centerline");
-      const QJsonValue line = pathOf(state.items(id), false, result, id, context, pathReversed(state, id));
+      // No Chain Selection of its own: unchained, or as an edited centre
+      // line was saved while its picks stay (mitcad#4625).
+      const Selection& picks = state.items(id);
+      QJsonValue line = pathOf(picks, pathSavedChain(keptPaths, picks), result, id, context, pathReversed(state, id));
       if (!result.error.isEmpty()) {
         return result;
       }
+      addKeptReversed(line, keptPaths, picks);
       result.def.insert(QStringLiteral("centerline"), line);
+      addPathLinks(picks, context, datumLinks);
       // An edited loft's frame and orientation along the centre line
       // (mitcad#543, mitcad#547: the imports' pipe modes), which the panel
       // does not show, kept as they are.
@@ -846,6 +1076,11 @@ CommandDef loftCommand(const CommandContext& context) {
           result.def.insert(key, kept.value(key));
         }
       }
+      // An auxiliary curve of another component keeps its link.
+      addFrameLink(kept.value(QStringLiteral("frame")).toObject(), state.object(kKeptPathLinks), datumLinks);
+    }
+    if (!datumLinks.isEmpty()) {
+      result.def.insert(QStringLiteral("datum_links"), datumLinks);
     }
     if (state.checked(QStringLiteral("closed"))) {
       result.def.insert(QStringLiteral("closed"), true);
@@ -865,15 +1100,28 @@ CommandDef loftCommand(const CommandContext& context) {
     // A profile of curves as its curves (mitcad#3447); one the panel
     // cannot show (canEdit) left out.
     Selection sections;
+    QVector<Selection> saved;
     for (const QJsonValue& value : feature.value(QStringLiteral("sections")).toArray()) {
       if (const auto items = loftSectionPicks(value.toObject(), context)) {
         sections += *items;
+        saved.append(*items);
       }
     }
     state.setItems(QStringLiteral("sections"), sections);
+    // Each saved section stays one while its picks stay together
+    // (mitcad#4625): two of curves on one plane would group as one.
+    state.setObject(kKeptSections, QJsonObject{{QStringLiteral("groups"), sectionGroupKeys(saved)}});
     // Another component's regions' links (mitcad#3553).
     keepProfileLinks(state, feature.value(QStringLiteral("sections")).toArray());
     loadLoftEnds(feature, state, context);
+    // Each rail's, and the centre line's, own chain flag and direction
+    // (mitcad#4625), for `build`.
+    QJsonObject keptPaths;
+    // Curves of other components back in the occurrences they were picked
+    // at (mitcad#5456), before their picks are kept with their flags; the
+    // links kept for the frame's auxiliary curve.
+    const QJsonObject datumLinks = feature.value(QStringLiteral("datum_links")).toObject();
+    state.setObject(kKeptPathLinks, datumLinks);
     const QJsonArray rails = feature.value(kRails).toArray();
     if (!rails.isEmpty()) {
       state.setChoice(QStringLiteral("guide"), QStringLiteral("rails"));
@@ -882,22 +1130,30 @@ CommandDef loftCommand(const CommandContext& context) {
       for (int i = 0; i < rails.size(); ++i) {
         bool chained = false;
         const QString key = CommandState::rowKey(kRails, i, QStringLiteral("path"));
-        if (const auto path = pathItems(rails[i], context, &chained)) {
+        if (auto path = pathItems(rails[i], context, &chained)) {
+          relinkPicks(*path, datumLinks);
           state.setItems(key, *path);
+          keepPathFlags(keptPaths, *path, rails[i]);
         }
         // A 3D sketch's rail keeps its direction (mitcad#1550).
         keepPathDirection(rails[i], state, key);
         chain = chain || chained;
       }
+      // Rails chained and not (mitcad#4625): Chain Selection on, each rail
+      // written as saved until it or Chain Selection changes.
       state.setChecked(QStringLiteral("chain"), chain);
+      keepPanelChain(keptPaths, chain);
     } else if (feature.contains(QStringLiteral("centerline"))) {
       state.setChoice(QStringLiteral("guide"), QStringLiteral("centerline"));
       const QJsonValue line = feature.value(QStringLiteral("centerline"));
-      if (const auto path = pathItems(line, context)) {
+      if (auto path = pathItems(line, context)) {
+        relinkPicks(*path, datumLinks);
         state.setItems(QStringLiteral("centerline"), *path);
+        keepPathFlags(keptPaths, *path, line);
       }
       keepPathDirection(line, state, QStringLiteral("centerline"));
     }
+    state.setObject(kKeptPaths, keptPaths);
     state.setChecked(QStringLiteral("closed"), feature.value(QStringLiteral("closed")).toBool());
     state.setChecked(QStringLiteral("ruled"), feature.value(QStringLiteral("ruled")).toBool());
     // A loft without the field keeps its tangent edges, as it was built.
@@ -916,49 +1172,25 @@ CommandDef loftCommand(const CommandContext& context) {
     state.setObject(QStringLiteral("kept"), kept);
   };
 
-  // Fixed points or paths, and rails chained and not (one Chain Selection
-  // holds them), have no inputs.
+  // A surface is the SURFACE group's to edit (mitcad#455). Fixed points or
+  // paths, and profiles of curves chained or with portions, have no inputs:
+  // the notice names the first such input (editRefusal, mitcad#4625).
+  // Rails chained and not, and sections of curves next to each other on
+  // one plane, the panel keeps as saved (load).
   def.canEdit = [&context](const QJsonObject& feature) {
-    // A surface is the SURFACE group's to edit (mitcad#455).
-    if (feature.value(QStringLiteral("surface")).toBool()) {
-      return false;
-    }
-    std::optional<bool> chained;
-    for (const QJsonValue& rail : feature.value(kRails).toArray()) {
-      const bool chain = rail.toObject().value(QStringLiteral("chain")).toBool();
-      if (!pathEditable(rail) || !pathItems(rail, context) || (chained && *chained != chain)) {
-        return false;
-      }
-      chained = chain;
-    }
-    if (feature.contains(QStringLiteral("centerline")) && !pathEditable(feature.value(QStringLiteral("centerline")))) {
-      return false;
-    }
-    const QJsonArray sections = feature.value(QStringLiteral("sections")).toArray();
-    Selection picks;
-    for (const QJsonValue& value : sections) {
-      const QJsonObject section = value.toObject();
-      if (str(section, "type") == QStringLiteral("point") &&
-          !isShowable(section.value(QStringLiteral("point")), context)) {
-        return false;
-      }
-      // A profile of curves (mitcad#3447): its curves as picked, unchained
-      // and without portions to keep, which only the model's commands set.
-      const auto items = loftSectionPicks(section, context);
-      if (!items) {
-        return false;
-      }
-      picks += *items;
-    }
-    // Each section one group of the picks again: two sections of curves
-    // one after another on one plane would be one.
-    return loftProfileGroups(picks, context).size() == sections.size();
+    return loftPanelEdits(feature, LoftPanel::Solid) &&
+           loftEditBlocker(feature, LoftPanel::Solid, loftInputChecks(context)).isEmpty();
+  };
+  def.editRefusal = [&context](const QJsonObject& feature) {
+    return loftPanelEdits(feature, LoftPanel::Solid)
+               ? loftEditBlocker(feature, LoftPanel::Solid, loftInputChecks(context))
+               : QString();
   };
 
   def.describe = [](const CommandState& state, const CommandContext& model) {
     return QStringLiteral("Added loft (%1) through %2 sections")
         .arg(label(kOperations, state.choice(QStringLiteral("operation"))))
-        .arg(loftProfileGroups(state.items(QStringLiteral("sections")), model).size());
+        .arg(loftSections(state, model).size());
   };
   return def;
 }
@@ -1000,18 +1232,24 @@ CommandDef ribOrWeb(const CommandContext& context, bool web) {
           .withRefusedHint([&context](const SelectionItem& item, const CommandState&) {
             return planeCurveRefusal(item, context);
           }),
-      checkInput(QStringLiteral("chain"), QObject::tr("Chain Selection"), false),
+      checkInput(QStringLiteral("chain"), QObject::tr("Chain Selection"), false)
+          .withTooltip(QObject::tr("Also take the curves joined to the selected ones")),
       choiceInput(QStringLiteral("location"), QObject::tr("Thickness Side"),
                   {{QStringLiteral("symmetric"), QStringLiteral("Symmetric")},
                    {QStringLiteral("side1"), QStringLiteral("Side 1")},
                    {QStringLiteral("side2"), QStringLiteral("Side 2")}},
-                  QStringLiteral("symmetric")),
-      valueInput(QStringLiteral("thickness"), QObject::tr("Thickness"), ValueKind::Length, QStringLiteral("2 mm")).withStepMinimum(0.0, true),
+                  QStringLiteral("symmetric"))
+          .withTooltip(QObject::tr("Symmetric: the wall centered on the curves; Side 1 or Side 2: all of it on "
+                                   "that side")),
+      valueInput(QStringLiteral("thickness"), QObject::tr("Thickness"), ValueKind::Length, QStringLiteral("2 mm")).withStepMinimum(0.0, true)
+          .withTooltip(QObject::tr("How thick the wall is, across its curves")),
       choiceInput(QStringLiteral("depth_type"), QObject::tr("Depth Type"),
                   {{QStringLiteral("to_next"), QStringLiteral("To Next")},
                    {QStringLiteral("depth"), QStringLiteral("Depth")}},
-                  QStringLiteral("to_next")),
+                  QStringLiteral("to_next"))
+          .withTooltip(QObject::tr("To Next: the wall grows up to the faces it reaches. Depth: as far as Depth")),
       valueInput(QStringLiteral("depth"), QObject::tr("Depth"), ValueKind::Length, QStringLiteral("10 mm")).withStepMinimum(0.0, true)
+          .withTooltip(QObject::tr("How far the wall grows from its curves"))
           .withVisible(choiceIs(QStringLiteral("depth_type"), QStringLiteral("depth"))),
       flipInput(QStringLiteral("flip"), QObject::tr("Flip")),
       selectionInput(QStringLiteral("objects"), QObject::tr("Objects"), SelectKind::Body, 0, 0)
@@ -1084,7 +1322,7 @@ CommandDef ribOrWeb(const CommandContext& context, bool web) {
   def.enabled = [&context] { return hasSketches(context, true); };
   const QString type = def.featureType;
 
-  def.build = [type](const CommandState& state, const CommandContext&) {
+  def.build = [type](const CommandState& state, const CommandContext& model) {
     Built result;
     const Selection& curves = state.items(QStringLiteral("curves"));
     QJsonObject path;
@@ -1096,7 +1334,7 @@ CommandDef ribOrWeb(const CommandContext& context, bool web) {
       }
       path.insert(QStringLiteral("feature"), curves.first().owner);
     } else {
-      const QString sketch = oneSketch(curves, result, QStringLiteral("curves"));
+      const QString sketch = oneSketch(curves, result, QStringLiteral("curves"), model);
       if (sketch.isEmpty()) {
         return result;
       }
@@ -1229,15 +1467,21 @@ CommandDef coilCommand(const CommandContext& context) {
                    {QStringLiteral("revolutions_and_pitch"), QStringLiteral("Revolution and Pitch")},
                    {QStringLiteral("height_and_pitch"), QStringLiteral("Height and Pitch")},
                    {QStringLiteral("spiral"), QStringLiteral("Spiral")}},
-                  QStringLiteral("revolutions_and_height")),
-      valueInput(QStringLiteral("diameter"), QObject::tr("Diameter"), ValueKind::Length, QStringLiteral("40 mm")).withStepMinimum(0.0, true),
+                  QStringLiteral("revolutions_and_height"))
+          .withTooltip(QObject::tr("Which two of revolutions, height and pitch size the coil; Spiral: a flat "
+                                   "spiral")),
+      valueInput(QStringLiteral("diameter"), QObject::tr("Diameter"), ValueKind::Length, QStringLiteral("40 mm")).withStepMinimum(0.0, true)
+          .withTooltip(QObject::tr("The coil's diameter; Section Position puts the section inside, on or outside it")),
       choiceInput(QStringLiteral("rotation"), QObject::tr("Rotation"),
                   {{QStringLiteral("ccw"), QStringLiteral("Counterclockwise")},
                    {QStringLiteral("cw"), QStringLiteral("Clockwise")}},
-                  QStringLiteral("ccw")),
+                  QStringLiteral("ccw"))
+          .withTooltip(QObject::tr("Which way the coil winds about its axis")),
       valueInput(QStringLiteral("revolutions"), QObject::tr("Revolutions"), ValueKind::Unitless, QStringLiteral("3")).withStepMinimum(0.0, true)
+          .withTooltip(QObject::tr("The turns; need not be whole"))
           .withVisible(typeHas("revolutions")),
       valueInput(QStringLiteral("height"), QObject::tr("Height"), ValueKind::Length, QStringLiteral("30 mm")).withStepMinimum(0.0, true)
+          .withTooltip(QObject::tr("How high the coil rises along its axis, at the section's center"))
           .withVisible(typeHas("height"))
           .withManipulator([place](const CommandState& state, const CommandContext& model) -> std::optional<Manipulator> {
             const auto frame = placeFrame(state, model, place);
@@ -1253,6 +1497,7 @@ CommandDef coilCommand(const CommandContext& context) {
             return m;
           }),
       valueInput(QStringLiteral("pitch"), QObject::tr("Pitch"), ValueKind::Length, QStringLiteral("10 mm")).withStepMinimum(0.0, true)
+          .withTooltip(QObject::tr("How far the coil rises per turn; a spiral: how much its radius grows per turn"))
           .withVisible(typeHas("pitch")),
       valueInput(QStringLiteral("angle"), QObject::tr("Angle"), ValueKind::Angle, QStringLiteral("0 deg"))
           .withTooltip(QObject::tr("A cone: positive widens the coil as it rises"))
@@ -1288,13 +1533,18 @@ CommandDef coilCommand(const CommandContext& context) {
                    {QStringLiteral("square"), QStringLiteral("Square")},
                    {QStringLiteral("triangular_external"), QStringLiteral("Triangular (External)")},
                    {QStringLiteral("triangular_internal"), QStringLiteral("Triangular (Internal)")}},
-                  QStringLiteral("circular")),
+                  QStringLiteral("circular"))
+          .withTooltip(QObject::tr("The coil's cross section: a circle, a square, or a triangle with a corner "
+                                   "pointing out or in")),
       choiceInput(QStringLiteral("position"), QObject::tr("Section Position"),
                   {{QStringLiteral("inside"), QStringLiteral("Inside")},
                    {QStringLiteral("on_center"), QStringLiteral("On Center")},
                    {QStringLiteral("outside"), QStringLiteral("Outside")}},
-                  QStringLiteral("on_center")),
-      valueInput(QStringLiteral("size"), QObject::tr("Section Size"), ValueKind::Length, QStringLiteral("4 mm")).withStepMinimum(0.0, true),
+                  QStringLiteral("on_center"))
+          .withTooltip(QObject::tr("Where the section lies against Diameter: inside it, centered on it or "
+                                   "outside it")),
+      valueInput(QStringLiteral("size"), QObject::tr("Section Size"), ValueKind::Length, QStringLiteral("4 mm")).withStepMinimum(0.0, true)
+          .withTooltip(QObject::tr("The circle's diameter, the square's side or the triangle's height")),
   };
   def.inputs += operationInputs();
   def.init = [place](CommandState& state, const CommandContext& model) { initPlace(state, model, place); };
@@ -1393,18 +1643,6 @@ bool takePipePath(const QJsonObject& report, CommandState& state) {
   return shown != now;
 }
 
-// Whether the design has a feature curve (a Helix Curve, a 3D Equation
-// Curve, ...: DocumentSnapshot::Feature::makesCurve), a path of its own for
-// Pipe (mitcad#3222: a design of a curve alone).
-bool hasFeatureCurves(const CommandContext& context) {
-  const QJsonArray features = context.queryObject({{QStringLiteral("query"), QStringLiteral("timeline")}})
-                                  .value(QStringLiteral("features"))
-                                  .toArray();
-  return std::any_of(features.begin(), features.end(), [](const QJsonValue& feature) {
-    return DocumentSnapshot::Feature::makesCurve(feature.toObject().value(QStringLiteral("type")).toString());
-  });
-}
-
 } // namespace
 
 CommandDef pipeCommand(const CommandContext& context) {
@@ -1418,6 +1656,7 @@ CommandDef pipeCommand(const CommandContext& context) {
   def.inputs = pathInputs(QStringLiteral("path"), QObject::tr("Path"), context);
   def.inputs += {
       checkInput(QStringLiteral("chain"), QObject::tr("Chain Selection"), true)
+          .withTooltip(QObject::tr("Also take the curves joined to the selected ones"))
           .withOnChange([](CommandState& state, const CommandContext& model) {
             relistRoutes(state, model, {QStringLiteral("path")});
           }),
@@ -1437,10 +1676,14 @@ CommandDef pipeCommand(const CommandContext& context) {
                   {{QStringLiteral("circular"), QStringLiteral("Circular")},
                    {QStringLiteral("square"), QStringLiteral("Square")},
                    {QStringLiteral("triangular"), QStringLiteral("Triangular")}},
-                  QStringLiteral("circular")),
-      valueInput(QStringLiteral("size"), QObject::tr("Section Size"), ValueKind::Length, QStringLiteral("8 mm")).withStepMinimum(0.0, true),
-      checkInput(QStringLiteral("hollow"), QObject::tr("Hollow"), false),
+                  QStringLiteral("circular"))
+          .withTooltip(QObject::tr("The pipe's cross section, square to the path at its start")),
+      valueInput(QStringLiteral("size"), QObject::tr("Section Size"), ValueKind::Length, QStringLiteral("8 mm")).withStepMinimum(0.0, true)
+          .withTooltip(QObject::tr("The circle's diameter, the square's side or the triangle's height")),
+      checkInput(QStringLiteral("hollow"), QObject::tr("Hollow"), false)
+          .withTooltip(QObject::tr("A tube with a wall of Section Thickness; off: a solid bar")),
       valueInput(QStringLiteral("thickness"), QObject::tr("Section Thickness"), ValueKind::Length, QStringLiteral("1 mm")).withStepMinimum(0.0, true)
+          .withTooltip(QObject::tr("How thick the hollow pipe's wall is, inward from the outside"))
           .withVisible([](const CommandState& s) { return s.checked(QStringLiteral("hollow")); }),
       // mitcad#1448: the joints at the path's sharp corners; a bend or a
       // bevel at one corner is a fillet or a chamfer in the path's sketch.
@@ -1478,12 +1721,19 @@ CommandDef pipeCommand(const CommandContext& context) {
     if (pipeCornersShown(state) && state.choice(QStringLiteral("corners")) == QStringLiteral("rounded")) {
       result.def.insert(QStringLiteral("corners"), QStringLiteral("rounded"));
     }
+    // A curve of another component the path runs along (mitcad#5438).
+    QJsonObject datumLinks;
+    addPathLinks(state.items(QStringLiteral("path")), context, datumLinks);
+    if (!datumLinks.isEmpty()) {
+      result.def.insert(QStringLiteral("datum_links"), datumLinks);
+    }
     addOperation(result.def, state);
     return result;
   };
 
   def.load = [](const QJsonObject& feature, CommandState& state, const CommandContext& context) {
     loadPath(feature.value(QStringLiteral("path")), state, QStringLiteral("path"), context, true);
+    unlinkPath(state, QStringLiteral("path"), feature.value(QStringLiteral("datum_links")).toObject());
     state.setChoice(QStringLiteral("section"), feature.value(QStringLiteral("section")).toString(QStringLiteral("circular")));
     if (feature.contains(QStringLiteral("corners"))) {
       state.setChoice(QStringLiteral("corners"), feature.value(QStringLiteral("corners")).toString(QStringLiteral("mitered")));
@@ -1644,7 +1894,8 @@ QVector<InputDef> helixSizeInputs(const HelixSizeTexts& texts) {
                   {{kRevolutionsAndHeight, QStringLiteral("Revolution and Height")},
                    {kRevolutionsAndPitch, QStringLiteral("Revolution and Pitch")},
                    {kHeightAndPitch, QStringLiteral("Height and Pitch")}},
-                  kRevolutionsAndPitch),
+                  kRevolutionsAndPitch)
+          .withTooltip(QObject::tr("Which two of revolutions, height and pitch you give; the third follows")),
       valueInput(QStringLiteral("revolutions"), QObject::tr("Revolutions"), ValueKind::Unitless, texts.revolutions)
           .withStepMinimum(0.0, true)
           .withTooltip(QObject::tr("The turns; need not be whole"))
@@ -1793,7 +2044,8 @@ CommandDef helixCommand(const CommandContext& context) {
                   QStringLiteral("twist")};
   def.featureType = QStringLiteral("helix");
   def.inputs = {
-      selectionInput(QStringLiteral("profiles"), QObject::tr("Profiles"), SelectKind::Profile, 1, 0),
+      selectionInput(QStringLiteral("profiles"), QObject::tr("Profiles"), SelectKind::Profile, 1, 0)
+          .withTooltip(QObject::tr("The sketch profiles that turn about the axis as they rise along it")),
       selectionInput(QStringLiteral("axis"), QObject::tr("Axis"),
                      SelectKind::SketchCurve | SelectKind::Axis | SelectKind::Edge | SelectKind::Face, 1, 1)
           .withTooltip(QObject::tr("A sketch line, an origin or construction axis, a straight "
@@ -1824,7 +2076,7 @@ CommandDef helixCommand(const CommandContext& context) {
   def.build = [](const CommandState& state, const CommandContext& model) {
     Built result;
     const Selection& profiles = state.items(QStringLiteral("profiles"));
-    if (oneSketch(profiles, result, QStringLiteral("profiles")).isEmpty()) {
+    if (oneSketch(profiles, result, QStringLiteral("profiles"), model).isEmpty()) {
       return result;
     }
     result.def = {{QStringLiteral("type"), QStringLiteral("helix")},
@@ -1913,6 +2165,9 @@ CommandDef intersectionCurveCommand(const CommandContext& context) {
   def.tooltip = QObject::tr("A 3D curve where two sketches' curves meet, swept along their normals");
   def.keywords = {QStringLiteral("3d curve"), QStringLiteral("curve"), QStringLiteral("path")};
   def.featureType = QStringLiteral("intersection_curve");
+  // Also in Sketch › Create › Project / Intersect (mitcad#4713, GitHub
+  // mitcad/Mitcad#1621): from an open 2D sketch it finishes the sketch first.
+  def.finishesSketch = true;
   // Curves of a 3D sketch too, swept along its support plane's normal
   // (mitcad#1550); its reference curves are none.
   // Or faces, surface bodies and solid bodies, which meet as they are
@@ -2014,6 +2269,138 @@ CommandDef intersectionCurveCommand(const CommandContext& context) {
 }
 
 // ---------------------------------------------------------------------------
+// Projected Curve (mitcad#4962, GitHub mitcad/Mitcad#1669): a sketch's
+// curves projected onto faces or bodies along the sketch's normal or a
+// picked direction, one way or both: the model's intersection_curve with
+// one input sketch curves and the other faces or bodies. A curve feature
+// as Intersection Curve's, a path for the features after it.
+
+namespace {
+
+// Whether an intersection_curve definition is a Projected Curve: one input
+// sketch curves, the other faces or bodies.
+bool isProjectedCurve(const QJsonObject& feature) {
+  if (feature.value(QStringLiteral("type")).toString() != QStringLiteral("intersection_curve")) {
+    return false;
+  }
+  const bool firstShapes = feature.value(QStringLiteral("first")).toObject().contains(QStringLiteral("geometry"));
+  const bool secondShapes = feature.value(QStringLiteral("second")).toObject().contains(QStringLiteral("geometry"));
+  return firstShapes != secondShapes;
+}
+
+} // namespace
+
+CommandDef projectedCurveCommand(const CommandContext& context) {
+  CommandDef def;
+  def.id = QStringLiteral("solid.projected_curve");
+  def.name = QObject::tr("Projected Curve");
+  def.icon = QStringLiteral("projected-curve");
+  def.tooltip = QObject::tr("A 3D curve where a sketch's curves fall onto faces, projected along a direction");
+  def.keywords = {QStringLiteral("3d curve"), QStringLiteral("curve"), QStringLiteral("path"),
+                  QStringLiteral("project"), QStringLiteral("projection")};
+  def.featureType = QStringLiteral("intersection_curve");
+  def.inputs = {
+      // Curves of a planar or a 3D sketch, as Intersection Curve takes them.
+      selectionInput(QStringLiteral("curves"), QObject::tr("Curves"), SelectKind::SketchCurve, 1, 0)
+          .withTooltip(QObject::tr("Curves of one sketch or 3D sketch, joined end to end"))
+          .withAccepts([&context](const SelectionItem& item) { return pathTakes(item, context); })
+          .withRefusedHint(
+              [&context](const SelectionItem& item, const CommandState&) { return pathRefusal(item, context); }),
+      checkInput(QStringLiteral("chain"), QObject::tr("Chain Selection"), true)
+          .withTooltip(QObject::tr("Also take the curves joined to the selected ones")),
+      selectionInput(QStringLiteral("faces"), QObject::tr("Faces"), SelectKind::Face | SelectKind::Body, 1, 0)
+          .withTooltip(QObject::tr("The faces or bodies the curves are projected onto")),
+      selectionInput(QStringLiteral("direction"), QObject::tr("Direction"),
+                     SelectKind::Axis | SelectKind::Edge | SelectKind::SketchCurve | SelectKind::Face |
+                         SelectKind::Plane,
+                     0, 1)
+          .withTooltip(QObject::tr("An axis, a straight edge, a sketch line or a plane's normal; none: the "
+                                   "sketch's normal"))
+          .withAccepts([](const SelectionItem& item) { return isAxial(item) || isPlanar(item); }),
+      checkInput(QStringLiteral("both_sides"), QObject::tr("Both Sides"), false)
+          .withTooltip(QObject::tr("Project both ways along the direction")),
+      flipInput(QStringLiteral("flip"), QObject::tr("Flip"))
+          .withTooltip(QObject::tr("Project against the direction"))
+          .withVisible([](const CommandState& state) { return !state.checked(QStringLiteral("both_sides")); }),
+  };
+  def.enabled = [&context] { return hasSketches(context, true) && hasBodies(context); };
+  // Its own definitions open here, not in Intersection Curve's panel.
+  def.editsMade = isProjectedCurve;
+
+  def.build = [](const CommandState& state, const CommandContext&) {
+    Built result;
+    const Selection& curves = state.items(QStringLiteral("curves"));
+    if (curves.isEmpty()) {
+      return Built::failure(QObject::tr("Select the sketch curves to project."), QStringLiteral("curves"));
+    }
+    const QJsonValue path = pathOf(curves, state.checked(QStringLiteral("chain")), result, QStringLiteral("curves"));
+    if (!result.error.isEmpty()) {
+      return result;
+    }
+    const Selection& faces = state.items(QStringLiteral("faces"));
+    if (faces.isEmpty()) {
+      return Built::failure(QObject::tr("Select the faces or bodies to project onto."), QStringLiteral("faces"));
+    }
+    QJsonArray geometry;
+    for (const SelectionItem& item : faces) {
+      geometry.append(item.reference());
+    }
+    result.def = {{QStringLiteral("type"), QStringLiteral("intersection_curve")},
+                  {QStringLiteral("first"), path},
+                  {QStringLiteral("second"), QJsonObject{{QStringLiteral("geometry"), geometry}}}};
+    const Selection& direction = state.items(QStringLiteral("direction"));
+    if (!direction.isEmpty()) {
+      result.def.insert(QStringLiteral("direction"), direction.first().reference());
+    }
+    // Both ways is the model's default; one way is written out.
+    if (!state.checked(QStringLiteral("both_sides"))) {
+      result.def.insert(QStringLiteral("both_sides"), false);
+      if (state.checked(QStringLiteral("flip"))) {
+        result.def.insert(QStringLiteral("flip"), true);
+      }
+    }
+    return result;
+  };
+
+  def.load = [](const QJsonObject& feature, CommandState& state, const CommandContext& context) {
+    const bool curvesFirst = !feature.value(QStringLiteral("first")).toObject().contains(QStringLiteral("geometry"));
+    const QJsonValue curves = feature.value(curvesFirst ? QStringLiteral("first") : QStringLiteral("second"));
+    const QJsonValue onto = feature.value(curvesFirst ? QStringLiteral("second") : QStringLiteral("first"));
+    loadPath(curves, state, QStringLiteral("curves"), context);
+    Selection faces;
+    for (const QJsonValue& ref : onto.toObject().value(QStringLiteral("geometry")).toArray()) {
+      const SelectionItem item = itemOf(ref, context);
+      if (item.isValid()) {
+        faces.append(item);
+      }
+    }
+    state.setItems(QStringLiteral("faces"), faces);
+    const SelectionItem direction = itemOf(feature.value(QStringLiteral("direction")), context);
+    if (direction.isValid()) {
+      state.setItems(QStringLiteral("direction"), {direction});
+    }
+    state.setChecked(QStringLiteral("both_sides"), feature.value(QStringLiteral("both_sides")).toBool(true));
+    state.setChecked(QStringLiteral("flip"), feature.value(QStringLiteral("flip")).toBool());
+  };
+
+  def.describe = [](const CommandState& state, const CommandContext&) {
+    QString text = QStringLiteral("Added projected curve of %1 curve(s) onto %2 face(s) or bod(ies)")
+                       .arg(state.items(QStringLiteral("curves")).size())
+                       .arg(state.items(QStringLiteral("faces")).size());
+    if (!state.items(QStringLiteral("direction")).isEmpty()) {
+      text += QStringLiteral(", along the picked direction");
+    }
+    if (state.checked(QStringLiteral("both_sides"))) {
+      text += QStringLiteral(", both ways");
+    } else if (state.checked(QStringLiteral("flip"))) {
+      text += QStringLiteral(", flipped");
+    }
+    return text;
+  };
+  return def;
+}
+
+// ---------------------------------------------------------------------------
 // Helix Curve (mitcad#1777): a helical 3D curve about an axis, a path for
 // the features after it as an Intersection Curve's curve is. On a
 // cylindrical or conical face it starts at the face's low end and, with
@@ -2069,7 +2456,8 @@ CommandDef helixCurveCommand(const CommandContext& context) {
                   {{kRevolutionsAndHeight, QStringLiteral("Revolution and Height")},
                    {kRevolutionsAndPitch, QStringLiteral("Revolution and Pitch")},
                    {kHeightAndPitch, QStringLiteral("Height and Pitch")}},
-                  kRevolutionsAndPitch),
+                  kRevolutionsAndPitch)
+          .withTooltip(QObject::tr("Which two of revolutions, height and pitch you give; the third follows")),
       valueInput(QStringLiteral("revolutions"), QObject::tr("Revolutions"), ValueKind::Unitless, QStringLiteral("4"))
           .withStepMinimum(0.0, true)
           .withTooltip(QObject::tr("The turns; need not be whole"))
@@ -2281,7 +2669,7 @@ IsoHome isoHome(const CommandState& state, const CommandContext& context, const 
 // A face picked in an occurrence of another component than the curve's:
 // its body's link, {"source": <the occurrence it was picked at>,
 // "target": <where the curve's component is seen>}, the root's empty path
-// left out (the model's `links`, commands.md "Isoparametric Curve"); an
+// left out (the model's `links`, reference/sketch-3d.md "Isoparametric Curve"); an
 // empty object for a face of the curve's own component. The model moves
 // the face and the clicked point, which the view gives in the face's own
 // component, into the curve's coordinates by it.
@@ -2472,11 +2860,67 @@ const QString kBlendHome = QStringLiteral("blend_home");
 [[maybe_unused]] const char* const kBlendChoiceNames[] = {QT_TRANSLATE_NOOP("Choice", "Tangent"),
                                                         QT_TRANSLATE_NOOP("Choice", "Curvature")};
 
+// A picked open edge of a surface body (isOpeningEdge), which has no name,
+// as the model's free edges entry, `{"body", "free_edges": {"opening",
+// "at"}}`: a single free edge by its opening and its point, a whole
+// opening by its opening alone. The model's `at` is a list of points; the
+// item's name has the one point bare (freeEdgeItem), so it goes in a list
+// of its own (Blend Curve's ends, mitcad#4096; Composite Curve's picks,
+// mitcad#4169).
+QJsonObject freeEdgesRef(const SelectionItem& item) {
+  QJsonObject entry{{QStringLiteral("opening"), openingOf(item)}};
+  if (const std::optional<std::array<double, 3>> at = freeEdgePoint(item)) {
+    entry.insert(QStringLiteral("at"), QJsonArray{QJsonArray{(*at)[0], (*at)[1], (*at)[2]}});
+  }
+  return QJsonObject{{QStringLiteral("body"), item.owner}, {QStringLiteral("free_edges"), entry}};
+}
+
+// The reference of a picked curve as the model's blend_curve keeps an end
+// (mitcad#4096): a free edge of a surface body as its free edges entry
+// (freeEdgesRef, as a Composite Curve's pick); a curve feature's curve as
+// `{"feature"}`, as a path names it (mitcad#4332); any other item by its
+// reference.
+QJsonValue blendCurveRef(const SelectionItem& item) {
+  if (isFeatureCurve(item)) {
+    return QJsonObject{{QStringLiteral("feature"), item.owner}};
+  }
+  if (!isOpeningEdge(item)) {
+    return item.reference();
+  }
+  return freeEdgesRef(item);
+}
+
+// The item of a kept end's curve, as the view picks it: a free edge by its
+// opening and point (mitcad#4096), a curve feature as its curve
+// (mitcad#4332); invalid for a script's free edge entry the panel cannot
+// show (not one point on one opening).
+SelectionItem blendCurveItem(const QJsonValue& curve, const CommandContext& context) {
+  const QJsonObject ref = curve.toObject();
+  if (ref.contains(QStringLiteral("feature"))) {
+    return featureCurveItem(str(ref, "feature"));
+  }
+  if (!ref.contains(QStringLiteral("free_edges"))) {
+    return itemOf(curve, context);
+  }
+  const QJsonObject entry = ref.value(QStringLiteral("free_edges")).toObject();
+  const QJsonArray at = entry.value(QStringLiteral("at")).toArray();
+  if (!entry.contains(QStringLiteral("opening")) || entry.contains(QStringLiteral("faces")) || at.size() != 1 ||
+      at.first().toArray().size() != 3) {
+    return SelectionItem();
+  }
+  const QJsonArray p = at.first().toArray();
+  return freeEdgeItem(str(ref, "body"), entry.value(QStringLiteral("opening")).toObject(),
+                      {p[0].toDouble(), p[1].toDouble(), p[2].toDouble()});
+}
+
 // Whether a picked sketch curve can have ends (a circle or an ellipse has
 // none; a closed spline is refused by the model). Any edge of a body is
-// taken: the model refuses a closed one (a whole circle) in words.
+// taken, a free edge of a surface body too (mitcad#4096), and a curve
+// feature's curve (mitcad#4332, a Helix Curve): the model refuses a closed
+// one (a whole circle, a closed chain) in words. Not a timeline feature
+// that makes no curve.
 bool blendCurveOpen(const SelectionItem& item) {
-  if (item.kind == SelectKind::Edge) {
+  if (item.kind == SelectKind::Edge || isFeatureCurve(item)) {
     return true;
   }
   return item.kind == SelectKind::SketchCurve && item.geometry != QStringLiteral("circle") &&
@@ -2497,7 +2941,7 @@ QJsonObject blendEndOf(const SelectionItem& item, const QString& given, const Co
   QJsonArray point;
   try {
     const QJsonObject ends = context.queryObject(
-        {{QStringLiteral("query"), QStringLiteral("sketch_curve_ends")}, {QStringLiteral("curve"), item.reference()}});
+        {{QStringLiteral("query"), QStringLiteral("sketch_curve_ends")}, {QStringLiteral("curve"), blendCurveRef(item)}});
     const QJsonArray start = ends.value(QStringLiteral("start")).toArray();
     const QJsonArray finish = ends.value(QStringLiteral("end")).toArray();
     if (given.isEmpty() && item.at && start.size() == 3 && finish.size() == 3) {
@@ -2579,8 +3023,11 @@ CommandDef blendCurveCommand(const CommandContext& context) {
                   QStringLiteral("tangent"),  QStringLiteral("curvature continuous")};
   def.featureType = QStringLiteral("blend_curve");
   const auto curveInput = [](const QString& id, const QString& key, const QString& label) {
-    return selectionInput(id, label, SelectKind::SketchCurve | SelectKind::Edge, 1, 1)
-        .withTooltip(QObject::tr("A sketch curve or a model edge, picked near the end to join"))
+    // A curve feature too (mitcad#4332): a Helix Curve, a 3D Equation
+    // Curve, another Blend Curve, picked in the view, the Browser or the
+    // timeline.
+    return selectionInput(id, label, SelectKind::SketchCurve | SelectKind::Edge | SelectKind::Feature, 1, 1)
+        .withTooltip(QObject::tr("A sketch curve, a model edge or a curve feature, picked near the end to join"))
         .withAccepts(blendCurveOpen)
         .withRefusedHint([](const SelectionItem&, const CommandState&) {
           return QObject::tr("A closed curve has no end to join: pick a line, an arc or an open spline.");
@@ -2592,7 +3039,10 @@ CommandDef blendCurveCommand(const CommandContext& context) {
             false)
         // A curve selected before the command, near the end to join: its
         // end chosen and marked as a click's (mitcad#3467).
-        .withOnPickPreselected();
+        .withOnPickPreselected()
+        // An open edge of a surface body (an edge of one face only, which
+        // has no name), picked as that single edge (mitcad#4096).
+        .withFreeEdges();
   };
   const QVector<QPair<QString, QString>> continuity = {{QStringLiteral("tangent"), QStringLiteral("Tangent")},
                                                        {QStringLiteral("curvature"), QStringLiteral("Curvature")}};
@@ -2606,7 +3056,8 @@ CommandDef blendCurveCommand(const CommandContext& context) {
           .withTooltip(QObject::tr("At the second end: Tangent keeps the curve's direction, Curvature its "
                                    "curvature too")),
   };
-  def.enabled = [&context] { return hasSketches(context, true) || hasBodies(context); };
+  // A design of curve features alone too (mitcad#4332).
+  def.enabled = [&context] { return hasSketches(context, true) || hasBodies(context) || hasFeatureCurves(context); };
 
   def.build = [](const CommandState& state, const CommandContext& context) {
     Built result;
@@ -2628,7 +3079,7 @@ CommandDef blendCurveCommand(const CommandContext& context) {
         // Selected before the command started: the end nearer its click.
         kept = blendEndOf(items.first(), QString(), context);
       }
-      feature.insert(field, QJsonObject{{QStringLiteral("curve"), items.first().reference()},
+      feature.insert(field, QJsonObject{{QStringLiteral("curve"), blendCurveRef(items.first())},
                                         {QStringLiteral("end"), str(kept, "end")},
                                         {QStringLiteral("continuity"), state.choice(choice)}});
       // An edge of another component, linked from where it was picked
@@ -2675,7 +3126,7 @@ CommandDef blendCurveCommand(const CommandContext& context) {
     const QString homeAt = isoHome(state, context, kBlendHome).occurrence;
     for (const auto& [input, key, choice, field] : ends) {
       const QJsonObject end = feature.value(field).toObject();
-      SelectionItem item = itemOf(end.value(QStringLiteral("curve")), context);
+      SelectionItem item = blendCurveItem(end.value(QStringLiteral("curve")), context);
       if (item.kind == SelectKind::Edge && links.contains(item.owner)) {
         item.occurrence = str(links.value(item.owner).toObject(), "source");
       }
@@ -2895,10 +3346,48 @@ CommandDef equationCurve3dCommand(const CommandContext& context) {
 // there. The model lays the curve on the face through the points and says
 // so when it would leave the face between them (the preview's error). An
 // edit shows the points and takes clicks the same way.
+//
+// Edited like a spline (mitcad#4145, GitHub mitcad/Mitcad#1380): the points
+// are marked on the face, numbered; a point dragged moves along the face
+// (the item under the pointer, CommandDef::itemDragged), the preview
+// following; a click on the curve between two points inserts a point there
+// (the preview's polyline, kept by previewReported); each change of the
+// points is one step of the panel's Undo. Each end may be held, Free,
+// Coincident, Tangent or Curvature (Blend Curve's words), at a curve, an
+// edge or (Coincident) a point it meets, with a Flip of the direction.
 
 namespace {
 
 const QString kCurveFace = QStringLiteral("face");
+// The panel's Undo of the points (mitcad#4145): {"steps": [<fit_points>,
+// ...]}, each the points before a change.
+const QString kFitHistory = QStringLiteral("fit_history");
+// A point being dragged: {"index": i, "before": <fit_points>}.
+const QString kFitDrag = QStringLiteral("fit_drag");
+// The preview's curve as a polyline, {"points": [...], "for": <the points
+// it was made through>}, in the curve's component's coordinates.
+const QString kFitCurve = QStringLiteral("fit_curve");
+// The most changes the panel's Undo keeps.
+constexpr qsizetype kFitHistorySteps = 200;
+// Where the preview's curve meets what holds its ends (mitcad#4413), from
+// the report's `curve_on_face`: {"start": [x, y, z], "end": [...]} in the
+// curve's component's coordinates, each with what held that end then
+// ("start_for", "end_for": heldFor), so that a held end is marked there
+// only while it is held so.
+const QString kFitHeld = QStringLiteral("fit_held");
+// What the drag of the first or the last point was over at its last move
+// with the model free to pick (mitcad#4413): a curve, an edge or a point
+// it may snap onto, as items; none over the face.
+const QString kFitSnap = QStringLiteral("fit_snap");
+// The panel's Undo of a snap (mitcad#4413): the targets an end had before,
+// kept as items under this prefix and a number, counted here.
+const QString kFitUndoTargets = QStringLiteral("fit_undo_target_");
+const QString kFitUndoCount = QStringLiteral("fit_undo_count");
+
+// The choices of each end, for the catalogues (their lists are made before
+// the language is installed; Tangent and Curvature are Blend Curve's).
+[[maybe_unused]] const char* const kCurveEndChoiceNames[] = {QT_TRANSLATE_NOOP("Choice", "Free"),
+                                                             QT_TRANSLATE_NOOP("Choice", "Coincident")};
 // The fit points: {"face": <the face's key>, "points": [[x, y, z], ...]},
 // in the coordinates of the face's body, where the view's clicks give them.
 const QString kFitPoints = QStringLiteral("fit_points");
@@ -2911,9 +3400,18 @@ QJsonArray fitPoints(const CommandState& state) {
   return state.object(kFitPoints).value(QStringLiteral("points")).toArray();
 }
 
-// The face the points were clicked on, as one key.
-QString fitFaceKey(const SelectionItem& face) {
-  return face.owner + QLatin1Char('|') + face.name + QLatin1Char('|') + face.occurrence;
+// The body the points were clicked on, as one key: the faces of one body,
+// as they are seen at one occurrence, take points of one curve
+// (mitcad#4640).
+QString fitFaceKey(const SelectionItem& face) { return face.owner + QLatin1Char('|') + face.occurrence; }
+
+// Whether `item` is one of the faces chosen for the curve (mitcad#4640): a
+// point dragged or clicked on it is on the curve's faces.
+bool isCurveFace(const SelectionItem& item, const CommandState& state) {
+  const Selection& faces = state.items(kCurveFace);
+  return std::any_of(faces.begin(), faces.end(), [&item](const SelectionItem& face) {
+    return face.owner == item.owner && face.name == item.name && face.occurrence == item.occurrence;
+  });
 }
 
 void setFitPoints(CommandState& state, const QJsonArray& points, const QString& face) {
@@ -2928,34 +3426,647 @@ std::optional<gp_Pnt> fitPoint(const QJsonValue& value) {
   return gp_Pnt(p.at(0).toDouble(), p.at(1).toDouble(), p.at(2).toDouble());
 }
 
-// A click on the face: a point added at the end, or the point clicked
-// taken out; on another face the points start again.
+// The points as they are before a change, kept for the panel's Undo
+// (mitcad#4145).
+void keepForUndo(CommandState& state, const QJsonObject& before) {
+  QJsonArray steps = state.object(kFitHistory).value(QStringLiteral("steps")).toArray();
+  steps.append(before);
+  while (steps.size() > kFitHistorySteps) {
+    steps.removeFirst();
+  }
+  state.setObject(kFitHistory, {{QStringLiteral("steps"), steps}});
+}
+
+// How near (mm) a click at `at` must be to a point or to the curve to take
+// it: kFitPointPixels on the screen there; 0 without a view.
+double fitPointReach(const gp_Pnt& at, const CommandContext& context) {
+  const double pixel = context.pixelSize(at);
+  return std::isfinite(pixel) && pixel > 0.0 ? kFitPointPixels * pixel : 0.0;
+}
+
+// The point within reach of `at`, if any; not those `skipped` (a held
+// end's, shown where the model holds it, mitcad#4413).
+std::optional<qsizetype> fitPointNear(const QJsonArray& points, const gp_Pnt& at, double reach,
+                                      const std::array<qsizetype, 2>& skipped = {-1, -1}) {
+  for (qsizetype i = 0; i < points.size(); ++i) {
+    if (i == skipped[0] || i == skipped[1]) {
+      continue;
+    }
+    const std::optional<gp_Pnt> taken = fitPoint(points.at(i));
+    if (taken && taken->Distance(at) <= reach) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
+// The input ids and the model's field of each end (mitcad#4145).
+struct CurveEndInputs {
+  QString condition;
+  QString target;
+  QString flip;
+  QString field;
+};
+
+const std::array<CurveEndInputs, 2> kCurveEnds = {
+    CurveEndInputs{QStringLiteral("start_condition"), QStringLiteral("start_target"), QStringLiteral("start_flip"),
+                   QStringLiteral("start")},
+    CurveEndInputs{QStringLiteral("end_condition"), QStringLiteral("end_target"), QStringLiteral("end_flip"),
+                   QStringLiteral("end")}};
+
+bool isPointTarget(const SelectionItem& item) {
+  return item.kind == SelectKind::SketchPoint || item.kind == SelectKind::Vertex;
+}
+
+// What an end is held by now, as the preview's held places are kept for
+// (kFitHeld, mitcad#4413): its condition and its target; empty when free.
+QString heldFor(const CurveEndInputs& end, const CommandState& state) {
+  const QString condition = state.choice(end.condition);
+  if (condition.isEmpty() || condition == QStringLiteral("free")) {
+    return QString();
+  }
+  QStringList words{condition};
+  for (const SelectionItem& item : state.items(end.target)) {
+    words << item.logDescription();
+  }
+  return words.join(QLatin1Char('|'));
+}
+
+// Where the model holds end `which` (0 the start, 1 the end), in the
+// curve's component's coordinates (mitcad#4413): from the last preview made
+// with that end held as it is now; none for a free end, before such a
+// preview, and with fewer than two points.
+std::optional<gp_Pnt> heldPlace(const CommandState& state, std::size_t which) {
+  if (fitPoints(state).size() < 2 || which >= kCurveEnds.size()) {
+    return std::nullopt;
+  }
+  const CurveEndInputs& end = kCurveEnds[which];
+  const QString now = heldFor(end, state);
+  const QJsonObject held = state.object(kFitHeld);
+  if (now.isEmpty() || held.value(end.field + QStringLiteral("_for")).toString() != now) {
+    return std::nullopt;
+  }
+  return fitPoint(held.value(end.field));
+}
+
+// The points shown at the place the model holds them, not where they were
+// clicked (mitcad#4413): the first and the last while held and placed by
+// the preview; -1 for none. They are not dragged, taken out or snapped.
+std::array<qsizetype, 2> heldIndices(const CommandState& state) {
+  const qsizetype count = fitPoints(state).size();
+  return {heldPlace(state, 0) ? qsizetype(0) : qsizetype(-1), heldPlace(state, 1) ? count - 1 : qsizetype(-1)};
+}
+
+// The occurrences the view shows the points and the curve at (mitcad#4183,
+// mitcad#4413): the face's for the points (where it was clicked); for the
+// preview's curve and the held ends, which are in the curve's component's
+// coordinates, the same when the face is the curve's component's, else the
+// occurrence the curve's component is seen at (`home`, as Blend Curve's
+// ends are shown); with the components' tree when any is placed. Without
+// `curve`, the face's alone (the points' markers without a held end or a
+// snap: no question of the curve's component).
+struct CurveFrames {
+  QString face;
+  QString curve;
+  QString home;
+  QJsonArray occurrences;
+};
+
+CurveFrames curveFrames(const CommandState& state, const CommandContext& context, bool curve = true) {
+  CurveFrames frames;
+  const Selection& face = state.items(kCurveFace);
+  if (!face.isEmpty()) {
+    frames.face = face.first().occurrence;
+    frames.curve = frames.face;
+  }
+  if (curve) {
+    const IsoHome home = isoHome(state, context, kCurveHome);
+    frames.home = home.occurrence;
+    if (!face.isEmpty() && !isoFaceLinks(face.first(), home, context).isEmpty()) {
+      frames.curve = home.occurrence;
+    }
+  }
+  if (!frames.face.isEmpty() || !frames.curve.isEmpty() || !frames.home.isEmpty()) {
+    frames.occurrences = componentsOf(context).value(QStringLiteral("occurrences")).toArray();
+  }
+  return frames;
+}
+
+// A point of a component seen at `occurrence` in the design, and back.
+std::optional<gp_Pnt> toDesign(const gp_Pnt& p, const CurveFrames& frames, const QString& occurrence) {
+  if (occurrence.isEmpty()) {
+    return p;
+  }
+  return clickInDesign({p.X(), p.Y(), p.Z()}, frames.occurrences, occurrence);
+}
+
+std::optional<gp_Pnt> fromDesign(const gp_Pnt& p, const CurveFrames& frames, const QString& occurrence) {
+  if (occurrence.isEmpty()) {
+    return p;
+  }
+  const std::optional<gp_Trsf> world = occurrenceWorldIn(frames.occurrences, occurrence);
+  if (!world) {
+    return std::nullopt;
+  }
+  return p.Transformed(world->Inverted());
+}
+
+// Where the view shows each held end (mitcad#4413); none for a free end or
+// one the preview has not placed.
+std::array<std::optional<gp_Pnt>, 2> heldSeen(const CommandState& state, const CurveFrames& frames) {
+  std::array<std::optional<gp_Pnt>, 2> seen;
+  for (std::size_t which = 0; which < seen.size(); ++which) {
+    if (const std::optional<gp_Pnt> place = heldPlace(state, which)) {
+      seen[which] = toDesign(*place, frames, frames.curve);
+    }
+  }
+  return seen;
+}
+
+// What the first or the last point snaps onto (mitcad#4413): `item`, a
+// curve, an edge or a point under the pointer, and the place in the design
+// it is held at, the curve's end nearer where the pointer is on it or the
+// point itself, when that lies within kFitPointPixels of the pointer.
+struct FitSnap {
+  SelectionItem item;
+  gp_Pnt seen;
+};
+
+std::optional<FitSnap> fitSnapOf(const SelectionItem& item, const CurveFrames& frames,
+                                 const CommandContext& context) {
+  if (!item.isValid() || !item.at || item.kind == SelectKind::Face) {
+    return std::nullopt;
+  }
+  // Where the pointer is on it, placed as its end or point is below: a
+  // point by its own occurrence (as the view's shape of it), a curve's end
+  // as Blend Curve's (an item naming none seen at the curve's home).
+  const QString occurrence = item.occurrence.isEmpty() && !isPointTarget(item) ? frames.home : item.occurrence;
+  const std::optional<gp_Pnt> pointer =
+      toDesign(gp_Pnt((*item.at)[0], (*item.at)[1], (*item.at)[2]), frames, occurrence);
+  if (!pointer) {
+    return std::nullopt;
+  }
+  std::optional<gp_Pnt> seen;
+  if (isPointTarget(item)) {
+    // The point as the view shows it, placed by its occurrence.
+    const TopoDS_Shape shape = context.itemShape(item);
+    if (!shape.IsNull()) {
+      const TopExp_Explorer vertex(shape, TopAbs_VERTEX);
+      if (vertex.More()) {
+        seen = BRep_Tool::Pnt(TopoDS::Vertex(vertex.Current()));
+      }
+    }
+  } else {
+    // The end the model takes, as a Blend Curve's end is chosen.
+    const QJsonArray end = blendEndOf(item, QString(), context, frames.home, true).value(QStringLiteral("seen")).toArray();
+    seen = fitPoint(end);
+  }
+  if (!seen || seen->Distance(*pointer) > fitPointReach(*seen, context)) {
+    return std::nullopt;
+  }
+  return FitSnap{item, *seen};
+}
+
+// Where the points, the click and the preview's curve are compared for an
+// insert (mitcad#4183): none for a face of the curve's own component (the
+// points' coordinates are the curve's); for a face of another component,
+// linked, the occurrence the face was clicked in (the points and the click
+// are in its component's coordinates) and the one the curve's component
+// is seen at (the preview's curve is in the curve's), each taken into the
+// design.
+struct InsertFrames {
+  QString face;
+  QString curve;
+  QJsonArray occurrences;
+};
+
+// A point of the face's (`from` the face's occurrence) or of the curve's
+// component in the design; as it is without frames.
+std::optional<gp_Pnt> inInsertFrame(const gp_Pnt& p, const std::optional<InsertFrames>& frames, bool ofFace) {
+  if (!frames) {
+    return p;
+  }
+  return clickInDesign({p.X(), p.Y(), p.Z()}, frames->occurrences, ofFace ? frames->face : frames->curve);
+}
+
+// A click at `at` on the preview's curve between two points (mitcad#4145):
+// the place the new point takes there; none when the click is not within
+// `reach` of the curve shown for these points. On a face of another
+// component (mitcad#4183) the points, the click and the curve are compared
+// in the design (`frames`).
+std::optional<qsizetype> insertionIndex(const CommandState& state, const QJsonArray& points, const gp_Pnt& at,
+                                        double reach, const std::optional<InsertFrames>& frames) {
+  const QJsonObject curve = state.object(kFitCurve);
+  if (points.size() < 2 || curve.value(QStringLiteral("for")).toArray() != points) {
+    return std::nullopt;
+  }
+  std::vector<gp_Pnt> line;
+  for (const QJsonValue& value : curve.value(QStringLiteral("points")).toArray()) {
+    const std::optional<gp_Pnt> p = fitPoint(value);
+    const std::optional<gp_Pnt> seen = p ? inInsertFrame(*p, frames, false) : std::nullopt;
+    if (!seen) {
+      return std::nullopt; // the occurrences unknown: added at the end rather than in a wrong place
+    }
+    line.push_back(*seen);
+  }
+  std::vector<gp_Pnt> taken;
+  const std::array<qsizetype, 2> held = heldIndices(state);
+  for (qsizetype i = 0; i < points.size(); ++i) {
+    // A held end where the curve meets what holds it (mitcad#4413), in
+    // the curve's coordinates as the curve is.
+    const std::optional<gp_Pnt> heldAt = i == held[0]   ? heldPlace(state, 0)
+                                         : i == held[1] ? heldPlace(state, 1)
+                                                        : std::nullopt;
+    const std::optional<gp_Pnt> p = heldAt ? heldAt : fitPoint(points.at(i));
+    const std::optional<gp_Pnt> seen = p ? inInsertFrame(*p, frames, !heldAt) : std::nullopt;
+    if (!seen) {
+      return std::nullopt;
+    }
+    taken.push_back(*seen);
+  }
+  const std::optional<gp_Pnt> clicked = inInsertFrame(at, frames, true);
+  if (!clicked) {
+    return std::nullopt;
+  }
+  const std::optional<std::size_t> index = fitPointInsertion(line, taken, *clicked, reach);
+  if (!index) {
+    return std::nullopt;
+  }
+  return static_cast<qsizetype>(*index);
+}
+
+// A click on the face: a point added at the end, inserted between two on
+// the curve (mitcad#4145), or the point clicked taken out. A click on
+// another face of the same body adds that face to the curve's faces and the
+// point to the points (mitcad#4640); on a face of another body the faces and
+// the points start again with it. Each change is one step of the panel's
+// Undo.
 void pickFitPoint(const SelectionItem& item, CommandState& state, const CommandContext& context) {
   if (!item.at) {
     return;
   }
   const gp_Pnt at((*item.at)[0], (*item.at)[1], (*item.at)[2]);
+  const QJsonObject before = state.object(kFitPoints);
   QJsonArray points = fitPoints(state);
   const QString face = fitFaceKey(item);
-  if (state.object(kFitPoints).value(QStringLiteral("face")).toString() != face) {
+  if (before.value(QStringLiteral("face")).toString() != face) {
     points = QJsonArray();
-  }
-  const double pixel = context.pixelSize(at);
-  const double near = std::isfinite(pixel) && pixel > 0.0 ? kFitPointPixels * pixel : 0.0;
-  for (qsizetype i = 0; i < points.size(); ++i) {
-    const std::optional<gp_Pnt> taken = fitPoint(points.at(i));
-    if (taken && taken->Distance(at) <= near) {
-      points.removeAt(i);
-      setFitPoints(state, points, face);
-      qDebug().noquote() << QStringLiteral("Curve on Face: point %1 taken out, %2 left").arg(i + 1).arg(points.size());
-      return;
+    Selection kept;
+    for (const SelectionItem& chosen : state.items(kCurveFace)) {
+      if (fitFaceKey(chosen) == face) {
+        kept.append(chosen);
+      }
+    }
+    if (kept.size() != state.items(kCurveFace).size()) {
+      state.setItems(kCurveFace, kept);
     }
   }
-  points.append(QJsonArray{at.X(), at.Y(), at.Z()});
+  const double reach = fitPointReach(at, context);
+  const std::array<qsizetype, 2> held = heldIndices(state);
+  if (!points.isEmpty() && (held[0] >= 0 || held[1] >= 0)) {
+    // A click on a held end's marker (mitcad#4413): it stays where what
+    // holds it puts it; nothing changes.
+    try {
+      const CurveFrames shown = curveFrames(state, context);
+      const std::array<std::optional<gp_Pnt>, 2> seen = heldSeen(state, shown);
+      const std::optional<gp_Pnt> clicked = toDesign(at, shown, shown.face);
+      for (std::size_t which = 0; which < seen.size(); ++which) {
+        if (clicked && seen[which] && seen[which]->Distance(*clicked) <= fitPointReach(*seen[which], context)) {
+          qDebug().noquote() << QStringLiteral("Curve on Face: point %1 is held by the %2's target")
+                                    .arg(held[which] + 1)
+                                    .arg(kCurveEnds[which].field);
+          return;
+        }
+      }
+    } catch (const std::exception&) {
+      // The occurrences unknown: the click as before.
+    }
+  }
+  keepForUndo(state, before);
+  if (const std::optional<qsizetype> taken = fitPointNear(points, at, reach, held)) {
+    points.removeAt(*taken);
+    setFitPoints(state, points, face);
+    qDebug().noquote() << QStringLiteral("Curve on Face: point %1 taken out, %2 left").arg(*taken + 1).arg(points.size());
+    return;
+  }
+  const QJsonArray place{at.X(), at.Y(), at.Z()};
+  // The preview's curve is in the curve's component: in the points' own
+  // coordinates unless the face is another component's (linked); then all
+  // three are compared in the design (mitcad#4183).
+  bool known = true;
+  std::optional<InsertFrames> frames;
+  try {
+    const IsoHome home = isoHome(state, context, kCurveHome);
+    if (!isoFaceLinks(item, home, context).isEmpty()) {
+      frames = InsertFrames{item.occurrence, home.occurrence,
+                            componentsOf(context).value(QStringLiteral("occurrences")).toArray()};
+    }
+  } catch (const std::exception&) {
+    known = false;
+  }
+  if (const std::optional<qsizetype> between =
+          known ? insertionIndex(state, points, at, reach, frames) : std::optional<qsizetype>()) {
+    points.insert(*between, place);
+    setFitPoints(state, points, face);
+    qDebug().noquote() << QStringLiteral("Curve on Face: point %1 inserted at %2, %3, %4, %5 in all")
+                              .arg(*between + 1)
+                              .arg(number(at.X()), number(at.Y()), number(at.Z()))
+                              .arg(points.size());
+    return;
+  }
+  points.append(place);
   setFitPoints(state, points, face);
   qDebug().noquote() << QStringLiteral("Curve on Face: point %1 at %2, %3, %4")
                             .arg(points.size())
                             .arg(number(at.X()), number(at.Y()), number(at.Z()));
+}
+
+// The first or the last point let go on `item` (mitcad#4413): when it
+// lies within reach of the end of a curve or an edge, or of a point
+// (fitSnapOf), the point goes there and that end becomes Coincident with
+// it, its Start Target or End Target; the condition can then be changed.
+// One step of the panel's Undo, which gives the end its condition and
+// target back too. False when it snaps onto nothing.
+bool snapFitPoint(qsizetype index, const SelectionItem& item, const QJsonObject& before, CommandState& state,
+                  const CommandContext& context) {
+  QJsonArray points = fitPoints(state);
+  if (points.size() < 2 || (index != 0 && index != points.size() - 1)) {
+    return false;
+  }
+  const CurveEndInputs& end = kCurveEnds[index == 0 ? std::size_t{0} : std::size_t{1}];
+  std::optional<FitSnap> snap;
+  CurveFrames frames;
+  try {
+    frames = curveFrames(state, context);
+    snap = fitSnapOf(item, frames, context);
+  } catch (const std::exception&) {
+    return false; // the model cannot place it: no snap
+  }
+  if (!snap) {
+    return false;
+  }
+  // The point at the end it meets, in the face's coordinates, so that it
+  // picks that end of the curve (the nearer one) and shows there when the
+  // end is set Free again.
+  if (const std::optional<gp_Pnt> place = fromDesign(snap->seen, frames, frames.face)) {
+    points.replace(index, QJsonArray{place->X(), place->Y(), place->Z()});
+  }
+  setFitPoints(state, points, before.value(QStringLiteral("face")).toString());
+  // The panel's Undo: the points and the end as they were.
+  const qint64 count = state.object(kFitUndoCount).value(QStringLiteral("n")).toInteger() + 1;
+  state.setObject(kFitUndoCount, {{QStringLiteral("n"), count}});
+  const QString targets = kFitUndoTargets + QString::number(count);
+  state.setItems(targets, state.items(end.target));
+  QJsonObject step = before;
+  step.insert(QStringLiteral("held_end"), QJsonObject{{QStringLiteral("field"), end.field},
+                                                      {QStringLiteral("condition"), state.choice(end.condition)},
+                                                      {QStringLiteral("flip"), state.checked(end.flip)},
+                                                      {QStringLiteral("targets"), targets}});
+  keepForUndo(state, step);
+  state.setChoice(end.condition, QStringLiteral("coincident"));
+  state.setItems(end.target, {snap->item});
+  qDebug().noquote() << QStringLiteral("Curve on Face: point %1 snapped onto %2 at %3, %4, %5, %6 coincident")
+                            .arg(index + 1)
+                            .arg(snap->item.logDescription())
+                            .arg(number(snap->seen.X()), number(snap->seen.Y()), number(snap->seen.Z()))
+                            .arg(end.field);
+  return true;
+}
+
+// A point dragged along the face (mitcad#4145, CommandDef::itemDragged):
+// pressed within reach of a point of the face under the pointer, it
+// follows the pointer over that face and over the curve's other faces
+// (mitcad#4640; off them it stays where it was last on one); let go, it
+// stays there as one step of the panel's Undo;
+// cut off, it goes back. A held end's point, shown where the model holds
+// it, is not dragged (mitcad#4413). The first and the last point snap:
+// over a curve, an edge or a point (itemDragKinds) the point waits and the
+// marker offers the curve's nearer end or the point when it is within
+// reach (pickMarkers); let go there, it snaps onto it (snapFitPoint).
+bool dragFitPoint(const SelectionItem& under, PlaneDragPhase phase, CommandState& state,
+                  const CommandContext& context) {
+  const QJsonObject kept = state.object(kFitPoints);
+  const QString face = kept.value(QStringLiteral("face")).toString();
+  const bool onFace = under.isValid() && under.kind == SelectKind::Face && under.at && fitFaceKey(under) == face &&
+                      isCurveFace(under, state);
+  const std::optional<gp_Pnt> at =
+      onFace ? std::optional<gp_Pnt>(gp_Pnt((*under.at)[0], (*under.at)[1], (*under.at)[2])) : std::nullopt;
+  QJsonArray points = fitPoints(state);
+  if (phase == PlaneDragPhase::Pressed) {
+    state.setObject(kFitDrag, QJsonObject());
+    state.setItems(kFitSnap, {});
+    if (!at) {
+      return false;
+    }
+    const std::optional<qsizetype> index =
+        fitPointNear(points, *at, fitPointReach(*at, context), heldIndices(state));
+    if (!index) {
+      return false;
+    }
+    const bool snaps = points.size() >= 2 && (*index == 0 || *index == points.size() - 1);
+    state.setObject(kFitDrag, {{QStringLiteral("index"), static_cast<qint64>(*index)},
+                               {QStringLiteral("before"), kept},
+                               {QStringLiteral("snaps"), snaps}});
+    return true;
+  }
+  const QJsonObject drag = state.object(kFitDrag);
+  if (drag.isEmpty()) {
+    return false;
+  }
+  const auto index = static_cast<qsizetype>(drag.value(QStringLiteral("index")).toInteger(-1));
+  if (index < 0 || index >= points.size()) {
+    state.setObject(kFitDrag, QJsonObject());
+    state.setItems(kFitSnap, {});
+    return false;
+  }
+  const Selection offered = state.items(kFitSnap);
+  if (phase == PlaneDragPhase::Cancelled) {
+    state.setObject(kFitDrag, QJsonObject());
+    state.setItems(kFitSnap, {});
+    state.setObject(kFitPoints, drag.value(QStringLiteral("before")).toObject());
+    return true;
+  }
+  const bool snaps = drag.value(QStringLiteral("snaps")).toBool();
+  // Over something to snap onto: the point waits where it was; over the
+  // face, none is offered. Off the items (or while the model computes,
+  // when the view picks nothing) the last one stays.
+  const bool over = snaps && under.isValid() && under.kind != SelectKind::Face && under.at.has_value();
+  bool changed = false;
+  if (over && (offered.size() != 1 || offered.first() != under || offered.first().at != under.at)) {
+    state.setItems(kFitSnap, {under});
+    changed = true;
+  } else if (snaps && under.isValid() && !over && !offered.isEmpty()) {
+    state.setItems(kFitSnap, {});
+    changed = true;
+  }
+  if (at) {
+    points.replace(index, QJsonArray{at->X(), at->Y(), at->Z()});
+    setFitPoints(state, points, face);
+    changed = true;
+  }
+  if (phase == PlaneDragPhase::Moved) {
+    return changed;
+  }
+  // Let go: one change for the panel's Undo.
+  state.setObject(kFitDrag, QJsonObject());
+  state.setItems(kFitSnap, {});
+  const QJsonObject before = drag.value(QStringLiteral("before")).toObject();
+  if (snaps) {
+    // On what the pointer is over now, else what it was last over.
+    const SelectionItem onto = under.isValid() ? (over ? under : SelectionItem())
+                                               : (offered.isEmpty() ? SelectionItem() : offered.first());
+    if (onto.isValid() && snapFitPoint(index, onto, before, state, context)) {
+      return true;
+    }
+  }
+  if (state.object(kFitPoints) == before) {
+    return false;
+  }
+  keepForUndo(state, before);
+  if (const std::optional<gp_Pnt> moved = fitPoint(points.at(index))) {
+    qDebug().noquote() << QStringLiteral("Curve on Face: point %1 dragged to %2, %3, %4")
+                              .arg(index + 1)
+                              .arg(number(moved->X()), number(moved->Y()), number(moved->Z()));
+  }
+  return true;
+}
+
+// An end's definition, none for a free end (left out of the curve's), or
+// the failure of the panel's inputs.
+std::optional<QJsonObject> curveEndOf(const CurveEndInputs& end, const CommandState& state, Built& result,
+                                      const CommandContext& context) {
+  const QString condition = state.choice(end.condition);
+  if (condition.isEmpty() || condition == QStringLiteral("free")) {
+    return std::nullopt;
+  }
+  const bool start = end.field == QStringLiteral("start");
+  const Selection& items = state.items(end.target);
+  if (items.size() != 1) {
+    result = Built::failure(start ? QObject::tr("Pick the curve, edge or point the start meets.")
+                                  : QObject::tr("Pick the curve, edge or point the end meets."),
+                            end.target);
+    return std::nullopt;
+  }
+  QJsonObject held{{QStringLiteral("condition"), condition}};
+  if (isPointTarget(items.first())) {
+    if (condition != QStringLiteral("coincident")) {
+      result = Built::failure(start ? QObject::tr("A point has no direction: pick a curve or an edge for a Tangent "
+                                                  "or Curvature start.")
+                                    : QObject::tr("A point has no direction: pick a curve or an edge for a Tangent "
+                                                  "or Curvature end."),
+                              end.target);
+      return std::nullopt;
+    }
+    held.insert(QStringLiteral("point"), items.first().reference());
+    return held;
+  }
+  const QJsonValue curve = pathOf(items, false, result, end.target, context);
+  if (!result.error.isEmpty()) {
+    return std::nullopt;
+  }
+  held.insert(QStringLiteral("curve"), curve);
+  if (condition != QStringLiteral("coincident") && state.checked(end.flip)) {
+    held.insert(QStringLiteral("flip"), true);
+  }
+  return held;
+}
+
+bool isBodyTarget(const SelectionItem& item) {
+  return item.kind == SelectKind::Edge || item.kind == SelectKind::Vertex;
+}
+
+// What an end meets in another component than the curve's (mitcad#4183),
+// linked from the occurrence it was picked at: an edge's or a vertex's body
+// into `links` (the model's, as the face's body), a sketch's, a 3D
+// sketch's or a curve feature's into `datumLinks` (the model's
+// `datum_links`). Nothing for what the curve's own component holds.
+void linkCurveEnd(const SelectionItem& item, const IsoHome& home, QJsonObject& links, QJsonObject& datumLinks,
+                  const CommandContext& context) {
+  if (isBodyTarget(item)) {
+    const QJsonObject link = isoFaceLinks(item, home, context);
+    for (auto it = link.constBegin(); it != link.constEnd(); ++it) {
+      links.insert(it.key(), it.value());
+    }
+    return;
+  }
+  QString component;
+  try {
+    component = context
+                    .queryObject({{QStringLiteral("query"), QStringLiteral("feature")},
+                                  {QStringLiteral("uid"), item.owner}})
+                    .value(QStringLiteral("component"))
+                    .toString(QStringLiteral("C0"));
+  } catch (const std::exception&) {
+    return; // not a feature the model knows: left to the model
+  }
+  if (component == home.component) {
+    return;
+  }
+  // The pick's occurrence while it places that component, else the
+  // component's first one (where the view shows its sketches and curves).
+  QString source = item.occurrence;
+  if (occurrenceComponent(source, context) != component) {
+    source.clear();
+    bool found = component == QStringLiteral("C0");
+    eachOccurrence(context, [&component, &source, &found](const QJsonObject& node, const QString& at) {
+      if (!found && str(node, "component") == component) {
+        source = at;
+        found = true;
+      }
+    });
+  }
+  QJsonObject link;
+  if (!source.isEmpty()) {
+    link.insert(QStringLiteral("source"), source);
+  }
+  if (!home.occurrence.isEmpty()) {
+    link.insert(QStringLiteral("target"), home.occurrence);
+  }
+  datumLinks.insert(item.owner, link);
+}
+
+// An end's target back in the occurrence its link was made from
+// (mitcad#4183), so that it shows and is linked again as it was.
+void unlinkCurveEnd(SelectionItem& item, const QJsonObject& links, const QJsonObject& datumLinks) {
+  const QJsonObject& map = isBodyTarget(item) ? links : datumLinks;
+  if (map.contains(item.owner)) {
+    item.occurrence = str(map.value(item.owner).toObject(), "source");
+  }
+}
+
+// An end's definition into the panel's inputs; `links` and `datumLinks`
+// the curve's, for a target of another component.
+void loadCurveEnd(const CurveEndInputs& end, const QJsonObject& held, CommandState& state,
+                  const CommandContext& context, const QJsonObject& links, const QJsonObject& datumLinks) {
+  const QString condition = held.value(QStringLiteral("condition")).toString(QStringLiteral("free"));
+  state.setChoice(end.condition, condition);
+  state.setChecked(end.flip, held.value(QStringLiteral("flip")).toBool());
+  if (held.contains(QStringLiteral("point"))) {
+    SelectionItem item = itemOf(held.value(QStringLiteral("point")), context);
+    if (item.isValid()) {
+      unlinkCurveEnd(item, links, datumLinks);
+      state.setItems(end.target, {item});
+    }
+  } else if (held.contains(QStringLiteral("curve"))) {
+    if (auto items = pathItems(held.value(QStringLiteral("curve")), context)) {
+      for (SelectionItem& item : *items) {
+        unlinkCurveEnd(item, links, datumLinks);
+      }
+      state.setItems(end.target, *items);
+    }
+  }
+}
+
+// An end's words for the log: "start tangent", none when free.
+QString curveEndWords(const CurveEndInputs& end, const CommandState& state) {
+  const QString condition = state.choice(end.condition);
+  if (condition.isEmpty() || condition == QStringLiteral("free")) {
+    return QString();
+  }
+  return QStringLiteral("%1 %2%3")
+      .arg(end.field, condition,
+           condition != QStringLiteral("coincident") && state.checked(end.flip) ? QStringLiteral(" flipped")
+                                                                                : QString());
 }
 
 } // namespace
@@ -2965,22 +4076,63 @@ CommandDef curveOnFaceCommand(const CommandContext& context) {
   def.id = QStringLiteral("surface.curve_on_face");
   def.name = QObject::tr("Curve on Face");
   def.icon = QStringLiteral("curve-on-face");
-  def.tooltip = QObject::tr("A free curve through points picked on a face, lying on the face");
+  def.tooltip = QObject::tr("A free curve on one face or several that meet, through points picked on them");
   def.keywords = {QStringLiteral("freeform curve"), QStringLiteral("spline on face"), QStringLiteral("curve on surface"),
                   QStringLiteral("3d curve"), QStringLiteral("curve"), QStringLiteral("draw")};
   def.featureType = QStringLiteral("curve_on_face");
   def.inputs = {
-      selectionInput(kCurveFace, QObject::tr("Face"), SelectKind::Face, 1, 1)
-          .withTooltip(QObject::tr("The face the curve lies on, and the points it runs through, clicked on it"))
+      // One face or several of one body meeting at edges (mitcad#4640).
+      selectionInput(kCurveFace, QObject::tr("Face"), SelectKind::Face, 1, 0)
+          .withTooltip(QObject::tr("One face, or several of one body meeting at edges, the curve lies on; click its "
+                                   "points on them"))
           .withoutMeshes()
           .withOnPick(pickFitPoint)
           .withItemsWords([](const Selection& items, const CommandState& state, const CommandContext&) {
             if (items.isEmpty()) {
               return QString();
             }
-            return QObject::tr("1 face, %n point(s)", nullptr, static_cast<int>(fitPoints(state).size()));
+            return QObject::tr("%1, %2").arg(
+                QObject::tr("%n face(s)", nullptr, static_cast<int>(items.size())),
+                QObject::tr("%n point(s)", nullptr, static_cast<int>(fitPoints(state).size())));
           }),
   };
+  // Each end held (mitcad#4145): its condition, what it meets (a curve or
+  // an edge, at its end nearer the curve's; a point for Coincident) and,
+  // for Tangent and Curvature, Flip.
+  const QVector<QPair<QString, QString>> conditions = {{QStringLiteral("free"), QStringLiteral("Free")},
+                                                       {QStringLiteral("coincident"), QStringLiteral("Coincident")},
+                                                       {QStringLiteral("tangent"), QStringLiteral("Tangent")},
+                                                       {QStringLiteral("curvature"), QStringLiteral("Curvature")}};
+  for (const CurveEndInputs& end : kCurveEnds) {
+    const bool start = end.field == QStringLiteral("start");
+    const QString condition = end.condition;
+    def.inputs += {
+        choiceInput(end.condition, start ? QObject::tr("Start") : QObject::tr("End"), conditions,
+                    QStringLiteral("free"))
+            .withTooltip(start ? QObject::tr("How the start meets another curve: at its end, along it, or with its "
+                                             "curvature too")
+                               : QObject::tr("How the end meets another curve: at its end, along it, or with its "
+                                             "curvature too")),
+        selectionInput(end.target, start ? QObject::tr("Start Target") : QObject::tr("End Target"),
+                       kPathKinds | SelectKind::SketchPoint | SelectKind::Vertex, 1, 1)
+            .withTooltip(start ? QObject::tr("The curve or edge the start meets at its nearer end, or a point it "
+                                             "lies on")
+                               : QObject::tr("The curve or edge the end meets at its nearer end, or a point it lies "
+                                             "on"))
+            .withAccepts([&context](const SelectionItem& item) { return isPointTarget(item) || pathTakes(item, context); })
+            .withVisible([condition](const CommandState& state) {
+              const QString chosen = state.choice(condition);
+              return !chosen.isEmpty() && chosen != QStringLiteral("free");
+            }),
+        flipInput(end.flip, start ? QObject::tr("Flip Start") : QObject::tr("Flip End"))
+            .withTooltip(start ? QObject::tr("Leave the other curve the other way at the start")
+                               : QObject::tr("Arrive the other way at the end"))
+            .withVisible([condition](const CommandState& state) {
+              const QString chosen = state.choice(condition);
+              return chosen == QStringLiteral("tangent") || chosen == QStringLiteral("curvature");
+            }),
+    };
+  }
   def.enabled = [&context] { return hasBodies(context); };
   def.build = [](const CommandState& state, const CommandContext& context) {
     const Selection& face = state.items(kCurveFace);
@@ -2991,16 +4143,50 @@ CommandDef curveOnFaceCommand(const CommandContext& context) {
     if (points.size() < 2) {
       return Built::failure(QObject::tr("Click the face at two points or more where the curve runs."), kCurveFace);
     }
+    // Several faces (mitcad#4640): of one body, the first in `face`, the
+    // others in `faces`; whether they meet at edges the model says.
+    QJsonArray more;
+    for (qsizetype i = 1; i < face.size(); ++i) {
+      if (fitFaceKey(face.at(i)) != fitFaceKey(face.first())) {
+        return Built::failure(QObject::tr("Pick faces of one body: the curve lies on faces that meet at edges."),
+                              kCurveFace);
+      }
+      more.append(face.at(i).reference());
+    }
     Built result;
     result.def = {{QStringLiteral("type"), QStringLiteral("curve_on_face")},
                   {QStringLiteral("face"), face.first().reference()},
                   {QStringLiteral("points"), points}};
+    if (!more.isEmpty()) {
+      result.def.insert(QStringLiteral("faces"), more);
+    }
     // A face of another component, linked from where it was picked, as an
     // Isoparametric Curve's; the points stay in that component's
     // coordinates, where the clicks gave them.
-    const QJsonObject links = isoFaceLinks(face.first(), isoHome(state, context, kCurveHome), context);
+    const IsoHome home = isoHome(state, context, kCurveHome);
+    QJsonObject links = isoFaceLinks(face.first(), home, context);
+    QJsonObject datumLinks;
+    // The ends held (mitcad#4145); a free one is left out. What one meets
+    // in another component is linked from where it was picked
+    // (mitcad#4183).
+    for (const CurveEndInputs& end : kCurveEnds) {
+      Built failed;
+      const std::optional<QJsonObject> held = curveEndOf(end, state, failed, context);
+      if (!failed.error.isEmpty()) {
+        return failed;
+      }
+      if (held) {
+        result.def.insert(end.field, *held);
+        for (const SelectionItem& item : state.items(end.target)) {
+          linkCurveEnd(item, home, links, datumLinks, context);
+        }
+      }
+    }
     if (!links.isEmpty()) {
       result.def.insert(QStringLiteral("links"), links);
+    }
+    if (!datumLinks.isEmpty()) {
+      result.def.insert(QStringLiteral("datum_links"), datumLinks);
     }
     return result;
   };
@@ -3024,11 +4210,38 @@ CommandDef curveOnFaceCommand(const CommandContext& context) {
     } catch (const std::exception&) {
       // Not known: the active component, as for a new curve.
     }
+    // Its ends' targets in other components (mitcad#4183) give the target
+    // too when the face is the curve's own.
+    const QJsonObject datumLinks = feature.value(QStringLiteral("datum_links")).toObject();
     if (!links.isEmpty()) {
       home.insert(QStringLiteral("target"), str(links.constBegin().value().toObject(), "target"));
+    } else if (!datumLinks.isEmpty()) {
+      home.insert(QStringLiteral("target"), str(datumLinks.constBegin().value().toObject(), "target"));
     }
     state.setObject(kCurveHome, home);
-    state.setItems(kCurveFace, {face});
+    // A face of the curve's own component has no link (isoFaceLinks):
+    // it is seen where the curve's component is (mitcad#4559), the
+    // occurrence the view's picks of it carry, so that the markers show
+    // on it and a drag or a click on it is on the points' face. In the
+    // root, or when the occurrences are unknown, none.
+    if (!links.contains(face.owner)) {
+      try {
+        face.occurrence = isoHome(state, context, kCurveHome).occurrence;
+      } catch (const std::exception&) {
+        face.occurrence.clear();
+      }
+    }
+    // Its further faces (mitcad#4640), of the same body: seen where the
+    // first face is.
+    Selection faces{face};
+    for (const QJsonValue& value : feature.value(QStringLiteral("faces")).toArray()) {
+      SelectionItem more = itemOf(value, context);
+      if (more.isValid()) {
+        more.occurrence = face.occurrence;
+        faces.append(more);
+      }
+    }
+    state.setItems(kCurveFace, faces);
     QJsonArray points;
     for (const QJsonValue& point : feature.value(QStringLiteral("points")).toArray()) {
       if (fitPoint(point)) {
@@ -3036,13 +4249,141 @@ CommandDef curveOnFaceCommand(const CommandContext& context) {
       }
     }
     setFitPoints(state, points, fitFaceKey(face));
+    // The ends held (mitcad#4145); the panel's Undo starts again.
+    QStringList held;
+    for (const CurveEndInputs& end : kCurveEnds) {
+      loadCurveEnd(end, feature.value(end.field).toObject(), state, context, links, datumLinks);
+      const QString words = curveEndWords(end, state);
+      held << (words.isEmpty() ? end.field + QStringLiteral(" free") : words);
+    }
+    state.setObject(kFitHistory, QJsonObject());
+    qDebug().noquote() << QStringLiteral("Curve on Face: loaded %1 points, %2")
+                              .arg(points.size())
+                              .arg(held.join(QStringLiteral(", ")));
   };
   // A fixed face (a script's) cannot be shown.
   def.canEdit = [&context](const QJsonObject& feature) {
-    return isShowable(feature.value(QStringLiteral("face")), context);
+    const QJsonArray faces = feature.value(QStringLiteral("faces")).toArray();
+    return isShowable(feature.value(QStringLiteral("face")), context) &&
+           std::all_of(faces.begin(), faces.end(),
+                       [&context](const QJsonValue& face) { return isShowable(face, context); });
   };
   def.describe = [](const CommandState& state, const CommandContext&) {
-    return QStringLiteral("Added curve on face through %1 points").arg(fitPoints(state).size());
+    const qsizetype faces = state.items(kCurveFace).size();
+    QString text = faces > 1 ? QStringLiteral("Added curve on %1 faces through %2 points")
+                                   .arg(faces)
+                                   .arg(fitPoints(state).size())
+                             : QStringLiteral("Added curve on face through %1 points").arg(fitPoints(state).size());
+    for (const CurveEndInputs& end : kCurveEnds) {
+      const QString words = curveEndWords(end, state);
+      if (!words.isEmpty()) {
+        text += QStringLiteral(", ") + words;
+      }
+    }
+    return text;
+  };
+
+  // The points marked on the face, numbered in their order (mitcad#4145),
+  // in the Face input's colour, where the view shows them (a face of a
+  // placed component moved by its occurrence, as the clicks' places are).
+  // A held end's point where the preview's curve meets what holds it, not
+  // where it was clicked (mitcad#4413); the first or the last point being
+  // dragged over what it would snap onto as the pick's provisional marker
+  // there.
+  def.pickMarkers = [](const CommandState& state, const CommandContext& context) {
+    std::vector<PreviewMarker> markers;
+    const Selection& face = state.items(kCurveFace);
+    if (face.isEmpty()) {
+      return markers;
+    }
+    const QJsonArray points = fitPoints(state);
+    const QJsonObject drag = state.object(kFitDrag);
+    const auto dragged = static_cast<qsizetype>(drag.isEmpty() ? -1 : drag.value(QStringLiteral("index")).toInteger(-1));
+    const bool snapping =
+        dragged >= 0 && drag.value(QStringLiteral("snaps")).toBool() && !state.items(kFitSnap).isEmpty();
+    const CurveFrames frames = curveFrames(state, context, snapping || heldPlace(state, 0) || heldPlace(state, 1));
+    const std::array<std::optional<gp_Pnt>, 2> held = heldSeen(state, frames);
+    const qsizetype last = points.size() - 1;
+    std::optional<FitSnap> snap;
+    if (snapping) {
+      snap = fitSnapOf(state.items(kFitSnap).first(), frames, context);
+    }
+    for (qsizetype i = 0; i < points.size(); ++i) {
+      std::optional<gp_Pnt> seen;
+      if (points.size() >= 2 && i == 0 && held[0]) {
+        seen = held[0];
+      } else if (points.size() >= 2 && i == last && held[1]) {
+        seen = held[1];
+      } else if (const std::optional<gp_Pnt> clicked = fitPoint(points.at(i))) {
+        seen = toDesign(*clicked, frames, frames.face);
+      }
+      if (snap && i == dragged) {
+        seen = snap->seen;
+      }
+      if (!seen) {
+        continue;
+      }
+      PreviewMarker marker{QString::number(i + 1), *seen};
+      marker.input = kCurveFace;
+      marker.provisional = snap.has_value() && i == dragged;
+      markers.push_back(marker);
+    }
+    return markers;
+  };
+  // A point dragged along its face (mitcad#4145); the first and the last
+  // also over curves, edges and points, which they snap onto (mitcad#4413):
+  // a curve with ends (not a whole circle or ellipse), an edge, a curve
+  // feature's curve, a sketch point or a vertex.
+  def.itemDragged = dragFitPoint;
+  def.itemDragKinds = [](const CommandState& state) {
+    return state.object(kFitDrag).value(QStringLiteral("snaps")).toBool()
+               ? kPathKinds | SelectKind::SketchPoint | SelectKind::Vertex
+               : SelectFilter();
+  };
+  def.itemDragTakes = [](const SelectionItem& item, const CommandState&) {
+    return isPointTarget(item) || blendCurveOpen(item);
+  };
+  // The preview's curve kept, for a click on it between two points, and
+  // where it meets what holds its ends (mitcad#4413), for their markers.
+  def.previewReported = [](QJsonObject& report, CommandState& state) {
+    const QJsonArray line = report.value(QStringLiteral("curve")).toObject().value(QStringLiteral("points")).toArray();
+    state.setObject(kFitCurve, line.isEmpty() ? QJsonObject()
+                                              : QJsonObject{{QStringLiteral("points"), line},
+                                                            {QStringLiteral("for"), fitPoints(state)}});
+    const QJsonObject ends = report.value(QStringLiteral("curve_on_face")).toObject();
+    QJsonObject held;
+    for (const CurveEndInputs& end : kCurveEnds) {
+      if (ends.contains(end.field)) {
+        held.insert(end.field, ends.value(end.field));
+        held.insert(end.field + QStringLiteral("_for"), heldFor(end, state));
+      }
+    }
+    state.setObject(kFitHeld, held);
+    return false;
+  };
+  // The panel's Undo (mitcad#4145): the points before their last change
+  // (a click, a drag, an insert, a snap); after a snap also the end's
+  // condition and target as they were (mitcad#4413). The model's history is
+  // not touched.
+  def.undo = [](CommandState& state, const CommandContext&) {
+    QJsonArray steps = state.object(kFitHistory).value(QStringLiteral("steps")).toArray();
+    if (steps.isEmpty()) {
+      return false;
+    }
+    QJsonObject step = steps.last().toObject();
+    const QJsonObject heldEnd = step.take(QStringLiteral("held_end")).toObject();
+    state.setObject(kFitPoints, step);
+    for (const CurveEndInputs& end : kCurveEnds) {
+      if (!heldEnd.isEmpty() && str(heldEnd, "field") == end.field) {
+        state.setChoice(end.condition, heldEnd.value(QStringLiteral("condition")).toString(QStringLiteral("free")));
+        state.setChecked(end.flip, heldEnd.value(QStringLiteral("flip")).toBool());
+        state.setItems(end.target, state.items(str(heldEnd, "targets")));
+      }
+    }
+    steps.removeLast();
+    state.setObject(kFitHistory, {{QStringLiteral("steps"), steps}});
+    qDebug().noquote() << QStringLiteral("Curve on Face: undo, %1 points").arg(fitPoints(state).size());
+    return true;
   };
   return def;
 }
@@ -3059,6 +4400,10 @@ CommandDef offsetCurveCommand(const CommandContext& context) {
   CommandDef def;
   def.id = QStringLiteral("surface.offset_curve");
   def.name = QObject::tr("Offset Curve");
+  // Under its button: whole in English (Offset is Offset Plane's label on
+  // the same tab), the name's short form where it is longer than the room
+  // under an icon (mitcad#4842).
+  def.shortLabel = QCoreApplication::translate("RibbonLabel", "Offset Curve");
   def.icon = QStringLiteral("offset-curve");
   def.tooltip = QObject::tr("A curve at a distance from a curve or edge, measured along a face");
   def.keywords = {QStringLiteral("offset"), QStringLiteral("parallel curve"), QStringLiteral("geodesic offset"),
@@ -3143,7 +4488,8 @@ const QString kCompositeRun = QStringLiteral("composite_run");
 
 // A pick of Curves as the model's composite_curve keeps it: a sketch's
 // curve, a body's named edge, a single free edge or a whole opening of a
-// surface body by its opening, or a curve feature.
+// surface body by its opening (freeEdgesRef: a single free edge with its
+// point in a list, mitcad#4169), or a curve feature.
 QJsonObject compositePick(const SelectionItem& item) {
   if (item.kind == SelectKind::Feature) {
     return {{QStringLiteral("feature"), item.owner}};
@@ -3152,9 +4498,7 @@ QJsonObject compositePick(const SelectionItem& item) {
     return {{QStringLiteral("sketch"), item.owner}, {QStringLiteral("curve"), item.name}};
   }
   if (isOpeningEdge(item)) {
-    const QJsonObject entry = isFreeEdge(item) ? QJsonDocument::fromJson(item.name.toUtf8()).object()
-                                               : QJsonObject{{QStringLiteral("opening"), openingOf(item)}};
-    return {{QStringLiteral("body"), item.owner}, {QStringLiteral("free_edges"), entry}};
+    return freeEdgesRef(item);
   }
   return {{QStringLiteral("body"), item.owner}, {QStringLiteral("edge"), item.name}};
 }
@@ -3217,7 +4561,8 @@ CommandDef compositeCurveCommand(const CommandContext& context) {
       checkInput(kCompositeReverse, QObject::tr("Reverse"), false)
           .withTooltip(QObject::tr("Run the curve the other way")),
   };
-  def.enabled = [&context] { return hasSketches(context, true) || hasBodies(context); };
+  // A design of curve features alone too (mitcad#4332).
+  def.enabled = [&context] { return hasSketches(context, true) || hasBodies(context) || hasFeatureCurves(context); };
 
   def.build = [](const CommandState& state, const CommandContext&) {
     const Selection& items = state.items(kCompositeCurves);

@@ -36,9 +36,16 @@ fn pattern_provenance_marks_only_omitted_dressup_inputs() {
         meshes_before_moves: Vec::new(),
         translating: None,
         cut_sources: std::cell::OnceCell::new(),
+        pasted_from_elsewhere: Default::default(),
+        cleaned_bodies: Default::default(),
+        cleaned_bases: Default::default(),
+        cleaning: false,
+        finishing: false,
         unchanged: Default::default(),
         defined: Default::default(),
         at_final: false,
+        past_states: false,
+        cut_both_sides: false,
         started: std::time::Instant::now(),
         components: components::Components::default(),
         component: ComponentUid::ROOT,
@@ -51,6 +58,9 @@ fn pattern_provenance_marks_only_omitted_dressup_inputs() {
         defer_guesses: false,
         own_state: None,
         untranslated: None,
+        faces_refused: false,
+        departure_traced: false,
+        missing_fonts: Vec::new(),
         kernel_failed: false,
         start_bases: HashMap::new(),
         deadline: None,
@@ -274,6 +284,36 @@ fn pattern_provenance_marks_only_omitted_dressup_inputs() {
             json!({"origin": [0.0, 0.0, 0.0], "direction": [1.0, 0.0, 0.0]})
         );
         assert_eq!(direction["distance"].as_f64(), Some(distance), "{vector:?}");
+    }
+    // A symmetric direction (mitcad#4975): the file puts an even count's
+    // extra copy ahead of the original, MitCad's symmetric direction behind
+    // it, so the direction is turned round (its distance negated), and back
+    // where the stored vector already turns it.
+    for (vector, symmetric, distance) in [
+        ([1.0, 0.0, 0.0], true, -10.0),
+        ([-1.0, 0.0, 0.0], true, 10.0),
+        ([1.0, 0.0, 0.0], false, 10.0),
+    ] {
+        let item = serde_json::from_value(
+            json!({"index": 4, "objectType": "RectangularPatternFeature",
+            "detail": {"inputEntities": [plain.clone()],
+                       "directionOneEntity": {"kind": "construction_axis", "origin": "X"},
+                       "directionOne": vector,
+                       "isSymmetricInDirectionOne": symmetric,
+                       "quantityOne": {"kind": "parameter", "value": 4.0, "unit": ""},
+                       "distanceOne": {"kind": "parameter", "value": 1.0, "unit": "cm"}}}),
+        )
+        .unwrap();
+        let candidates = importer
+            .translate_op("RectangularPatternFeature", &item)
+            .unwrap();
+        let direction = &candidates[0].defs[0]["direction1"];
+        assert_eq!(direction["symmetric"], symmetric, "{vector:?}");
+        assert_eq!(
+            direction["distance"].as_f64(),
+            Some(distance),
+            "{vector:?} {symmetric}"
+        );
     }
     // A tapped hole's pattern copies its thread with it (mitcad#719).
     let item = serde_json::from_value(json!({"index": 6, "objectType": "CircularPatternFeature",
@@ -1361,9 +1401,16 @@ fn a_pattern_of_a_pattern_also_tries_the_inner_patterns_features_once() {
         meshes_before_moves: Vec::new(),
         translating: None,
         cut_sources: std::cell::OnceCell::new(),
+        pasted_from_elsewhere: Default::default(),
+        cleaned_bodies: Default::default(),
+        cleaned_bases: Default::default(),
+        cleaning: false,
+        finishing: false,
         unchanged: Default::default(),
         defined: Default::default(),
         at_final: false,
+        past_states: false,
+        cut_both_sides: false,
         started: std::time::Instant::now(),
         components: components::Components::default(),
         component: ComponentUid::ROOT,
@@ -1376,6 +1423,9 @@ fn a_pattern_of_a_pattern_also_tries_the_inner_patterns_features_once() {
         defer_guesses: false,
         own_state: None,
         untranslated: None,
+        faces_refused: false,
+        departure_traced: false,
+        missing_fonts: Vec::new(),
         kernel_failed: false,
         start_bases: HashMap::new(),
         deadline: None,
@@ -1557,9 +1607,16 @@ fn a_mirror_of_an_extrusion_up_to_an_object_also_tries_it_mirrored_as_it_is() {
         meshes_before_moves: Vec::new(),
         translating: None,
         cut_sources: std::cell::OnceCell::new(),
+        pasted_from_elsewhere: Default::default(),
+        cleaned_bodies: Default::default(),
+        cleaned_bases: Default::default(),
+        cleaning: false,
+        finishing: false,
         unchanged: Default::default(),
         defined: Default::default(),
         at_final: false,
+        past_states: false,
+        cut_both_sides: false,
         started: std::time::Instant::now(),
         components: components::Components::default(),
         component: ComponentUid::ROOT,
@@ -1572,6 +1629,9 @@ fn a_mirror_of_an_extrusion_up_to_an_object_also_tries_it_mirrored_as_it_is() {
         defer_guesses: false,
         own_state: None,
         untranslated: None,
+        faces_refused: false,
+        departure_traced: false,
+        missing_fonts: Vec::new(),
         kernel_failed: false,
         start_bases: HashMap::new(),
         deadline: None,
@@ -1876,9 +1936,16 @@ fn a_mirror_of_an_extrusion_that_changed_nothing_mirrors_the_tool_that_holds_it(
         meshes_before_moves: Vec::new(),
         translating: None,
         cut_sources: std::cell::OnceCell::new(),
+        pasted_from_elsewhere: Default::default(),
+        cleaned_bodies: Default::default(),
+        cleaned_bases: Default::default(),
+        cleaning: false,
+        finishing: false,
         unchanged,
         defined: Default::default(),
         at_final: false,
+        past_states: false,
+        cut_both_sides: false,
         started: std::time::Instant::now(),
         components: components::Components::default(),
         component: ComponentUid::ROOT,
@@ -1891,6 +1958,9 @@ fn a_mirror_of_an_extrusion_that_changed_nothing_mirrors_the_tool_that_holds_it(
         defer_guesses: false,
         own_state: None,
         untranslated: None,
+        faces_refused: false,
+        departure_traced: false,
+        missing_fonts: Vec::new(),
         kernel_failed: false,
         start_bases: HashMap::new(),
         deadline: None,
@@ -2125,9 +2195,16 @@ fn an_ipt_mirror_of_a_fillet_tries_its_edges_by_name_first() {
         meshes_before_moves: Vec::new(),
         translating: None,
         cut_sources: std::cell::OnceCell::new(),
+        pasted_from_elsewhere: Default::default(),
+        cleaned_bodies: Default::default(),
+        cleaned_bases: Default::default(),
+        cleaning: false,
+        finishing: false,
         unchanged: Default::default(),
         defined: Default::default(),
         at_final: false,
+        past_states: false,
+        cut_both_sides: false,
         started: std::time::Instant::now(),
         components: components::Components::default(),
         component: ComponentUid::ROOT,
@@ -2140,6 +2217,9 @@ fn an_ipt_mirror_of_a_fillet_tries_its_edges_by_name_first() {
         defer_guesses: false,
         own_state: None,
         untranslated: None,
+        faces_refused: false,
+        departure_traced: false,
+        missing_fonts: Vec::new(),
         kernel_failed: false,
         start_bases: HashMap::new(),
         deadline: None,
@@ -2203,4 +2283,86 @@ fn an_ipt_mirror_of_a_fillet_tries_its_edges_by_name_first() {
         marked[0].defs[0]["objects"],
         json!({"type": "features", "features": [extrude.to_string(), fillet.to_string()]})
     );
+}
+
+/// mitcad#4080: a pattern or mirror whose objects leave out the fillets and
+/// chamfers the file selected with them (inferred) looks on for a closer
+/// definition after an approximate match, so that the file's own selection,
+/// which repeats the roundings, is tried too; the file's selection as read,
+/// a history guess and other features do not.
+#[test]
+fn patterns_of_inferred_objects_look_for_a_closer_definition() {
+    let candidate = |kind: &str, provenance: InputProvenance, guess: bool| {
+        let mut c = Candidate::new(json!({"type": kind}));
+        c.input_provenance = provenance;
+        c.guess = guess;
+        c
+    };
+    for kind in [
+        "circular_pattern",
+        "rectangular_pattern",
+        "path_pattern",
+        "mirror",
+    ] {
+        assert!(
+            inferred_copies(&candidate(kind, InputProvenance::Inferred, false)),
+            "{kind}"
+        );
+        assert!(!inferred_copies(&candidate(
+            kind,
+            InputProvenance::Read,
+            false
+        )));
+        assert!(!inferred_copies(&candidate(
+            kind,
+            InputProvenance::Unknown,
+            false
+        )));
+        assert!(!inferred_copies(&candidate(
+            kind,
+            InputProvenance::Inferred,
+            true
+        )));
+    }
+    assert!(!inferred_copies(&candidate(
+        "fillet",
+        InputProvenance::Inferred,
+        false
+    )));
+    assert!(!inferred_copies(&candidate(
+        "extrude",
+        InputProvenance::Inferred,
+        false
+    )));
+}
+
+/// mitcad#4434: a circular pattern of three that selects two extrusions and
+/// the 0.4 mm rounding of four narrow faces between them. Its copies without
+/// the rounding (inferred) come within 3.1e-5 of the file's state, the
+/// rounding before it within 6.7e-8 of its own; the copies with the
+/// rounding, the file's selection as read, within 8.9e-7. The first match
+/// is not taken while the file's selection may come closer, and the closer
+/// one takes its place. Copies that already match within the exact measure
+/// look for nothing more, so files whose copies are stored without their
+/// roundings take no longer.
+#[test]
+fn a_pattern_without_its_rounding_gives_way_to_the_rounded_copies() {
+    let pattern = |objects: &[&str], provenance: InputProvenance| {
+        let mut c = Candidate::new(json!({"type": "circular_pattern", "quantity": "d19",
+            "objects": {"type": "features", "features": objects}}));
+        c.input_provenance = provenance;
+        c
+    };
+    let without = pattern(&["F7", "F5"], InputProvenance::Inferred);
+    let with = pattern(&["F7", "F5", "F8"], InputProvenance::Read);
+    // The copies without the rounding made the difference themselves: the
+    // bodies before them carried 6.7e-8.
+    assert!(inferred_copies(&without) && introduced(3.1e-5, 6.7e-8));
+    // The file's own selection is not one that looks for more.
+    assert!(!inferred_copies(&with));
+    // The rounded copies come closer and are taken.
+    assert!(closer(&with, 8.9e-7, 3.1e-5));
+    assert!(!closer(&with, 3.1e-5, 3.1e-5));
+    // Copies within the exact measure are taken as they are.
+    assert!(!introduced(5e-6, 0.0));
 }

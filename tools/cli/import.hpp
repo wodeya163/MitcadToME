@@ -61,8 +61,11 @@ struct StoreOptions {
 // its line goes to `log`. BUILD connectors of the first rule are placed by
 // the current one in the opened document (build_upgrade, mitcad#1115); a
 // refused upgrade is a warning on stderr and the design opens as loaded.
+// With follow_links false (run and info --keep-links, mitcad#4331) the
+// linked components stay as the file saved them: nothing is read from
+// their files.
 rust::Box<mitcad::Document> open_document(const std::string& path, const StoreOptions& store = {},
-                                          std::ostream* log = nullptr);
+                                          std::ostream* log = nullptr, bool follow_links = true);
 
 // A warning on stderr when saving the document to `path` drops top-level
 // fields a newer MitCad wrote and this one did not read (mitcad#1132): the
@@ -71,8 +74,13 @@ void warn_dropped_fields(const mitcad::Document& document, const std::string& pa
 
 // Writes the design file whole or not at all: version 3 in a project
 // (P12a; the B-rep data in the project's store), else a single file, after
-// warn_dropped_fields. Throws rust::Error when it cannot be written.
-void save_document(const mitcad::Document& document, const std::string& path);
+// warn_dropped_fields. A design without a preview is computed and gets one
+// drawn by the model's software renderer, the bodies it shows from the
+// isometric view (mitcad#5009); one with a preview keeps it; when none can
+// be drawn, a warning on stderr. `format` is save_design's ("auto",
+// "single", "project"). Returns the text written. Throws rust::Error when
+// it cannot be written.
+std::string save_document(mitcad::Document& document, const std::string& path, const std::string& format = "auto");
 
 // `mitcad-cli import ...` (args[0] is the mode, as for the others); the exit
 // status.
@@ -89,5 +97,8 @@ int import_3dm(const std::vector<std::string>& args);
 // The .serp import's test file (mitcad#1870): the reader's sample scene
 // around B-reps OCCT wrote; --case newer writes a newer format version.
 int serp_test_file(const std::vector<std::string>& args);
+// A .sldprt part's bodies or a .sldasm assembly's components (mitcad#2929);
+// --write-test writes the reader's test files into a folder.
+int import_sldprt(const std::vector<std::string>& args);
 
 } // namespace mitcad::cli

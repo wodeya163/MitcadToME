@@ -49,10 +49,11 @@ fn command_description(server: &str) -> String {
 }
 
 /// The headless server's own line of `model_command`'s description.
-const COMMAND_HEADLESS: &str = "Headless: import_print_profile and import_slicer_presets read only workspace sources into the design (into omitted or design; no project); inherited JSON needs a confined slicer folder. Other file imports and external links are refused.";
+const COMMAND_HEADLESS: &str = "Headless: import_print_profile and import_slicer_presets read only workspace sources into the design (into omitted or design; no project); inherited JSON needs a confined slicer folder. A mesh or CAD file comes in with model_import; other file imports and external links are refused.";
 
 /// The live server's own line of `model_command`'s description.
-const COMMAND_LIVE: &str = "Live: one undo step labeled (agent) in the undo text, which the user undoes with Ctrl+Z. While a sketch is open, sketch.* commands on it, edit_feature of it, undo and redo go through the sketch session; others wait until the sketch or command panel is finished. Editing is refused when the document is read-only; file, remote and internal commands are refused; undo and redo run alone.";
+/// Print imports read from the folders for designs (mitcad#4404).
+const COMMAND_LIVE: &str = "Live: one undo step labeled (agent) in the undo text; the user undoes with Ctrl+Z. With a sketch open, sketch.* commands on it, edit_feature of it, undo and redo go through the sketch session; others wait until the sketch or command panel is finished. Editing is refused when the document is read-only; file (but print imports from folders for designs), remote and internal ones are refused; undo and redo run alone.";
 
 /// How the application's command ids are found (mitcad#1269), in
 /// `ui_command`'s description (mitcad#1506).
@@ -142,9 +143,9 @@ pub(crate) fn tools() -> Vec<Value> {
                  {EXPORT_FILES}\n\
                  Bodies and mesh: optionally select bodies; {EXPORT_MESH}\n\
                  {EXPORT_DXF}\n\
-                 Drawings: {EXPORT_DRAWING} (sheet, orientation, scale, projection, views, section, hidden_lines, ...; model_reference {{\"section\": \"Drawings\"}}).\n\
+                 Drawings: {EXPORT_DRAWING} (sheet, orientation, scale, projection, views, section, hidden_lines, ...; model_reference {{\"section\": \"Exporting drawings\"}}).\n\
                  {EXPORT_3MF}\n\
-                 USDZ: animation writes a mechanism's motion as time-sampled placements (poses per occurrence or body, or a motion study; model_reference {{\"section\": \"Animated USDZ\"}}).\n\
+                 USDZ: animation writes a mechanism's motion as time-sampled placements (poses per occurrence or body, a motion study or an explode view; model_reference {{\"section\": \"Animated USDZ\"}}).\n\
                  URDF: a ROS 2 package folder beside path (links, joints, an STL per body; package, effort, velocity; model_reference {{\"section\": \"URDF\"}}).\n\
                  {EXPORT_RESULT}"
             ),
@@ -162,7 +163,7 @@ pub(crate) fn tools() -> Vec<Value> {
                 "labels": {"type": "boolean", "default": false, "description": "With cut_sheet: each part's name as text on the layer LABEL"},
                 "plates": {"type": "string", "enum": ["one_file", "file_per_plate"], "description": "3MF: the design's print plates instead of bodies, on the print bed: one_file every plate in path (Bambu Studio, OrcaSlicer, QIDI Studio, PrusaSlicer 2.9+), file_per_plate a file per plate beside path, '<name> - <plate name>.3mf' (Cura, older PrusaSlicer); no bodies, occurrence, occurrences, whole or bed_face with it (model_reference {\"section\": \"Print plates\"})"},
                 "plate": {"type": "string", "minLength": 1, "maxLength": NAME_CHARS, "description": "3MF: one print plate (its id like plate2, or its name) alone, in path, on the print bed"},
-                "dialect": {"type": "string", "enum": ["bambu_studio", "orcaslicer", "qidi_studio", "prusaslicer", "cura"], "description": "3MF: the slicer whose print settings go with the bodies (model_reference {\"section\": \"Print profiles\"})"},
+                "dialect": {"type": "string", "enum": ["bambu_studio", "orcaslicer", "qidi_studio", "prusaslicer", "cura"], "description": "3MF: the slicer whose print settings go with the bodies (model_reference {\"section\": \"Export to a slicer\"})"},
                 "on_bed": {"type": "boolean", "default": false, "description": "3MF, STL, OBJ: the bodies on the print bed by their print bed faces, centred on the plate (implied by plates and plate)"},
                 "center": {"type": "boolean", "default": true, "description": "On the print bed: each piece's middle over the plate's centre; a 3MF with a dialect without on_bed: the whole build's middle over it (false keeps the design's X and Y)"},
                 "drop": {"type": "boolean", "default": true, "description": "On the print bed: each piece's lowest point on the bed"},
@@ -202,6 +203,15 @@ pub(crate) fn tools() -> Vec<Value> {
             false,
             false,
         ),
+        // A mesh or CAD file read into the design (mitcad#4405).
+        tool(
+            "model_import",
+            IMPORT,
+            import_properties(&document),
+            &["document"],
+            false,
+            false,
+        ),
         {
             // The headless server draws pictures (mitcad#1486).
             let mut reference = reference_tool();
@@ -216,7 +226,27 @@ pub(crate) fn tools() -> Vec<Value> {
 }
 
 // model_insert_board's description (mitcad#2648), both servers'.
-const INSERT_BOARD: &str = "Insert a printed circuit board from its .kicad_pcb file into the document, linked: the board's outline extruded by its thickness with the holes chosen, and each footprint of its parts list a read-only component where the file places it (on the bottom turned over), made of its 3D model's STEP file when that is in an allowed folder, else a 1 mm stand-in of its courtyard, fabrication or silkscreen outline or pads unless stand_ins is false (the answer's messages say which and why); with bom_excluded the footprints left out of the parts list come in too when their models can be read, not counted. Its reference, value and part number are the component's properties (sets Board and Identity). One undo step. update_link reads the file again keeping the placement and the options; set_board_options (model_command) changes the options. model_reference {\"section\": \"Circuit boards from .kicad_pcb files\"}. Answer: document, path and result (component, occurrence, name, bodies, components with name, component and occurrence, boxes, holes, options, messages).";
+const INSERT_BOARD: &str = "Insert a printed circuit board from its .kicad_pcb file into the document, linked: the board's outline extruded by its thickness with the holes chosen, and each footprint of its parts list a read-only component where the file places it (on the bottom turned over), made of its 3D model's STEP file when that is in an allowed folder, else a 1 mm stand-in of its courtyard, fabrication or silkscreen outline or pads unless stand_ins is false (the answer's messages say which and why); with bom_excluded the footprints left out of the parts list come in too when their models can be read, not counted. Its reference, value and part number are the component's properties (sets Board and Identity). One undo step. update_link reads the file again keeping the placement and the options; set_board_options (model_command) changes the options. model_reference {\"section\": \"Circuit boards\"}. Answer: document, path and result (component, occurrence, name, bodies, components with name, component and occurrence, boxes, holes, options, messages).";
+
+// model_import's description (mitcad#4405), both servers'; each adds where
+// a path may be.
+const IMPORT: &str = "Import a mesh or CAD file into the document, as File > Import does (the model's import_file): for example a user's STL of an existing part, to design a mating part around it. One base feature with a body per STEP part or solid, IGES solid or OBJ object, one mesh body for an STL file; glTF and 3MF files as their meshes; a STEP assembly as components. Give the file by path, or its bytes in data (base64, at most 4 MiB of file; a larger file by path) with filename, whose extension says the format (.step, .stp, .iges, .igs, .brep, .brp, .stl, .obj, .glb, .gltf, .3mf, .serp). name, unit_mm and wrap as import_file takes them. One undo step; undo takes the import out. Result: import_file's (uid, name, bodies with uid, name and kind; component when wrapped). Designs with their history (.f3d, .ipt and the like) are not read here.";
+
+/// model_import's input (mitcad#4405): the file by path, or its bytes
+/// inline with its name, and import_file's own fields.
+fn import_properties(document: &Value) -> Value {
+    // The base64 of IMPORT_DATA_BYTES with room for line breaks.
+    let data_chars = 6 * 1024 * 1024;
+    json!({
+        "document": document,
+        "path": {"type": "string", "minLength": 1, "maxLength": PATH_CHARS, "description": "The file within the configured workspace; instead of data. '..' is refused"},
+        "data": {"type": "string", "minLength": 1, "maxLength": data_chars, "description": "Instead of path: the file's bytes in base64, at most 4 MiB of file (a larger file by path); needs filename"},
+        "filename": {"type": "string", "minLength": 1, "maxLength": 255, "description": "With data: the file's name with its extension, which says its format, for example part.stl; the base feature's source and the undo step name it"},
+        "name": {"type": "string", "minLength": 1, "maxLength": NAME_CHARS, "description": "The base feature's name; the file's name by default"},
+        "unit_mm": {"type": "number", "exclusiveMinimum": 0, "default": 1, "description": "STL and OBJ: millimeters per file unit (25.4 for a file in inches)"},
+        "wrap": {"type": "boolean", "description": "true: into a new component named after the file, placed in the active component; false: straight into the active component. Left out: true for STEP, IGES and BRep into a design with content, else false"}
+    })
+}
 
 // model_export's description in labelled lines (mitcad#1897), the lines
 // both servers share.
@@ -229,7 +259,7 @@ const EXPORT_RESULT: &str = "Result: the export command's (plates with each plat
 
 /// model_render's overlay in its description (mitcad#1488).
 /// Each type's settings are in the overlay field's schema, a thickness
-/// analysis' in commands.md "Thickness analysis" (mitcad#2639): the
+/// analysis' in reference/construction-measure.md "Thickness analysis" (mitcad#2639): the
 /// description stays within `DESCRIPTION_CHARS`.
 const RENDER_OVERLAY: &str = "overlay draws what Print Analysis' functions find over the bodies, summarized per body in the result's overlay: overhang, thickness (thin walls), draft, failed (what failed features read) or thickness_analysis (walls on a color scale); a name or {type, ...}; fast quality only.";
 
@@ -381,7 +411,7 @@ fn command_schema() -> Value {
 }
 
 /// `model_export`'s `refinement` (mitcad#1569): the `export` command's,
-/// which checks its values (commands.md, "Mesh refinement").
+/// which checks its values (reference/import-export.md, "Mesh refinement").
 fn refinement_schema() -> Value {
     json!({
         "type": ["string", "object"],
@@ -399,7 +429,7 @@ fn refinement_schema() -> Value {
 }
 
 /// `model_export`'s `animation` (mitcad#1597): the `export` command's,
-/// which checks its values (commands.md, "Animated USDZ").
+/// which checks its values (reference/import-export.md, "Animated USDZ").
 fn animation_schema() -> Value {
     let pose = json!({
         "type": "array",
@@ -410,7 +440,7 @@ fn animation_schema() -> Value {
     });
     json!({
         "type": "object",
-        "description": "USDZ: a mechanism's motion as time-sampled placements of the occurrences and bodies; the meshes and materials are written once and the design does not change. Either tracks (poses given, one per frame) or study (a saved motion study's placements). model_reference {\"section\": \"Animated USDZ\"}",
+        "description": "USDZ: a mechanism's motion as time-sampled placements of the occurrences and bodies; the meshes and materials are written once and the design does not change. One of tracks (poses given, one per frame), study (a saved motion study's placements) or explode (an explode view's steps played); space is for tracks. model_reference {\"section\": \"Animated USDZ\"}",
         "properties": {
             "fps": {"type": "number", "minimum": 0, "description": "Frames per second (> 0): the file's timeCodesPerSecond"},
             "start": {"type": "number", "description": "The first frame's time code (default 0); the others follow one apart"},
@@ -433,9 +463,11 @@ fn animation_schema() -> Value {
                 "description": "Poses given: each an occurrence or a body and its transforms"
             },
             "study": {"type": "string", "minLength": 1, "maxLength": NAME_CHARS, "description": "A saved motion study's name: its keyed joints solved at each frame's step, as play_study solves them"},
-            "from": {"type": "number", "description": "study: the first frame's step (default 0)"},
-            "to": {"type": "number", "description": "study: the last frame's step (default the study's steps)"},
-            "frames": {"type": "integer", "minimum": 1, "maximum": 100000, "description": "study: the number of frames from from to to (default one per step)"}
+            // An explode view played (mitcad#2113, mitcad#2328; MCP: mitcad#4338).
+            "explode": {"type": "string", "minLength": 1, "maxLength": NAME_CHARS, "description": "An explode view's name, of the design or of any assembly component: its steps played as the export command plays them, each placement of the view's component moving (model_reference {\"section\": \"Exploded views\"})"},
+            "from": {"type": "number", "description": "study: the first frame's step (default 0); explode: the first frame's time in seconds (default 0, assembled)"},
+            "to": {"type": "number", "description": "study: the last frame's step (default the study's steps); explode: the last frame's time in seconds (default the view's end, exploded)"},
+            "frames": {"type": "integer", "minimum": 1, "maximum": 100000, "description": "study or explode: the number of frames from from to to, both ends included (default: study one per step, explode fps per second)"}
         },
         "required": ["fps"],
         "additionalProperties": false
@@ -472,6 +504,7 @@ pub(crate) fn live_tools() -> Vec<Value> {
                         | "model_command"
                         | "model_export"
                         | "model_insert_board"
+                        | "model_import"
                         | "model_reference"
                         | "model_render"
                 )
@@ -482,7 +515,7 @@ pub(crate) fn live_tools() -> Vec<Value> {
         match tool["name"].as_str() {
             Some("document_list") => {
                 tool["description"] = json!(
-                    "List every open document (its handle, path, name, active flag and state) and the folders the user allows agents to save to and open from (folders; empty: none allowed). Handles become invalid when their document is closed or replaced. File imports other than model_insert_board (a circuit board) and closing are not available through this connection. Disconnecting leaves the application's document open, including unsaved changes."
+                    "List every open document (its handle, path, name, active flag and state) and the folders the user allows agents to save to and open from (folders; empty: none allowed). Handles become invalid when their document is closed or replaced. Files are imported with model_import (a mesh or CAD file, from these folders or inline) and model_insert_board (a circuit board); a slicer's print settings with import_print_profile and import_slicer_presets (from these folders, into the design); other file imports and closing are not available through this connection. Disconnecting leaves the application's document open, including unsaved changes."
                 );
             }
             Some("model_reference") => {
@@ -504,7 +537,7 @@ pub(crate) fn live_tools() -> Vec<Value> {
                      {EXPORT_FILES}\n\
                      Bodies and mesh: bodies selects what is written; {EXPORT_MESH}\n\
                      {EXPORT_DXF}\n\
-                     Drawings: {EXPORT_DRAWING} (model_reference {{\"section\": \"Drawings\"}}).\n\
+                     Drawings: {EXPORT_DRAWING} (model_reference {{\"section\": \"Exporting drawings\"}}).\n\
                      {EXPORT_3MF}\n\
                      {EXPORT_RESULT}\n\
                      Live: refused while a command panel is open, while a sketch in the middle of the timeline is edited (its later features are rolled back until it is finished), or when the document has failed features."
@@ -521,6 +554,16 @@ pub(crate) fn live_tools() -> Vec<Value> {
                 ));
                 tool["inputSchema"]["properties"]["path"]["description"] = json!(
                     "The board's .kicad_pcb file in a folder the user allows agents to use (document_list lists them); a relative path is relative to the first allowed folder; '..' is refused"
+                );
+            }
+            // From a folder the user allows agents to use, or inline
+            // (mitcad#4405), as model_insert_board's path.
+            Some("model_import") => {
+                tool["description"] = json!(format!(
+                    "{IMPORT}\nLive: one undo step labeled (agent); refused while a command panel is open, a sketch is edited or the design is busy."
+                ));
+                tool["inputSchema"]["properties"]["path"]["description"] = json!(
+                    "The file in a folder the user allows agents to use (document_list lists them); instead of data. A relative path is relative to the first allowed folder; '..' is refused"
                 );
             }
             // The headless server's fast picture (mitcad#1487).
@@ -654,7 +697,7 @@ fn ui_tools() -> Vec<Value> {
         ),
         tool(
             "ui_state",
-            "The application's state: mode (idle, sketch, command, pick_plane), the active component, the sketch being edited with its Sketch Palette status and warnings (each with the entities it is about), the running command with its inputs and panel messages, the selection, the hint or error line, read-only state, unsaved changes, undo and redo labels, connected agents, the number of open comments (comments.open: notes the user pinned for an agent; read them first, from the resource mitcad://comments or model_query {\"query\": \"comments\", \"status\": \"open\"}), the application's version and build, and the dialog open in the application (dialog.title; null without one), which only the user can answer: edits wait until it is answered (blocked_reason says why). In a 2D sketch, sketch.plane gives its origin, normal, x_axis and y_axis in the design's coordinates (mm) and sketch.rotation_locked whether Lock Rotation holds; view_locked is \"rotation\" while it holds (reported only: ui_camera does not keep to it), else null. An agent that starts MitCad itself passes --no-recovery, so that the question about an earlier session's unsaved work does not wait at start-up.",
+            "The application's state: mode (idle, sketch, command, pick_plane), the active component, the sketch being edited with its Sketch Palette status and warnings (each with the entities it is about), the running command with its inputs and panel messages, the selection, the hint or error line (hint, hint_level: the status line, which a later message replaces), what the message band shows (message_band: null, or shown full or stub, text, level, time and an error's subject; an error stays there after another command's success until the same command succeeds on the same target or it is closed, ui_close_message), read-only state, unsaved changes, undo and redo labels, connected agents, the number of open comments (comments.open: notes the user pinned for an agent; read them first, from the resource mitcad://comments or model_query {\"query\": \"comments\", \"status\": \"open\"}), the application's version and build, and the dialog open in the application (dialog.title; null without one), which only the user can answer: edits wait until it is answered (blocked_reason says why). In a 2D sketch, sketch.plane gives its origin, normal, x_axis and y_axis in the design's coordinates (mm) and sketch.rotation_locked whether Lock Rotation holds; view_locked is \"rotation\" while it holds (reported only: ui_camera does not keep to it), else null. An agent that starts MitCad itself passes --no-recovery, so that the question about an earlier session's unsaved work does not wait at start-up.",
             json!({}),
             &[],
             true,
@@ -868,6 +911,15 @@ fn ui_tools() -> Vec<Value> {
                 "replaces_user_text": {"type": "boolean", "default": false, "description": "True when what, why and how hold everything the user's own text said, with their answers: it is not kept below them"}
             }),
             &["summary", "what", "why", "how"],
+            false,
+            false,
+        ),
+        // The message band's close button, for an agent (mitcad#4286).
+        tool(
+            "ui_close_message",
+            "Close the message the band above the timeline shows in full, as the user's close button does: the band then shows the dimmed one-line stub of the latest message, or nothing when that is a routine notice; View › Message History keeps it. An error stays in the band until the same command succeeds on the same target, the user closes it or the next command starts, while a later message replaces the status line (ui_state's hint): ui_state's message_band says what the band shows. Close an error only once the user has seen it or it no longer applies. The result: closed (false when no message was shown in full) and message_band after it.",
+            json!({"document": document}),
+            &[],
             false,
             false,
         ),

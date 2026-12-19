@@ -241,15 +241,16 @@ a keyword followed by the record's fields (without the header): `plane`,
 |---|---|---|
 | `exact_int_cur` | version, enum, bs3 curve, fit tolerance, two surfaces, two bs2 curves, ... | exact B-spline |
 | `int_int_cur` | version, enum, bs3 approximation, fit tolerance, the two intersected surfaces, their pcurves, ... | approximation |
-| `blend_int_cur`, `off_int_cur`, `par_int_cur`, `offset_int_cur` | version, enum, bs3 approximation, ... | approximation |
+| `blend_int_cur`, `off_int_cur`, `par_int_cur`, `offset_int_cur` | version, enum, bs3 approximation, ... | approximation; a `blend_int_cur` or `par_int_cur` too far off, on a blend or offset made from its definition: that surface along its parameter curve (on an offset of an extrusion carried onto its parameters; mitcad#622, mitcad#5236, mitcad#5259) |
 | `helix_int_cur` | version, range, center, major axis vector, minor axis vector, pitch vector (per turn), taper, axis, ... | exact (mitcad_private#198; before, sampled and interpolated): `center + (1 + taper t / 2pi) (major cos t + minor sin t) + pitch t / 2pi`, built as the B-spline described below |
 | `exp_par_cur` | bs2 curve, fit tolerance, the surface | not used (OCCT computes pcurves) |
 | `exact_spl_sur` | version, enum, bs3 surface | exact B-spline |
 | `cyl_spl_sur` | version, profile (`intcurve ...` + range), direction vector, point, approximation level enum (0: bs3 surface follows; 2: none), ... | exact: linear extrusion `C(u) + v dir`; of a circle along its normal, a cylinder (mitcad_private#198) |
-| `off_spl_sur` | version, support surface with its ranges, distance, two sense booleans (the first negates the offset's direction), two booleans of an extension prefix (the second gates an extension run), the tail enum: 0 bs3 approximation, 2 none | approximation; without it, the support offset along its parameters' `du x dv` (a plane moved, or OCCT's offset of a B-spline; mitcad_private#198) |
+| `off_spl_sur` | version, support surface with its ranges, distance, two sense booleans (the first negates the offset's direction), two booleans of an extension prefix (the second gates an extension run), the tail enum: 0 bs3 approximation and its fit tolerance, 2 none | approximation; without it, the support offset along its parameters' `du x dv` (a plane moved, or OCCT's offset of a B-spline; mitcad_private#198); with one too far off, the support offset on the side the approximation lies (see below, mitcad#5236) |
 | `rot_spl_sur` | version, profile, axis point, axis direction, enum, bs3 approximation | approximation |
 | `rb_blend_spl_sur` | version, two sides (support kind text, support surface with its ranges or `null_surface`, support curve or `null_curve`, contact bs2 pcurve, location, bs2 pcurve, extension integer, bs2 pcurve), the slice (spine) curve with its range, two offsets, radius selector, u and v ranges, shape fields, then the tail enum: 0 bs3 approximation, 1 its knots only (summary), 2 none (the u and v intervals) | approximation; without it, or with one too far off, the rolling ball the builder walks along the spine (see below); of a constant radius between two planes along a line, or a plane and a cylinder about its normal along a circle, a cylinder or a torus before any approximation (mitcad_private#198) |
 | `loft_spl_sur` | version, section curves, ..., bs3 approximation | approximation |
+| `VBL_SURF` | the vertex blend closing a corner where roundings meet (its definition is not decoded) | approximation where stored; without it, made by the builder from its face's edges (mitcad#3992, see below) |
 | `helix_spl_line` | version, three ranges, helix data as in `helix_int_cur`, two `null_surface`, two `nullbs`, line vector; no approximation | exact (see below) |
 | `helix_spl_circ` | version, two ranges, a phase, a range, helix data as in `helix_int_cur`, two `null_surface`, two `nullbs`, the arc's radius; no approximation | exact (see below) |
 
@@ -303,6 +304,49 @@ along the ball, the same circle arcs a quarter of the section further
 either way: the other ball may touch it a little beyond the contact with
 its own support, where the two meet tangentially (mitcad#2929: walks that
 started a few hundredths of a millimetre outside the blend as built).
+The walked sections' approximation is taken within the import's tolerance
+of them, measured: OCCT's own figure for the ball's rational arcs is a
+bound (the weighted poles' and the weights' errors over the smallest
+weight), and where it is above the tolerance the surface is compared with
+the sections at each span's knots and three points between them
+(mitcad#2929: a bound of 0.012 mm for a surface within 1e-7 mm of its
+sections). A walked section must be the minor arc between its contacts:
+its middle within the radius of their chord's middle, judged by the
+section alone (about the slice's point, a few micrometres off the ball's
+centre, a ball of 0.01 mm had its quarter circles taken for major arcs).
+The ball's contact with a surface support, where the walk starts, is the
+support's foot whose distance from the centre is nearest the radius, not
+simply the nearest one: on a self-intersecting torus (its meridian circle
+spun) the other sheet passes nearer the centre than the sheet the ball
+rolls on (mitcad#2929). OCCT's walk between two surfaces stops where a
+support's curvature jumps (at the edge of a B-surface's domain, past which
+the surface is continued linearly, its tangent kept); where the ball a
+small step further along the slice (a millionth to a thousandth of its
+span) touches both supports within the import's tolerance, OCCT walks on
+from there and its sections join the line, each way as long as the face
+needs more; the new walk's contacts on periodic supports start the period
+nearest the point it goes on from (a torus contact a turn away made the
+approximation, which interpolates its starts between the line's points,
+diverge: weights down to -128). A walk that fails from the slice's start
+(OCCT's walk does not start on a support's boundary: a support blend may
+end where this blend starts) is started in the middle of the face's extent
+and completed back to the slice's start. A blend that is another blend's support is walked over its
+own face's extent; only where the blend on it cannot be walked are its
+support blends made again a quarter of their faces' extent further each
+way along their slices, and it is walked once more (walking every support
+further changed its approximation enough to turn a working 0.5 mm blend
+on it 0.05 mm off its sections), then along their whole slices; round a
+closed slice (a circle, an ellipse) at most 95 % of a turn about the face
+(a whole turn closes the surface; a 10 mm blend on a 5 mm blend round an
+ellipse rolled on past the 10 degrees between its vertices) (mitcad#2929).
+A blend whose approximation stays off its sections is approximated in
+pieces, split where the sections' derivative along the slice jumps (where
+a contact crosses a knot at which its support's curvature jumps, as on a
+support blend's C1 approximation, or where the walk went on past such a
+place), each piece split again at the place nearest its middle only while
+it is off, and the pieces joined C0 there: a 2 mm ball on a 30 mm blend of
+a thousand spans stayed 0.019 mm off as one approximation of a thousand
+spans and of four thousand (mitcad#2929).
 
 **`rb_blend_spl_sur` with an approximation too far off** (mitcad#622): tail
 form 0 stores the bs3 approximation, then its fit tolerance (how far it may
@@ -323,6 +367,45 @@ against its definition, whose v is the file's negated). Since mitcad#639
 every such blend of the sample drawings walks (the import report notes
 none).
 
+**`off_spl_sur` with an approximation too far off** (mitcad#5236): tail
+form 0 stores the bs3 approximation, then its fit tolerance. A shell's
+inner faces are such offsets of the body's faces, and some are stored up
+to 0.07 mm off (fit tolerance 0.0072 cm). The `par_int_cur` edges along
+them (iso-parameter lines: the offset as support, a degree-1 parameter
+curve, `null_surface` and `nullbs` in the other slots) store
+approximations of the same fit tolerance, after which come their support
+and parameter curves in the slots of a `blend_int_cur`. Their ends then
+miss the vertices by up to 0.0165 mm. The reader keeps the offset's
+definition beside its approximation. Where the fit tolerance is larger
+than the import's (`max_fit`, 0.01 mm), the converter makes the support
+as the builder makes it, offset by the distance's size (OCCT's offset
+surface). It does so only where the approximation shows the offset: at
+nine points across it, each lies at that distance from the support along
+the support's natural normal, within twice its fit tolerance and the
+import's, all on one side. That side is the offset's, and the face's sense
+follows from the approximation's `du x dv`, which needs no convention for
+the support's parameters. The supports it takes are B-splines (an
+approximated sweep or loft, whose parameters the offset keeps), cones and
+cylinders, and linear extrusions of an ellipse or a B-spline (an elliptic
+cylinder, a `cyl_spl_sur`), whose point under the approximation's is
+found by projection. A `par_int_cur` stored with an approximation that far
+off, on an offset of a B-spline made so, is the offset along its
+parameter curve, as a blend's contact curve is on its blend. On an offset
+of an extrusion made so the same, its parameter curve carried onto the
+extrusion's parameters (mitcad#5259): an offset keeps its support's
+parameters, a `cyl_spl_sur`'s `C(u) + v dir` (the extrusion's `(k u, |dir|
+v)`, `k` the profile's parameter scale as made) or an elliptic cylinder's
+cone chart (`(v, |cos| u_scale u)`, negated along the axis when the cone's
+u sense is reversed; the reader keeps the cone's chart with the offset for
+it). The map is taken where the approximation shows it: at nine points the
+offset at the mapped parameters lies within twice the fit tolerance and
+the import's tolerance of the approximation at the file's. On other
+supports (a cylinder, a sphere, a torus, a revolution) the parameter
+curves are not in the builder's parameters, so such curves keep their
+approximation. An approximation within the import's
+tolerance, or one that does not show the offset, stays the surface as
+before.
+
 **`sum_spl_sur` without its approximation** (mitcad#621): version, the two
 curves (each with its range), the origin, then the tail enum (0 bs3
 approximation; 1 or 2 none). `S(u, v) = a(u) + b(v) - origin`, built
@@ -330,6 +413,29 @@ exactly: with a line among the curves the other curve moved by the line's
 root less the origin and extruded along it, of two B-splines the
 B-spline whose poles are the sums of theirs less the origin (weights
 multiplied).
+
+**`VBL_SURF` without its approximation** (mitcad#3992): the n-sided patch a
+rounding puts where its edges meet at a vertex, stored with neither an
+approximation nor a definition the reader decodes (seen in the history
+states of a fillet of 0.5 mm, two such faces each). Before, the face was
+kept on an unknown surface and left out of the body, which then counted as
+a sheet: every history state from that fillet on could not be rebuilt. The
+reader now gives it the surface `VertexBlend` (`flat` kind 12), and the
+builder (`geometry/src/brep_import.cpp`, `vertex_blend_surface`) makes the
+face after the others: OCCT's plate through the face's edges (G0),
+approximated as a B-spline and turned so that its normal runs the way the
+faces beside it do. A plate more than 0.01 mm off its edges is refused (the
+face is then left out as before). On that design (nine edges a face) the
+plate is 0.006 mm off its edges and up to 0.46 rad off the tangent planes
+of the faces beside them (sampled along every edge, also those where the
+blend meets a face at an angle); the builder's note in the import trace
+gives both. The plate is not held tangent to the faces beside it: held
+along the edges' curves on those faces OCCT's plate failed there (a null
+object inside it), held at points along them it was not done (or, spaced
+along the whole boundary, came out 0.28 mm off its edges), and seeded with
+the plate through the edges it crashed. So the patch is not the file's own
+blend inside. Every history state of that design is rebuilt with it and
+checked against.
 
 **`helix_spl_line`** (thread flanks) *(verified)*: a straight line swept
 along a helix. Layout: version (22601), three intervals (the line's range,

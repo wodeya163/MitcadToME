@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: MIT
+# A hook of two bodies (93 items, mitcad#4314, mitcad#4353): Fillet44 (#87)
+# rounds the underside's edges with the wall and rolls on past its end
+# (port patch 4314); Fillet45 (#88) then rounds the edges along the wall,
+# its chain ending past Fillet44's end where the replay's faces are split
+# otherwise than the file's. The geometry kernel looked for the faces at
+# that end round the end vertex and failed; it now finds them along the
+# blend's cut (port patch 4353). Fillet45's chain no longer turns through
+# the crease that fades out at that end into the underside's nearly flat
+# crease with the bottom, which the file leaves sharp (the larger
+# selection crashed the kernel's corner of two stripes). Every item
+# parametric but the suppressed Fillet11 (#35), Fillet42 (#84) and
+# Fillet43 (#92), whose edges lie on faces of no history state; the inputs
+# of the construction axis (#32) inferred, as before (an extrusion's
+# profiles, #50, inferred before too, are read now: mitcad#4722). The second body the file stores as its final body
+# is its last history state (128 faces; mitcad#4452). Fillet22 (#59)
+# rounds with 4 a wall's two long edges with the bottom and the top, each
+# a tangent chain on past a short edge with a face that meets the bottom
+# in a 2.2 degree crease. The crease meets the chain at its turn and runs
+# back at 18 degrees, so the ball's contact crosses it 12.3 mm before the
+# turn: the file ends the plain rounding there and rolls on over the
+# creased face (two cylinders per edge, meeting on one curve). The
+# geometry kernel's two pieces met there only through the edges'
+# tolerance, and the second body was 20 mm3 (7.3e-4) larger than the
+# file's from that item on (mitcad#4452); they now meet on one curve
+# (port patch 4460, mitcad#4460): Fillet22 gives its state within 2.7e-6
+# (8.0e-4 before), and the bodies stay within 1.7e-5 of the file's states
+# to the end (mitcad#4521). The final bodies' volumes: the first 6.0e-6
+# below the file's, the second 2.3e-6 above it (27309.531 against
+# 27309.469 mm3); the tolerance below is 1e-5. The second body's face
+# count used to differ, so the replay was not "matching": from Extrude25
+# (#71) on it had five faces more than the file's (122 against 117 there,
+# 133 against 128 at the end; an import with the join of bands of
+# mitcad#4611). The cut takes a ring sector beside a full circle, so on
+# each of the cylinders of radius 10.75 and 7.75 the coil's side (winding
+# round the axis) runs into the cut's wall over part of a turn: four and
+# two pieces whose outer loops none go round the axis, where the file has
+# one face each (1040.181 and 478.425 mm2); the join of a band left them
+# apart, and they are now joined as a patch (mitcad#4692). One of the
+# coil's B-spline flanks was in two pieces (105.005 and 822.538 mm2) where
+# the file has one face (927.543 mm2). Both bodies now have the file's face
+# counts (84 and 128) and the replay matches the stored bodies (the import
+# lab on dev, mitcad#4722).
+# The first body has the file's 84 faces (76 before):
+# Fillet40 (#82) rounds a rail's end planes, the contact on each running
+# onto the wall at the corners, and the rounding's two faces of one torus
+# there are now kept apart by the join of faces on one surface, as the
+# file has them; Fillet41 (#83) then rounds along both (mitcad#4542).
+# Both bodies' surfaces lie within 0.01 mm of the file's: the first's
+# within 0.0007 mm, the second's within 0.0033 mm (1.6667 mm before
+# mitcad#4604: the file's ring wall is a cylinder face whose curves lie two
+# turns off its surface's range, which the body comparison took as absent;
+# it now measures such a face on each of its turns; mitcad#4677).
+parametric: #0,#1,#2,#3,#4,#5,#6,#7,#8,#9,#10,#11,#12,#13,#14,#15,#16,#17,#18,#19,#20,#21,#22,#23,#24,#25,#26,#27,#28,#29,#30,#31,#32,#33,#34,#36,#37,#38,#39,#40,#41,#42,#43,#44,#45,#46,#47,#48,#49,#50,#51,#52,#53,#54,#55,#56,#57,#58,#59,#60,#61,#62,#63,#64,#65,#66,#67,#68,#69,#70,#71,#72,#73,#74,#75,#76,#77,#78,#79,#80,#81,#82,#83,#85,#86,#87,#88,#89,#90,#91
+inferred: #32
+volume tolerance: 1e-5
+surface deviation: 0.01
+replay matches: yes
+check time: 41

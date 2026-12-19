@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: MIT
+# A threaded pipe fitting with a nut and a seal ring (16 items,
+# mitcad#4160, the fifteenth link of the other chain): two G 1 threads
+# (#4, #9) whose crests and roots the file rounds as a Whitworth
+# profile does, on faces it sizes to the thread's diameter first. Both
+# fell back: the threads came in with flat crests and roots, a chamfer's
+# cone 0.22 mm long past one thread's end left its grooves running out,
+# and the face's sizing moved the cones at its ends too. The thread's
+# `rounded` profile, the end found by a probe a twentieth of a pitch
+# past it and a sizing of the face alone bring both in. Every item
+# parametric but the canvas (#0) and the occurrences (#1, #7, #11),
+# which build nothing. The threads' flanks come in whole, their rounded
+# crests' and roots' arcs (rational surfaces) a face a turn: joined too,
+# they took both threads, on faces sized by offsets, past the time the
+# import gives them, and both fell back (mitcad#4833). The stored
+# bodies' volumes within 2e-5.
+# Final bodies against the stored ones (mitcad#4794, the checks of 14.
+# and 15.12.2026, mitcad#4964, both threads parametric and verified): the
+# threaded body 86 faces against the file's 38, the rounded crests' and
+# roots' arcs a face a turn (78 more while all the threads' faces were a
+# face a turn), the surfaces within 0.00007 mm.
+# The probe (mitcad#5261): imported once more with the rounded threads'
+# arcs joined too, so that the bundle check shows where that costs the
+# threads their time (the join itself, the threads' checks of the joined
+# faces, or the offsets after them) without a run of its own; the probe
+# fails nothing.
+# Its first output (bundle-dev-1016, read in mitcad#5395) names none of the
+# three. The join took 0.04 s a thread and the threads' checks 0.0005 s.
+# Each definition of #4 gave the same volume and area to 0.001 with the
+# arcs joined, and the joined faces lay on the file's within 0.01 mm but
+# at the thread's end (definition 1's own 0.18 mm). Only the bodies'
+# measured centres of mass moved, by 0.13 to 0.16 mm across the axis
+# (6.7e-3 of the body's size), past the history's match (1e-3). So #4 fell
+# back to the stored body. #9 then sized the stored body's face by
+# offsets, and its definitions 2 and 3 ran past their time share without
+# finishing a thread: 6 thread lines against 8. The arcs stay a face a turn
+# until the joined faces measure as their pieces do (mitcad#5398); the
+# probe stays for that (geometry.thread_whole_faces prints each joined
+# face against its pieces).
+probe: MITCAD_THREAD_JOIN_ARCS=1
+face difference: 48
+parametric: #2,#3,#4,#5,#6,#8,#9,#10,#12,#13,#14,#15
+volume tolerance: 1e-4
+check time: 31

@@ -805,7 +805,14 @@ fn rejected_commands_change_nothing() {
         .doc
         .add_rectangle(sketch, [0.0, 0.0], &num(0.0), &num(5.0))
         .unwrap_err();
-    assert_eq!(error.to_string(), "length must be greater than zero, got 0");
+    // In plain words, without the dimension's kind as a value; the id in
+    // the agents' detail (mitcad#5071).
+    let error = error.to_string();
+    assert!(
+        error.starts_with("a dimension's value must be greater than zero, got 0"),
+        "{error}"
+    );
+    assert!(!error.contains("length must"), "{error}");
     assert!(
         b.doc
             .add_circle(sketch, [f64::NAN, 0.0], &num(5.0))
@@ -1195,4 +1202,162 @@ fn a_profile_deleted_from_its_sketch_is_told_and_replaced() {
         .unwrap();
     assert!(doc.missing_profiles(uid).is_empty());
     assert_eq!(doc.bodies().len(), 1);
+}
+
+/// Several features suppressed and unsuppressed in one undo step and one
+/// recompute (mitcad#4532: the import's runs of items suppressed in the
+/// file); nothing changes where every feature already is so, and an
+/// unknown feature changes none.
+#[test]
+fn several_features_are_suppressed_in_one_step() {
+    let mut b = block();
+    let plain = b.history(b.body);
+    let fillet = b.fillet(&[&corner(b.extrude, 1, 0)], 2.0);
+    let cut = b.circle_extrude("cut", &[b.body]);
+    let full = b.history(b.body);
+    assert_ne!(full, plain);
+    let added = b.doc.undo_label().map(str::to_owned);
+    b.doc.set_suppressed_many(&[fillet, cut], true).unwrap();
+    assert_eq!(b.status(fillet), FeatureStatus::Suppressed);
+    assert_eq!(b.status(cut), FeatureStatus::Suppressed);
+    assert_eq!(b.history(b.body), plain);
+    assert_eq!(b.doc.undo_label(), Some("Suppress 2 features"));
+    let depth = b.doc.undo_depth();
+    b.doc.set_suppressed_many(&[cut, fillet], true).unwrap();
+    assert_eq!(b.doc.undo_depth(), depth);
+    // One undo takes both back.
+    b.doc.undo();
+    assert_eq!(b.history(b.body), full);
+    assert_eq!(b.doc.undo_label().map(str::to_owned), added);
+    // Unsuppressed together; one alone is named.
+    b.doc.set_suppressed_many(&[fillet, cut], true).unwrap();
+    b.doc.set_suppressed_many(&[cut, fillet], false).unwrap();
+    assert_eq!(b.status(fillet), FeatureStatus::Ok);
+    assert_eq!(b.history(b.body), full);
+    assert_eq!(b.doc.undo_label(), Some("Unsuppress 2 features"));
+    b.doc.set_suppressed_many(&[cut], true).unwrap();
+    assert_eq!(b.doc.undo_label(), Some("Suppress Extrude2"));
+    assert!(
+        b.doc
+            .set_suppressed_many(&[fillet, FeatureUid(99)], true)
+            .is_err()
+    );
+    assert_eq!(b.status(fillet), FeatureStatus::Ok);
+}
+
+/// A recompute whose monitor names the features that must build stops at
+/// the first of them that fails (mitcad#4795: the `.f3d` import's retry of
+/// a suppressed item with a fillet suppressed long before it built again
+/// rebuilt every feature after it for minutes, though the fillet after it
+/// on the same edge failed at once): the command is refused, the document
+/// stays as it was, and the features after the one that failed are not
+/// gone through.
+#[test]
+fn a_recompute_stops_where_a_feature_that_must_build_fails() {
+    use std::sync::Arc;
+
+    use crate::RecomputeMonitor;
+    use crate::monitor::MUST_BUILD_FAILED;
+
+    let mut b = block();
+    let corner1 = corner(b.extrude, 1, 1);
+    let first = b.fillet(&[&corner1], 3.0);
+    b.doc.set_suppressed(first, true).unwrap();
+    // A fillet of the same edge, and a cut after it.
+    let second = b.fillet(&[&corner1], 2.0);
+    let cut = b.circle_extrude("cut", &[b.body]);
+    assert_eq!(b.status(second), FeatureStatus::Ok);
+    assert_eq!(b.status(cut), FeatureStatus::Ok);
+    // Without a monitor: the first fillet takes the second one's edge.
+    b.doc.set_suppressed_many(&[first], false).unwrap();
+    assert!(matches!(b.status(second), FeatureStatus::Failed(_)));
+    assert_eq!(b.status(cut), FeatureStatus::Ok);
+    b.doc.undo();
+    assert_eq!(b.status(second), FeatureStatus::Ok);
+    let depth = b.doc.undo_depth();
+    let history = b.history(b.body);
+    // With a monitor that wants the second fillet and the cut built.
+    let monitor = Arc::new(RecomputeMonitor::new());
+    monitor.stop_at_failure_of([second, cut]);
+    b.doc.set_monitor(Some(Arc::clone(&monitor)));
+    let refused = b.doc.set_suppressed_many(&[first], false);
+    b.doc.set_monitor(None);
+    assert!(matches!(refused, Err(ModelError::Cancelled)), "{refused:?}");
+    assert_eq!(monitor.cancel_reason().as_deref(), Some(MUST_BUILD_FAILED));
+    let at = b.doc.features().position(|f| f.uid == second).unwrap();
+    assert_eq!(monitor.progress().position, at);
+    assert_eq!(b.doc.undo_depth(), depth);
+    assert_eq!(b.status(first), FeatureStatus::Suppressed);
+    assert_eq!(b.status(second), FeatureStatus::Ok);
+    assert_eq!(b.history(b.body), history);
+    // A monitor that wants only the cut built lets the change through.
+    let monitor = Arc::new(RecomputeMonitor::new());
+    monitor.stop_at_failure_of([cut]);
+    b.doc.set_monitor(Some(monitor));
+    b.doc.set_suppressed_many(&[first], false).unwrap();
+    b.doc.set_monitor(None);
+    assert_eq!(b.status(first), FeatureStatus::Ok);
+    assert!(matches!(b.status(second), FeatureStatus::Failed(_)));
+}
+
+/// A recompute whose monitor gives a feature a time stops inside that
+/// feature's evaluation once it runs longer (mitcad#4929: in the `.f3d`
+/// import's retry of a suppressed item with features suppressed before it
+/// built again, one chamfer that had built went through over a hundred
+/// tries in one evaluation, for minutes, and the stop at a failure of
+/// mitcad#4795 looks at a feature only once its evaluation returns): the
+/// command is refused, the monitor says why, and the document stays as it
+/// was.
+#[test]
+fn a_recompute_stops_where_an_evaluation_runs_past_its_time() {
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use crate::RecomputeMonitor;
+    use crate::monitor::EVALUATION_TOO_LONG;
+
+    let mut b = block();
+    let corner1 = corner(b.extrude, 1, 1);
+    let fillet = b.fillet(&[&corner1], 3.0);
+    b.doc.set_suppressed(fillet, true).unwrap();
+    // A cut after the suppressed fillet, which builds it again.
+    let cut = b.circle_extrude("cut", &[b.body]);
+    assert_eq!(b.status(cut), FeatureStatus::Ok);
+    let depth = b.doc.undo_depth();
+    let history = b.history(b.body);
+    // Every evaluation takes 2 s longer (the delay ends early on a cancel);
+    // the cut may take 50 ms.
+    let monitor = Arc::new(RecomputeMonitor::new());
+    monitor.set_test_delay(2000);
+    monitor.limit_evaluations([(cut, Duration::from_millis(50))]);
+    b.doc.set_monitor(Some(Arc::clone(&monitor)));
+    let started = Instant::now();
+    let refused = b.doc.set_suppressed_many(&[fillet], false);
+    let took = started.elapsed();
+    b.doc.set_monitor(None);
+    assert!(matches!(refused, Err(ModelError::Cancelled)), "{refused:?}");
+    assert_eq!(
+        monitor.cancel_reason().as_deref(),
+        Some(EVALUATION_TOO_LONG)
+    );
+    let at = b.doc.features().position(|f| f.uid == cut).unwrap();
+    assert_eq!(monitor.progress().position, at);
+    // (The cut's evaluation was cut short, not held for its 2 s; the
+    // fillet's comes from the cache or takes its 2 s.)
+    // Not times MITCAD_TEST_TIME_SCALE (mitcad#2683): below the two evaluations' 2 s each.
+    assert!(took < Duration::from_millis(3500), "{took:?}");
+    assert_eq!(b.doc.undo_depth(), depth);
+    assert_eq!(b.status(fillet), FeatureStatus::Suppressed);
+    assert_eq!(b.status(cut), FeatureStatus::Ok);
+    assert_eq!(b.history(b.body), history);
+    // A time longer than the evaluation lets the change through.
+    let monitor = Arc::new(RecomputeMonitor::new());
+    monitor.set_test_delay(20);
+    monitor.limit_evaluations([(cut, Duration::from_secs(60))]);
+    b.doc.set_monitor(Some(Arc::clone(&monitor)));
+    b.doc.set_suppressed_many(&[fillet], false).unwrap();
+    b.doc.set_monitor(None);
+    assert_eq!(monitor.cancel_reason(), None);
+    assert_eq!(b.status(fillet), FeatureStatus::Ok);
+    assert_eq!(b.status(cut), FeatureStatus::Ok);
 }

@@ -37,8 +37,7 @@ def main():
             # Only the audited, process-private workflows may own Aqua
             # inside ui_run_app rather than throughout their CLI setup.
             workflow = name.removeprefix("app.ui-macos-").removeprefix("native-")
-            assert workflow in {"configuration-parity", "configuration-tables-parity",
-                                "slicer-parity"}, name
+            assert workflow in {"configuration-tables-parity", "slicer-parity"}, name
             assert "macos_desktop" not in props.get("RESOURCE_LOCK", []), name
         else:
             assert "macos_desktop" in props.get("RESOURCE_LOCK", []), name
@@ -48,7 +47,11 @@ def main():
             assert props.get("RUN_SERIAL", False), name
         else:
             assert not props.get("RUN_SERIAL", False), name
-    for name in ("app.unit", "app.render_devices"):
+    # app.unit runs in parts, app.unit-1 … app.unit-N (mitcad#5182).
+    unit = sorted(name for name in properties
+                  if name == "app.unit" or name.startswith("app.unit-"))
+    assert unit, "no app.unit tests configured"
+    for name in unit + ["app.render_devices"]:
         props = properties[name]
         assert "QT_QPA_PLATFORM=offscreen" in props.get("ENVIRONMENT", []), name
         assert not props.get("RUN_SERIAL", False), name

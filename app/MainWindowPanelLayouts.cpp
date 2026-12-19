@@ -20,21 +20,16 @@
 #include <vector>
 
 #include "DocumentFrame.hpp"
+#include "browser/BrowserController.hpp"
 #include "framework/ChromeStyle.hpp"
 #include "framework/DesignTags.hpp"
 #include "framework/DockState.hpp"
+#include "framework/FloatingPanelWindow.hpp"
 #include "framework/PanelLayouts.hpp"
 #include "framework/SettingsTransfer.hpp"
 
 namespace mitcad {
 namespace {
-
-// The separator between a floating panel's own name and its design's in
-// its title bar: "Browser — Bracket".
-const QString& titleSeparator() {
-  static const QString separator = QStringLiteral(" — ");
-  return separator;
-}
 
 QList<QDockWidget*> docksOf(const QMainWindow& window) {
   return window.findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly);
@@ -162,11 +157,16 @@ QString MainWindow::designCueName() const {
 }
 
 void MainWindow::updateDesignCue() {
+  m_designCueShownName = designCueName();
+  // The Parameters window names its design too (mitcad#5185).
+  if (m_controller != nullptr) {
+    m_controller->setDesignName(m_designCueShownName);
+  }
   if (m_nativeUi) {
     return;
   }
   if (m_floating == nullptr) {
-    const QString name = designCueName();
+    const QString& name = m_designCueShownName;
     QStringList floating;
     for (QDockWidget* dock : docksOf(*this)) {
       // Floated or docked again: its title follows.
@@ -185,7 +185,10 @@ void MainWindow::updateDesignCue() {
         plain = current;
       }
       dock->setProperty("mitcadPanelTitle", plain);
-      const QString wanted = dock->isFloating() && !name.isEmpty() ? plain + titleSeparator() + name : plain;
+      // Framed panels show the design cue separately inside the window.
+      const bool combinedTitle = dock->isFloating() && !FloatingPanelWindow::installedOn(dock) && !name.isEmpty();
+      // "Projects — Bracket" (designCueTitle, as the Parameters window's).
+      const QString wanted = combinedTitle ? designCueTitle(plain, name) : plain;
       dock->setProperty("mitcadPanelCueTitle", wanted);
       if (current != wanted) {
         dock->setWindowTitle(wanted);
@@ -382,6 +385,10 @@ void MainWindow::coverFloatingPanels(const QList<QRect>& frames) {
       newly << name;
     }
   }
+  // One hidden for good while covered (keepDockHidden) keeps its frame in
+  // m_coveredFrames until this design is the active one again: shown again
+  // before that, it stays covered and the next call here weighs its place
+  // (showDocksAgain, mitcad#4494).
   m_coveredDocks = covered;
   if (!newly.isEmpty()) {
     qInfo().noquote() << QStringLiteral("Floating panels covered by the active design's: %1 (%2)")

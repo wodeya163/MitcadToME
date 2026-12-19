@@ -60,7 +60,10 @@
 #include "tutorials/TutorialGuide.hpp"
 #include "framework/ChromeStyle.hpp"
 #include "framework/CommandRegistry.hpp"
+#include "framework/MessageBand.hpp"
+#include "framework/MessageLog.hpp"
 #include "framework/ResultCache.hpp"
+#include "framework/Ribbon.hpp"
 #include "mcp/AgentFolders.hpp"
 #include "mcp/EndpointLimits.hpp"
 #include "mcp/LiveErrors.hpp"
@@ -470,6 +473,8 @@ QJsonObject MainWindow::mcpUiState() {
       {QStringLiteral("path"), snapshot.filePath.isEmpty() ? QJsonValue() : QJsonValue(snapshot.filePath)},
       {QStringLiteral("modified"), snapshot.modified},
       {QStringLiteral("read_only"), windowReadOnly()},
+      // The window's movement level (mitcad#5279): play, joints or full.
+      {QStringLiteral("movement_level"), movementLevelId(movementLevel())},
       {QStringLiteral("mode"), modeName(m_mode)},
       {QStringLiteral("busy"), snapshot.busy},
       {QStringLiteral("undo"), document.value(QStringLiteral("undo"))},
@@ -483,6 +488,9 @@ QJsonObject MainWindow::mcpUiState() {
       {QStringLiteral("hint_is_error"), m_mode != Mode::PickPlane && m_statusLevel == NoticeLevel::Error},
       {QStringLiteral("hint_level"),
        m_mode == Mode::PickPlane ? QStringLiteral("hint") : noticeLevelName(m_statusLevel)},
+      // What the message band shows (mitcad#4286): an error stays there
+      // while a later message replaces the status line above.
+      {QStringLiteral("message_band"), mcpMessageBand()},
       {QStringLiteral("agents"), m_mcpAgents},
       {QStringLiteral("agent_clients"), QJsonArray::fromStringList(m_mcpAgentNames)},
       {QStringLiteral("editable"), mcpBlockedReason(true).isEmpty()},
@@ -581,6 +589,56 @@ QJsonObject MainWindow::mcpUiState() {
                            {QStringLiteral("chrome"), chromeStyle() == ChromeStyle::Floating ? QStringLiteral("floating")
                                                                                              : QStringLiteral("docked")}});
   return state;
+}
+
+QJsonObject MainWindow::mcpUiContext() const {
+  // The sketch as ui_state reports it: a 2D one first, else a 3D one; open
+  // for editing also while a command panel is open in it.
+  const bool flat = m_sketch != nullptr && m_sketch->isActive();
+  const bool spatial = !flat && m_sketch3d != nullptr && m_sketch3d->isActive();
+  const QString tab = m_ribbon != nullptr ? m_ribbon->currentTab() : QString();
+  const QString workspace = m_ribbon != nullptr ? m_ribbon->workspace() : QString();
+  const auto named = [](const QString& name) { return name.isEmpty() ? QJsonValue() : QJsonValue(name); };
+  return {{QStringLiteral("document"), m_mcpDocumentId},
+          {QStringLiteral("workspace"), named(workspace)},
+          {QStringLiteral("tab"), named(tab)},
+          {QStringLiteral("sketch_editing"), flat || spatial},
+          {QStringLiteral("sketch_kind"), flat      ? QJsonValue(QStringLiteral("2d"))
+                                          : spatial ? QJsonValue(QStringLiteral("3d"))
+                                                    : QJsonValue()}};
+}
+
+QJsonValue MainWindow::mcpMessageBand() const {
+  if (m_messages == nullptr) {
+    return QJsonValue();
+  }
+  const MessageLog& log = m_messages->log();
+  const MessageLog::Shown shown = log.shown();
+  const MessageEntry* entry = shown == MessageLog::Shown::Full ? log.full() : log.stub();
+  if (entry == nullptr) {
+    return QJsonValue();
+  }
+  QJsonObject band{
+      {QStringLiteral("shown"), shown == MessageLog::Shown::Full ? QStringLiteral("full") : QStringLiteral("stub")},
+      {QStringLiteral("text"), entry->text},
+      {QStringLiteral("level"), noticeLevelName(entry->level)},
+      // As ui_log's lines' time: milliseconds since 1970.
+      {QStringLiteral("time"), entry->time.toMSecsSinceEpoch()}};
+  if (entry->level == NoticeLevel::Error && !entry->subject.isEmpty()) {
+    band.insert(QStringLiteral("subject"), entry->subject);
+  }
+  return band;
+}
+
+QJsonObject MainWindow::mcpCloseMessage() {
+  const MessageEntry* full = m_messages != nullptr ? m_messages->log().full() : nullptr;
+  const bool closing = full != nullptr;
+  if (closing) {
+    qInfo().noquote() << QStringLiteral("Message band closed by an agent: %1 %2")
+                             .arg(noticeLevelName(full->level), full->text);
+    m_messages->close(); // as the band's close button: the stub, or nothing
+  }
+  return {{QStringLiteral("closed"), closing}, {QStringLiteral("message_band"), mcpMessageBand()}};
 }
 
 QJsonObject MainWindow::mcpLog(const QJsonObject& arguments) const {
@@ -1299,7 +1357,7 @@ QJsonObject MainWindow::mcpUiCommand(const QJsonObject& arguments) {
   // also while the model computes.
   const auto listing = [this](const QString& search, const QString& note) {
     QJsonObject listed = mcp::commandListing(*m_registry, search, [this](const CommandDef& def) {
-      return isAvailable(def) && (!windowReadOnly() || readOnlyCommand(def));
+      return isAvailable(def) && (!keepsNoChange() || readOnlyCommand(def));
     });
     listed.insert(QStringLiteral("document"), m_mcpDocumentId);
     listed.insert(QStringLiteral("mode"), modeName(m_mode));
@@ -1445,8 +1503,8 @@ QJsonObject MainWindow::mcpUiCommand(const QJsonObject& arguments) {
     if (m_mode != Mode::Idle) {
       refuse(QStringLiteral("Finish the sketch or command first."));
     }
-    if (windowReadOnly()) {
-      refuse(readOnlyReason());
+    if (keepsNoChange()) {
+      refuse(keepsNoChangeReason());
     }
     if (!sketchExists(edit)) {
       refuse(QStringLiteral("No feature %1 in the design.").arg(mcp::echoed(edit)));
@@ -1481,8 +1539,8 @@ QJsonObject MainWindow::mcpUiCommand(const QJsonObject& arguments) {
                  .arg(def->name, viewable ? QStringLiteral("ui_dialog with open shows it for viewing.")
                                           : QStringLiteral("run it in the application.")));
     }
-    if (windowReadOnly() && !readOnlyCommand(*def)) {
-      refuse(readOnlyReason());
+    if (keepsNoChange() && !readOnlyCommand(*def)) {
+      refuse(keepsNoChangeReason());
     }
     if (!isAvailable(*def)) {
       refuse(QStringLiteral("%1 is not available now (mode %2).").arg(def->name, modeName(m_mode)));

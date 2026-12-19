@@ -4,12 +4,16 @@
 // (mitcad#70, parallel_runs.hpp). The FreeCAD corpus run
 // (tools/cli/fcstd-corpus.cmake) runs its files with it.
 //
-//   mitcad_run_parallel [--jobs N] [--memory SIZE] [--file-timeout S] <list>
+//   mitcad_run_parallel [--jobs N] [--memory SIZE] [--file-timeout S] [--deadline S] <list>
 //
 // Each line of the list is a command: a label, the program and its
 // arguments, separated by tabs. A command that does not exit with 0 adds
 // "FAILED <label>: ..." after its output. Exits with 0 when every command
-// did, else 1.
+// did, else 1. With --deadline S (seconds from the start; mitcad#5073)
+// the commands still running at S are ended and those not started are not
+// started, each reported with a FAILED line that says so: a caller under a
+// time limit of its own (the f3d.corpus_designs parts under their ctest
+// TIMEOUT) still names every command.
 //
 //   mitcad_run_parallel --self-test     the ctest core.parallel_runs: runs
 //                                       itself as children that print,
@@ -19,6 +23,7 @@
 #include <chrono>
 #include <cmath>
 #include <csignal>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -149,14 +154,32 @@ int self_test(const std::string& self) {
   // it always starts.
   {
     const std::uint64_t gib = 1ull << 30;
-    CHECK(mitcad::runs::may_start(2, 20 * gib, 6 * gib, 3 * gib));
+    const std::uint64_t mib = 1ull << 20;
+    using Room = mitcad::runs::MemoryRoom;
+    CHECK(mitcad::runs::may_start(2, Room{20 * gib, 0}, 6 * gib, 3 * gib));
     // An agent's build took the memory: 8 GiB available, 6 reserved.
-    CHECK(!mitcad::runs::may_start(2, 8 * gib, 6 * gib, 3 * gib));
-    CHECK(!mitcad::runs::may_start(1, 5 * gib, 6 * gib, 1));
-    CHECK(mitcad::runs::may_start(0, 1 * gib, 6 * gib, 3 * gib));
-    CHECK(mitcad::runs::may_start(2, 8 * gib, 0, 3 * gib));
-    CHECK(mitcad::runs::may_start(2, 0, 6 * gib, 3 * gib));
+    CHECK(!mitcad::runs::may_start(2, Room{8 * gib, 0}, 6 * gib, 3 * gib));
+    CHECK(!mitcad::runs::may_start(1, Room{5 * gib, 0}, 6 * gib, 1));
+    CHECK(mitcad::runs::may_start(0, Room{1 * gib, 0}, 6 * gib, 3 * gib));
+    CHECK(mitcad::runs::may_start(2, Room{8 * gib, 0}, 0, 3 * gib));
+    CHECK(mitcad::runs::may_start(2, Room{0, 0}, 6 * gib, 3 * gib));
+    // The test's own limit holds the peak without the reserve (mitcad#4837):
+    // a cluster node's test scope of 4 GiB with 4076 MiB left takes a
+    // second design of 2 GiB beside a node reserve of 2 GiB, the node
+    // having 6 GiB free; not with less than its peak left in the scope,
+    // nor with the node's free memory under the reserve and the peak.
+    CHECK(mitcad::runs::may_start(1, Room{6 * gib, 4076 * mib}, 2 * gib, 2 * gib));
+    CHECK(!mitcad::runs::may_start(1, Room{6 * gib, 1500 * mib}, 2 * gib, 2 * gib));
+    CHECK(!mitcad::runs::may_start(1, Room{3 * gib, 4076 * mib}, 2 * gib, 2 * gib));
+    CHECK(!mitcad::runs::may_start(1, Room{0, 1}, 2 * gib, 2 * gib));
+    CHECK(mitcad::runs::may_start(1, Room{0, 4076 * mib}, 2 * gib, 2 * gib));
   }
+
+  // A child's limit times the time scale of a slower machine, and the
+  // factor kept for its failure's text (mitcad#2683); 1 without it.
+  const mitcad::runs::Settings given = mitcad::runs::settings("1", "", "300");
+  CHECK(given.time_scale == mitcad::test_time::factor());
+  CHECK(given.timeout == 300.0 * mitcad::test_time::factor());
 
   // In the commands' order whatever order they end in, the heaviest
   // started first, the totals apart from the text, its lines ending in
@@ -190,6 +213,69 @@ int self_test(const std::string& self) {
   CHECK((order == std::vector<std::size_t>{0, 1, 2, 3, 4, 5}));
   CHECK(sum == 15.0);
   CHECK(largest == 5.0);
+
+  // Each child's row is in the record (MITCAD_CORPUS_RECORD) before its
+  // result is reported (mitcad#4837): a test ended by its timeout after a
+  // child keeps that child's time and peak for its profile.
+  {
+    const std::string record = "parallel-runs-record.tsv";
+    std::ofstream(record, std::ios::binary | std::ios::trunc).close();
+#ifdef _WIN32
+    _putenv_s("MITCAD_CORPUS_RECORD", record.c_str());
+#else
+    setenv("MITCAD_CORPUS_RECORD", record.c_str(), 1);
+#endif
+    std::vector<std::string> keys;
+    for (std::size_t i = 0; i < commands.size(); ++i) {
+      keys.push_back("file-" + std::to_string(i));
+    }
+    const auto rows_of = [&record]() {
+      std::ifstream in(record, std::ios::binary);
+      std::vector<std::string> rows;
+      std::string row;
+      while (std::getline(in, row)) {
+        rows.push_back(row);
+      }
+      return rows;
+    };
+    const auto row_of = [](const std::vector<std::string>& rows, const std::string& key) {
+      const auto found = std::find_if(rows.begin(), rows.end(),
+                                      [&key](const std::string& row) { return row.rfind(key + "\t", 0) == 0; });
+      return found == rows.end() ? std::string() : *found;
+    };
+    std::vector<bool> recorded_before;
+    mitcad::runs::run_all(
+        commands, settings,
+        [&](std::size_t i, const mitcad::runs::Outcome&) {
+          const std::vector<std::string> rows = rows_of();
+          recorded_before.push_back(rows.size() >= i + 1 && contains(row_of(rows, keys[i]), "\tok"));
+        },
+        weights, keys);
+    CHECK(recorded_before.size() == commands.size());
+    CHECK(std::all_of(recorded_before.begin(), recorded_before.end(), [](bool b) { return b; }));
+    CHECK(rows_of().size() == commands.size());
+
+    // A child that ends while one before it in the commands' order still
+    // runs is recorded as it ends, not when its turn to be reported comes
+    // (mitcad#4837): its row is in the record before the longer one ends.
+    std::ofstream(record, std::ios::binary | std::ios::trunc).close();
+    bool short_first = false;
+    mitcad::runs::run_all(
+        {{self, "--test-child", "sleep", "3"}, {self, "--test-child", "print", "1"}}, settings,
+        [&](std::size_t i, const mitcad::runs::Outcome&) {
+          const std::vector<std::string> rows = rows_of();
+          if (i == 0) {
+            short_first = rows.size() == 2 && rows[0].rfind("short\t", 0) == 0 && rows[1].rfind("long\t", 0) == 0;
+          }
+        },
+        {2.0, 1.0}, {"long", "short"});
+#ifdef _WIN32
+    _putenv_s("MITCAD_CORPUS_RECORD", "");
+#else
+    unsetenv("MITCAD_CORPUS_RECORD");
+#endif
+    CHECK(short_first);
+  }
 
   // A reserve larger than any machine's memory holds every child beside
   // another back: they run one at a time, and all of them (mitcad#872).
@@ -225,7 +311,10 @@ int self_test(const std::string& self) {
 
   // A crash, a hang over the time limit, too much memory and a program
   // that does not exist end only their own runs.
+  // (The limit named with the factor it took, as settings() gives it on a
+  // slower machine, mitcad#2683: 0.5 s times 2.)
   settings.timeout = 1.0;
+  settings.time_scale = 2;
   settings.memory = 512ull << 20;
   commands = {{self, "--test-child", "crash", ""},
               {self, "--test-child", "sleep", "30"},
@@ -245,13 +334,35 @@ int self_test(const std::string& self) {
     CHECK(!mitcad::runs::split_totals(outcomes[0].output, text, totals));
     CHECK(contains(text, "before the crash"));
     CHECK(!mitcad::runs::describe_failure("f01", outcomes[0], false).empty());
-    CHECK(contains(outcomes[1].failure, "was ended after 1 s"));
+    CHECK(contains(outcomes[1].failure,
+                   "was ended after 1 s (--file-timeout: 0.5 s times the time scale 2 of MITCAD_TEST_TIME_SCALE)"));
 #ifndef __APPLE__
     // macOS does not enforce RLIMIT_DATA.
     CHECK(contains(outcomes[2].output, "allocation failed"));
 #endif
     CHECK(!outcomes[3].failure.empty() || outcomes[3].exit_code != 0);
     CHECK(mitcad::runs::split_totals(outcomes[4].output, text, totals) && totals["n"] == 1.0);
+  }
+
+  // The run's deadline (mitcad#5073): the child still running is ended,
+  // the one not started is not started, and both are reported with why.
+  settings.jobs = 1;
+  settings.timeout = 0.0;
+  settings.time_scale = 1;
+  settings.memory = 0;
+  settings.deadline = 1.0;
+  commands = {{self, "--test-child", "sleep", "30"}, {self, "--test-child", "print", "2"}};
+  outcomes.clear();
+  const auto deadline_start = std::chrono::steady_clock::now();
+  mitcad::runs::run_all(commands, settings,
+                        [&](std::size_t, const mitcad::runs::Outcome& outcome) { outcomes.push_back(outcome); });
+  const double deadline_seconds =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - deadline_start).count();
+  CHECK(mitcad::test_time::within(deadline_seconds, 20.0, "the runs up to the deadline"));
+  CHECK(outcomes.size() == 2);
+  if (outcomes.size() == 2) {
+    CHECK(contains(outcomes[0].failure, "was ended at the run's deadline"));
+    CHECK(contains(outcomes[1].failure, "was not started"));
   }
   if (failures == 0) {
     std::printf("mitcad_run_parallel: all checks passed\n");
@@ -275,8 +386,23 @@ int main(int argc, char** argv) {
     std::string memory;
     std::string timeout;
     mitcad::runs::take_options(args, jobs, memory, timeout);
+    // --deadline S (mitcad#5073): this program's own, not the corpus tests'.
+    double deadline = 0.0;
+    for (std::size_t i = 0; i + 1 < args.size(); ++i) {
+      if (args[i] == "--deadline") {
+        char* end = nullptr;
+        deadline = std::strtod(args[i + 1].c_str(), &end);
+        if (end == args[i + 1].c_str() || *end != '\0' || !(deadline >= 0.0)) {
+          std::fprintf(stderr, "mitcad_run_parallel: invalid --deadline: %s\n", args[i + 1].c_str());
+          return 2;
+        }
+        args.erase(args.begin() + static_cast<std::ptrdiff_t>(i), args.begin() + static_cast<std::ptrdiff_t>(i) + 2);
+        break;
+      }
+    }
     if (args.size() != 1) {
-      std::fprintf(stderr, "usage: mitcad_run_parallel [--jobs N] [--memory SIZE] [--file-timeout S] <list>\n");
+      std::fprintf(stderr,
+                   "usage: mitcad_run_parallel [--jobs N] [--memory SIZE] [--file-timeout S] [--deadline S] <list>\n");
       return 2;
     }
     std::ifstream list(args[0]);
@@ -308,7 +434,9 @@ int main(int argc, char** argv) {
       commands.emplace_back(fields.begin() + 1, fields.end());
     }
     int failed = 0;
-    mitcad::runs::run_all(commands, mitcad::runs::settings(jobs, memory, timeout),
+    mitcad::runs::Settings settings = mitcad::runs::settings(jobs, memory, timeout);
+    settings.deadline = deadline;
+    mitcad::runs::run_all(commands, settings,
                           [&](std::size_t i, const mitcad::runs::Outcome& outcome) {
                             std::fputs(outcome.output.c_str(), stdout);
                             if (!outcome.failure.empty() || outcome.exit_code != 0) {

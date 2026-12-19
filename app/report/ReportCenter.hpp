@@ -33,6 +33,14 @@
 //   model's design_package query at Preview (for its size) and again at
 //   Send; Send then opens the zip's folder and says how to attach it or
 //   e-mail it, and the issue's body names it.
+// - The imported file (mitcad#4670): while the open design was made by an
+//   import (Host::importedFile), the form offers the file it came from
+//   beside the design, both on when that import had errors
+//   (report::importHadErrors), else both off; a file no longer there is
+//   offered disabled. To MitCad Cloud it is a private attachment of the
+//   design's part; to the issue list it goes into the design's zip under
+//   `mitcad-report/imported/`, or without the zip is copied into a folder
+//   of `reports` that Send opens. The log names it by its kind and size.
 // - Include the logs (mitcad#1896): Send Feedback's form can ask for this
 //   session's and the previous session's log files
 //   (framework/SessionLog.hpp): in the design's zip when there is one,
@@ -136,6 +144,10 @@ public:
     // picture when the screen's grab is blank or cannot be read; unset, the
     // window's grab.
     std::function<QPixmap()> windowPicture;
+    // The file the open design was imported from and whether that import
+    // had errors (mitcad#4670); an empty path for a design not made by an
+    // import. Unset: none.
+    std::function<report::ImportedFile()> importedFile;
   };
 
   ReportCenter(QMainWindow& window, Host host, QObject* parent = nullptr);
@@ -182,8 +194,9 @@ public:
   // asks nothing); before the window is made.
   static void setOfferEarlierCrashes(bool offer);
 
-  // A recent action for reports (a command's id, a model command's name;
-  // no design content): kept in memory and by the crash handler.
+  // A recent action for reports (a command's id, a model command's name,
+  // a save's failure, mitcad#4218; no design content): kept in memory and
+  // by the crash handler.
   void noteAction(const QString& action);
   // The 3D view's OpenGL renderer and version, for the diagnostics.
   void setGraphics(const QString& renderer, const QString& version);
@@ -310,28 +323,36 @@ private:
   bool showOffer(const Offer& offer);
   void showEndedNotice(const Offer& offer);
   report::Report crashReport(const report::CrashReport& crash, int earlier) const;
-  QString diagnostics() const;
+  // `crash`: a crash report's, whose Display platform line is the crashed
+  // run's (mitcad#4344); null: this run's.
+  QString diagnostics(const report::CrashReport* crash = nullptr) const;
   QString recentActions() const;
   // The preview, then the delivery; true when sent. `includeDesign`: with
   // the design's zip (mitcad#1795); `includeLogs`: with this session's and
   // the previous session's logs (mitcad#1896); `screenshotPrivate`: the
   // screenshot starts private in MitCad Cloud's Who Sees It (a region's,
   // mitcad#2616).
+  // `importedFile`: the file the open design was imported from
+  // (mitcad#4670), "" when the form did not ask for it.
   bool previewAndSend(const report::Report& report, const QImage& screenshot, QWidget* parent,
                       bool includeDesign = false, bool includeLogs = false, const QStringList& files = QStringList(),
-                      bool screenshotPrivate = false);
+                      bool screenshotPrivate = false, const QString& importedFile = QString());
   // `designZip`: where the design's zip goes, "" for none; `sessionLogs`:
-  // the session logs to attach (in the zip when there is one).
+  // the session logs to attach (in the zip when there is one);
+  // `importedFile`: the imported file (mitcad#4670), in the zip when there
+  // is one, else copied into a folder of `reports` that Send opens.
   void deliver(const report::Report& report, const QImage& screenshot, QWidget* parent,
                const QString& logFile = QString(), const QString& designZip = QString(),
-               const QStringList& sessionLogs = QStringList());
+               const QStringList& sessionLogs = QStringList(), const QString& importedFile = QString());
   // Writes the design's zip at `path` with the report's Markdown, the
-  // screenshot's file (when there is one), the log of this run and the
-  // session logs given.
+  // screenshot's file (when there is one), the log of this run, the
+  // session logs given and the imported file (mitcad#4670, at
+  // report::importedFileZipName).
   // `withRunLog`: the log of this run in it (not for MitCad Cloud, where
   // the logs have their own visibility).
   report::DesignZip writeDesignZip(const QString& path, const QString& markdown, const QString& screenshotFile,
-                                   const QStringList& sessionLogs = QStringList(), bool withRunLog = true) const;
+                                   const QStringList& sessionLogs = QStringList(), bool withRunLog = true,
+                                   const QString& importedFile = QString()) const;
   // MitCad Cloud (ReportCloud.cpp).
   bool cloudOn() const;
   QString cloudAccount() const;
@@ -348,15 +369,18 @@ private:
   // A report's page (its absolute address on the service) as a path for
   // the web link.
   QString servicePath(const QString& url) const;
-  // Asks the service for the feedback policy (once per report).
-  void loadCloudPolicy();
+  void resetCloudPolicy();
+  // Asks the service for the feedback policy to use in the preview.
+  void loadCloudPolicy(bool withoutAccount = false);
   // The policy, waited for a few seconds while it is asked; empty when the
   // service did not answer (Community's preselection then).
-  QJsonObject cloudPolicy();
+  QJsonObject cloudPolicy(bool withoutAccount = false);
   report::CloudPreview cloudPreview(const QStringList& files);
+  // `importedFile` (mitcad#4670): an attachment of the design's part,
+  // private always, sent as it is.
   void deliverToCloud(const report::Report& report, const QImage& screenshot, QWidget* parent, const QString& logFile,
                       const QString& designZip, const QStringList& sessionLogs, const QStringList& files,
-                      const report::ReportPreviewDialog& choices);
+                      const report::ReportPreviewDialog& choices, const QString& importedFile = QString());
   void showCloudSent(const QJsonObject& sent, QWidget* parent);
   // The issue a duplicate key belongs to, when the user may see it
   // (feedback_known, waited for a few seconds); empty when none or offline.
@@ -387,6 +411,8 @@ private:
   QJsonObject m_cloudPolicy;
   bool m_cloudPolicyAsked = false;
   bool m_cloudPolicyWaiting = false;
+  bool m_cloudPolicyWithoutAccount = false;
+  quint64 m_cloudPolicyRequest = 0;
   QTimer* m_waitingTimer = nullptr;
   bool m_sendingWaiting = false;
   // Send Without an Account chosen in the open form (mitcad-cloud#36).

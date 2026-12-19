@@ -5,6 +5,7 @@
 // delete and replace. Failures that come from an option the
 // geometry kernel lacks throw with a message starting "unsupported:".
 
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -101,6 +102,25 @@ ShapePtr shell(const std::string& feature, const Shape& body, const ShellSpec& s
 // mitcad#2834) each face turns about its own fixed edge instead, so that it
 // makes `angle` with the pull direction; the plane then gives only the pull
 // direction (no `angle2`).
+// With `parting_edges` (mitcad#4618: a parting line, one or more edges,
+// curved and non-planar ones too) the faces are drafted from the parting
+// line: each is replaced by the surface through its parting edges whose
+// ruled surface makes `angle` with the pull direction (leaning into the material
+// along it for a positive angle: material is removed on the pull side of
+// the parting line and added on the other), trimmed by its neighbours as
+// Replace Face trims. `faces` empty: at each edge the face on its pull side,
+// or with `other_side` the face on the other side; given, each face must
+// border the parting line. Tangent Chain (faces not given) carries the
+// parting line on along the edges that continue it smoothly. Where every
+// face is planar and its parting edges straight and on one line, the draft
+// is the one about those edges (as `fixed_edges` drafts). The plane, or
+// `pull` where given, gives only the pull direction (no `angle2`, no
+// `fixed_edges`).
+// With `pull` (mitcad#4619: an axis, an edge or a plane picked for it) the
+// pull direction is that vector, before `flip`, whatever the plane's normal;
+// the faces still turn about the plane or their fixed edges, or are drafted
+// from their parting line. A draft on
+// both sides of the plane needs it to cross the plane.
 struct DraftSpec {
   std::vector<std::string> faces;
   Tool plane; // Plane or Face
@@ -109,6 +129,9 @@ struct DraftSpec {
   bool flip = false;
   bool tangent_chain = true;
   std::vector<std::string> fixed_edges;
+  std::vector<std::string> parting_edges;
+  bool other_side = false;
+  std::optional<std::array<double, 3>> pull;
 };
 
 ShapePtr draft(const std::string& feature, const Shape& body, const DraftSpec& spec);
@@ -180,5 +203,46 @@ ShapePtr replace_faces(const std::string& feature, const Shape& body,
 // <feature>:offset(<edge or vertex>). A body without a solid and an offset
 // whose faces do not close up are errors. The body is left as it is.
 ShapePtr offset_solid(const std::string& feature, const Shape& body, double distance);
+
+// Replace face whose tangent chain is carried along (mitcad#4429): the
+// faces replaced (flat, in one plane parallel to the target: a plane, a
+// flat face or a body whose faces are all in one plane) move onto the
+// target, and the faces joined to them through smooth edges (the tangent
+// chain of replace_faces) move with them by the same translation instead
+// of being replaced by the target: a block's top with its long edges
+// rounded, replaced by a plane above it, comes out with its rounds raised
+// with the top and the sides tangent to the rounds extended up to them
+// (a side parallel to the motion moved along itself is the same side,
+// longer). The neighbours outside the chain extend or shorten as Move
+// Face's do (move_faces_rigidly). The faces replaced are named
+// <feature>:replace(<face>) as replace_faces names them; the chain's other
+// faces and the neighbours keep their names. Where the chain adds no face,
+// the result is replace_faces' without the chain. Faces replaced that are
+// not flat, not parallel to the target or not in one plane are refused in
+// words.
+ShapePtr replace_faces_carrying_tangent(const std::string& feature, const Shape& body,
+                                        const std::vector<std::string>& faces, const Tool& target);
+
+// Offset of faces carrying its tangent chain (mitcad#4531): the faces move
+// as offset_faces moves them, and with them the faces joined to them
+// through smooth edges that run along the direction every chosen face runs
+// along (a plane through it, a cylinder about an axis along it, a side
+// extruded along it), grown on through such faces: the walls of an
+// outline's pocket round its corners, beside a chosen wall and its corner
+// roundings. The faces beyond the chain's smooth edges that run across
+// that direction (the roundings along a pocket's rim and at its foot)
+// stay roundings of their own radius between the moved face and the face
+// on their other side, which stays (the top, the floor): they are taken
+// away first (their neighbours grown until they meet, as Delete Face
+// does), the chain is offset, and the edges where they were are rounded
+// again at their radius, the new faces named as they were. The faces keep
+// their names. Where the chosen faces share no direction they run along
+// (planes all parallel, a sphere), they move alone, as offset_faces moves
+// them; where the chain adds no face and no rounding is beside it, the
+// result is offset_faces'. A face beside the chain that runs across the
+// direction and is no rounding of one radius between two faces, and
+// roundings that cannot be taken away or made again, are refused in words.
+ShapePtr offset_faces_carrying_tangent(const std::string& feature, const Shape& body,
+                                       const std::vector<std::string>& faces, double distance);
 
 } // namespace mitcad::geometry

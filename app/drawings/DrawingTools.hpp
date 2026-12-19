@@ -7,7 +7,7 @@
 // view, picks of model edges on a view), the hint the sheet shows
 // meanwhile, and its options (drop-downs, check boxes, texts) that the
 // workspace's panel shows; `command` turns the picks and the options into
-// the model's command (core/model-api/src/commands.md, "Drawings in the
+// the model's command (core/model-api/src/reference/drawing-views.md, "Drawings in the
 // design" and "Annotations on drawing views"). Plain Qt Core: app.unit
 // tests it.
 
@@ -38,7 +38,16 @@ enum class SheetPick {
   ArcPoints, // three clicks anywhere: an arc's centre, start and end (mitcad#729)
   Polygon,   // the corners of a closed boundary, the first on a view, closed by a click on the first again
              // (a local section's, mitcad#3519)
+  CirclePoints, // two clicks anywhere: a circle's centre, then a point on it (mitcad#4685)
+  Corners,      // two clicks anywhere: a rectangle's opposite corners, its sides along the sheet (mitcad#4685)
+  EdgeThenPlace, // a click on a straight edge of a view, then where what it makes goes along the line
+                 // square to the edge (an auxiliary view, mitcad#5184)
 };
+
+// Whether a tool's clicks draw outside the model, anywhere on the sheet,
+// each snapping on a view to a point (Line, Arc, Circle and Rectangle,
+// mitcad#729, mitcad#4685).
+bool drawsOutside(SheetPick pick);
 
 // How near the first corner of a Polygon pick a click closes it, pixels.
 constexpr double kPolygonClose = 8.0;
@@ -70,7 +79,10 @@ QString choiceIcon(const ToolOption& option, const QString& value);
 // unused by the tools since mitcad#725 (a base view's Shows option says
 // what it shows) and kept for the order of the brace initialisers. Model
 // Items (mitcad#1406), which picks nothing, gets the ids of the views
-// selected on the sheet as `picks` (none: all the sheet's).
+// selected on the sheet as `picks` (none: all the sheet's). `clicks`:
+// where each of the picks was clicked on the sheet (mm), in their order
+// (mitcad#4109: a leader's arrow goes to the outline of a round face seen
+// from the side that was clicked, `picked_at`).
 struct ToolPicks {
   int view = 0;
   QVector<QPointF> points;
@@ -78,6 +90,7 @@ struct ToolPicks {
   QJsonObject subject;
   QJsonArray picks;
   QJsonObject camera;
+  QVector<QPointF> clicks;
 };
 
 // A click on a view that snapped to a point of the model (mitcad#3323):
@@ -89,10 +102,12 @@ struct SnappedPoint {
   QJsonObject pick;
 };
 
-// A Line's or an Arc's command drawn in a view with what its points refer
-// to (mitcad#3323): each point that snapped to a point of the model on that
-// view keeps its pick (`refs`, one per point, null for the others). The
-// command as it was when none did, or when it is drawn on the sheet.
+// A Line's, an Arc's, a Circle's or a Rectangle's command drawn in a view
+// with what its points refer to (mitcad#3323, mitcad#4685): each point of
+// the command at a click that snapped to a point of the model on that view
+// keeps its pick (`refs`, one per point of `points`, null for the others; a
+// Circle's point on it twice, as its start and its end). The command as it
+// was when none did, or when it is drawn on the sheet.
 QJsonObject withPointRefs(QJsonObject command, const ToolPicks& picks, const QVector<SnappedPoint>& snapped);
 
 // An annotation's tool that picks until a click finds nothing (a baseline
@@ -133,8 +148,9 @@ struct DrawingToolDef {
 };
 
 // The tools: Base View, Flat Pattern View (mitcad#2446: a base view of a
-// sheet-metal body's Flat Pattern), Projected View, Section View, Detail
-// View, Break;
+// sheet-metal body's Flat Pattern), Projected View, Auxiliary View
+// (mitcad#5184: square to a straight edge clicked on a view), Section View,
+// Detail View, Break;
 // then the annotations' tools: Dimension, Ordinate, Baseline, Model Items
 // (mitcad#1406: no picks; the sketch dimensions and the model's
 // annotations switched on for the selected views, or all the sheet's, by
@@ -220,10 +236,11 @@ int firstFlatPattern(const QList<QPair<QString, QString>>& choices);
 // Pattern View's click, and Create Drawing of Flat Pattern): a base view of
 // the Flat Pattern `choice` ("flat:F3.b0") with its bend notes on or off,
 // at `scale` ("fit" or empty: the model fits it to the sheet), its middle
-// at `at` (sheet mm; null: the model's place, the sheet's middle). Empty
-// when `choice` is no Flat Pattern.
+// at `at` (sheet mm; null: the model's place, the sheet's middle), flipped
+// (seen from the other side of the body's Seen From, mitcad#4781) when
+// `flipped`. Empty when `choice` is no Flat Pattern.
 QJsonObject flatPatternView(const QString& drawing, int sheet, const QString& choice, const QString& scale,
-                            bool bendNotes, const QPointF* at);
+                            bool bendNotes, const QPointF* at, bool flipped = false);
 // The command search's other words of the Flat Pattern's drawing commands
 // (mitcad#2446: Flat Pattern View, Create Drawing of Flat Pattern): "flat",
 // "unfold", "blank", "development", "sheet metal".
@@ -239,6 +256,23 @@ QString subjectChoice(const QJsonObject& subject);
 // subassembly in its own origin and axes ("component"), or in the
 // assembly's ("assembly").
 QList<QPair<QString, QString>> frameChoices();
+// A base view's Orientation along one of the design's named views
+// (mitcad#4361): the choice "named:<name>" (no fixed direction's id has a
+// colon), listed by name after Current View. `namedViewOf` gives the
+// name of such a choice, empty for any other.
+QString namedViewChoice(const QString& name);
+QString namedViewOf(const QString& choice);
+// The named views of the `named_views` query as Orientation's choices, in
+// its order.
+QList<QPair<QString, QString>> namedViewChoices(const QJsonArray& namedViews);
+// The camera a base view takes from a named view (mitcad#4361), in the
+// form of Current View's (`{"toward_eye", "up"}`, unit vectors): toward
+// the eye is eye − target, up its `up` square to it. Its target, height
+// and perspective are not used: a drawing view is orthographic. Empty
+// when the named view is not in the list or gives no direction (eye at
+// the target, up along the direction).
+QJsonObject namedViewCamera(const QJsonObject& namedView);
+QJsonObject namedViewCamera(const QJsonArray& namedViews, const QString& name);
 
 // A row of a base view's Shows list in its panel (mitcad#1293): an
 // occurrence of the drawing's component (`body` empty) or a body where an
@@ -304,13 +338,17 @@ QString optionValue(const DrawingToolDef& tool, const QHash<QString, QString>& o
 
 // The standard scales the panels offer (ISO 5455), largest first, with
 // "auto" (Its Parent's: the parent's, twice it for a detail) first; with
-// `fit`, "fit" (Fit the Sheet, a base view's) in its place.
-QList<QPair<QString, QString>> scaleChoices(bool fit = false);
+// `fit`, "fit" (Fit the Sheet, a base view's) in its place; with
+// `imperial` (a sheet in inches or feet, mitcad#5022) the architectural
+// scales after the ratios (architecturalScaleChoices).
+QList<QPair<QString, QString>> scaleChoices(bool fit = false, bool imperial = false);
 
 // A ratio a:b of two positive numbers typed into a scale field
 // (mitcad#1169): "2:3", "1:1.5", "1 : 2,5" (a decimal point or comma, as
 // the app's number fields take them). Its value (a / b), with `normalized`
-// the ratio as the model takes it ("1:2.5"); nothing for anything else.
+// the ratio as the model takes it ("1:2.5"); an architectural scale
+// (mitcad#5022, architecturalScale) as its ratio, `normalized` as the model
+// writes it; nothing for anything else.
 std::optional<double> scaleRatio(const QString& text, QString* normalized = nullptr);
 // What a scale field's text chooses: one of its choices ((value, label)
 // pairs) by its label or value, case aside, as the choice's value; else a
@@ -346,7 +384,8 @@ QJsonObject viewEdit(const QString& drawing, int view, const QString& field, con
 // its `line_offset`; empty: 10). "replace" (mitcad#1292) is a dimension's
 // text in place of its value and tolerance (empty: `null`, the measured
 // value again). "angle" (45 or 135) and "spacing" (mm) are a hatch's
-// (mitcad#3323).
+// (mitcad#3323). "finish_rotation" (mitcad#4170) is a surface finish's turn
+// in degrees, sent within its `finish` (empty: Auto, square to its edge).
 QJsonObject annotationEdit(const QString& drawing, int annotation, const QString& field, const QString& value,
                            const QJsonObject& finish = QJsonObject());
 
@@ -361,8 +400,41 @@ QList<QPair<QString, QString>> hatchAngleChoices();
 // Drawing Settings (mitcad#3466): "center_pattern" ("auto" or empty: none,
 // else a pattern of patternChoices), "center_reach" (-100 to 100 mm) and
 // "letter_gap" (0 to 100 mm; empty: none), "sections_along_line" and
-// "drag_box" ("true", "false"); empty for a value the field cannot take.
+// "drag_box" ("true", "false"); its grid (mitcad#4137): "grid" (0.1 to 100
+// mm; empty: none) and "snap_grid" ("true", "false"); its Paper Units
+// (mitcad#4580): "paper_units" (mm, cm, m, in, ft, um, mil; empty: the
+// sheet's Units); its Length Display and Fraction Precision (mitcad#5022):
+// "length_display" (decimal, fractional_inches, feet_inches) and
+// "fraction_precision" (2, 4, 8, 16, 32, 64; empty: none, 64); empty for a
+// value the field cannot take. Lengths are paper mm: a field in another
+// unit converts first (PaperUnits.hpp).
 QJsonObject drawingDefaultsEdit(const QString& drawing, const QString& field, const QString& value);
+
+// The fraction precisions a drawing and its dimensions offer (mitcad#5022):
+// the denominators of 1/2 to 1/64 inch, coarsest first.
+QList<int> fractionPrecisions();
+// Their choices as the panels offer them, ("2", "1/2") to ("64", "1/64").
+QList<QPair<QString, QString>> fractionPrecisionChoices();
+// A drawing's Length Display choices (mitcad#5022), as the model names them,
+// with their labels: Decimals, Fractional Inches, Feet and Fractional
+// Inches.
+QList<QPair<QString, QString>> lengthDisplayChoices();
+// A dimension's own Length Display choices (mitcad#5022): "" (Drawing's)
+// first when `drawings` is set, then the three displays and the units mm,
+// cm, m, in and ft. Its alternate units (`drawings` unset) leave out
+// Decimals, which has no unit of its own.
+QList<QPair<QString, QString>> dimensionDisplayChoices(bool drawings);
+
+// The architectural scales a view on an inch or foot sheet is offered after
+// ISO 5455's ratios (mitcad#5022), as (value, label) pairs: the value as
+// the model writes it ("3/4\" = 1'-0\""), the label as typed ("3/4\" = 1'").
+QList<QPair<QString, QString>> architecturalScaleChoices();
+// An architectural scale typed into a scale field (mitcad#5022): `a" = b'`,
+// `a` a whole number, decimal, fraction or mixed number ("5/8", "1 1/2",
+// "1-1/2"), `b` a positive number, an inch mark of nothing after it allowed
+// ("1'-0\""). Its value (a / 12 b), with `normalized` the scale as the model
+// writes it ("5/8\" = 1'-0\""); nothing for anything else.
+std::optional<double> architecturalScale(const QString& text, QString* normalized = nullptr);
 
 // The widths and the patterns a line or an arc drawn outside the model
 // takes, as the model names them, with their labels (mitcad#1447: two
@@ -373,6 +445,9 @@ QList<QPair<QString, QString>> patternChoices();
 // The annotation's name in the panel and the undo history: "Dimension",
 // "Center Mark", "Note", … for the model's type.
 QString annotationName(const QString& type);
+// As above for the `drawing` query's entry of an annotation of that type: a
+// whole arc (`"circle": true`, the Circle tool's, mitcad#4685) is "Circle".
+QString annotationName(const QString& type, const QJsonObject& entry);
 
 // The log's lines of the views' projections a drawing command or the
 // `drawing` query answered with (its `projections`, mitcad#1033), one per
@@ -395,6 +470,13 @@ struct LineAngleSnap {
 };
 constexpr double kLineAngleSnap = 4.0;
 std::optional<LineAngleSnap> snapLineAngle(const QPointF& from, const QPointF& to, double within = kLineAngleSnap);
+// A Line's second end, or an end of a drawn line dragged (mitcad#5003): as
+// snapLineAngle, or turned onto the direction `along` (degrees on the
+// sheet: a straight edge the pointer passed over) or square to it,
+// whichever lies nearest within `within` degrees; 0°, 45°, 90° and their
+// multiples first where they are as near. The angle 0 to 360.
+std::optional<LineAngleSnap> snapLineAngleAlong(const QPointF& from, const QPointF& to, std::optional<double> along,
+                                                double within = kLineAngleSnap);
 
 // Edit Line in a projected edge's menu (mitcad#1546): a view's own width
 // and pattern for the lines of the edge a `drawing_pick` (`"want":
@@ -491,5 +573,45 @@ struct RepeatedText {
   int count = 0;
 };
 QVector<RepeatedText> repeatedTexts(const QStringList& texts);
+
+// A drawing dimension's Prefix row (mitcad#4356, GitHub
+// mitcad/Mitcad#1427): its choices as annotationEdit's "prefix" takes them,
+// with their labels: "auto" Auto (the kind's own: Ø for a diameter, R
+// for a radius, none for a length), "Ø" and "" None. The row is editable:
+// another prefix is typed.
+QList<QPair<QString, QString>> annotationPrefixChoices();
+// The value of the row's text: a choice's when it is that choice's label,
+// else the text typed, trimmed (empty: None, "").
+QString annotationPrefixValue(const QString& text, const QList<QPair<QString, QString>>& choices);
+// What the row shows of a dimension's `format`: "auto" without a prefix
+// of its own (none or null), else its prefix ("" for None).
+QString annotationPrefixShown(const QJsonObject& format);
+
+// Hidden and tangent edges per body (mitcad#5158): what a base view's
+// Shows row's Hidden and Tangent boxes show for the body `body` placed at
+// `occurrence` (a path "O1/O2", empty for the component's own bodies):
+// of the view's `body_edges` the closest choice of each (the body's own,
+// then its occurrences' from the deepest), else the view's Hidden Edges
+// (`viewHidden`) and Tangent Edges (`viewTangent`); `ownHidden` and
+// `ownTangent` say a choice decided it.
+struct BodyEdgesShown {
+  bool hidden = false;
+  bool tangent = false;
+  bool ownHidden = false;
+  bool ownTangent = false;
+};
+BodyEdgesShown bodyEdgesOf(const QJsonArray& choices, bool viewHidden, bool viewTangent, const QString& body,
+                           const QString& occurrence);
+// The edit_drawing_body_edges command of a click on a Shows row's Hidden
+// (`field` "hidden") or Tangent ("tangent") box: of the body row's body
+// and occurrence, or of the occurrence row's occurrence (`body` empty);
+// `on` the box checked. With `reset` (Use View Style) the row's choice is
+// taken away, `field` and `on` left out. Empty for a row of nothing.
+QJsonObject bodyEdgesEdit(const QString& drawing, int view, const QString& body, const QString& occurrence,
+                          const QString& field, bool on, bool reset = false);
+// Whether Use View Style has anything to clear for a row: a choice of the
+// body (where `occurrence` places it), or for an occurrence row (`body`
+// empty) one of the occurrence or of anything within it.
+bool bodyEdgesChosen(const QJsonArray& choices, const QString& body, const QString& occurrence);
 
 } // namespace mitcad::drawings

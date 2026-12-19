@@ -5,9 +5,12 @@
 
 #include <QCoreApplication>
 #include <QPoint>
+#include <QRect>
 #include <QString>
 #include <QStringList>
 #include <QTreeWidget>
+
+#include "BrowserPreferences.hpp"
 
 class QStyledItemDelegate;
 
@@ -36,12 +39,18 @@ class TimelineWidget;
 // else the strip's cells do the rows do, through the strip's own code:
 // click, Ctrl+click and Shift+click select (and so select in the view and
 // the Browser), double-click edits, the context menu, F2 renames (in the
-// row), Delete deletes, Ctrl+F searches, a drag moves a feature (a red line
-// and the model's reason where it cannot go), hover previews and the
+// row; a slow second click on the only selected feature's name too,
+// mitcad#4576), Delete deletes, Ctrl+F searches, a drag moves a feature
+// (a red line and the model's reason where it cannot go), hover previews and the
 // tooltip is the cell's. TimelineWidget owns all of it; this class only
 // shows its state and passes the gestures on.
 //
-// For UI tests TimelineWidget::logLayout logs, in the window's
+// The rows' height follows Preferences › Display › History list row
+// spacing (mitcad#4121): Compact, Standard (the default) or Comfortable,
+// the Browser's three heights for the rows of this list alone.
+//
+// For UI tests TimelineWidget::logLayout logs "History list row spacing
+// <spacing>: rows <n> px high" and, in the window's
 // coordinates, "History row <name> at x,y" for each row in sight,
 // "History group <name> at x,y" (and "History group <name> arrow at x,y")
 // for a group's row, "History eye <name> at x,y" for a light bulb and
@@ -66,17 +75,38 @@ public:
   void updateMarks();
   // A feature's row in sight (its group opened by the strip first).
   void scrollToFeature(const QString& uid);
+  // Where a feature's row (or its folded group's row) is in the viewport,
+  // as much of it as is in sight; empty when none of it is (mitcad#5214).
+  QRect featureRect(const QString& uid) const;
   // The last marked row in sight when none is.
   void showMarked();
+  // The follow (mitcad#4538, TimelineWidget::rebuild): the row after the
+  // marker and the row of the feature before it (or the folded group's or
+  // the filter's run's row standing for it) in sight, the latter first;
+  // logs "History follow (<cause>): marker after <after>, scrolled to
+  // <value> of <maximum>".
+  void showMarker(const QString& cause, const QString& after);
   // Renames a feature in its row; false when no editor is open to cancel.
   void startRename(const QString& uid);
   bool cancelRename();
+  // A row's rename editor is open.
+  bool editing() const { return state() == QAbstractItemView::EditingState; }
   // The height its rows need, all of them unfolded as they are.
   int contentHeight() const;
   // The places TimelineWidget::logLayout logs (window coordinates).
   QStringList layoutLines() const;
   // The marker is pressed and dragged (mitcad#3799).
   bool markerDragging() const { return m_dragMarker; }
+  // The rows' spacing (mitcad#4121, Preferences › Display › History list
+  // row spacing; the list reads and follows the saved one itself): the
+  // rows laid out again at once with their new height, the row at the top
+  // still at the top, the selection and what is folded as they were; the
+  // card's height follows (TimelineWidget::listHeightChanged).
+  void setRowSpacing(BrowserRowSpacing spacing);
+  BrowserRowSpacing rowSpacing() const { return m_spacing; }
+  // A row's height as the rows are laid out now (0 without rows), logged
+  // as "History list row spacing <spacing>: rows <n> px high".
+  int shownRowHeight() const;
 
 protected:
   void paintEvent(QPaintEvent* event) override;
@@ -100,6 +130,8 @@ private:
   // The row's light bulb and fx badge, in the viewport.
   QRect eyeRect(QTreeWidgetItem* row) const;
   QRect fxRect(QTreeWidgetItem* row) const;
+  // The row's name, where a slow second click renames (mitcad#4576).
+  QRect nameRect(QTreeWidgetItem* row) const;
   // Where boundary g (before item g; g = the count: after the last) is
   // drawn: the top of the row that stands for item g, else the bottom of
   // the last row shown.
@@ -150,6 +182,9 @@ private:
   QPoint m_pressAt;
   bool m_shift = false;
   bool m_toggle = false;
+  // The press on the only selected feature's name may be the slow second
+  // click that renames it (mitcad#4576).
+  bool m_renamePress = false;
   bool m_dragItem = false;
   int m_dropIndex = -1;
   bool m_dropAllowed = true;
@@ -162,6 +197,8 @@ private:
   QString m_loggedRows;
   QString m_loggedSelection;
   QStringList m_loggedEyes;
+  // The rows' spacing (mitcad#4121).
+  BrowserRowSpacing m_spacing = BrowserRowSpacing::Standard;
 };
 
 } // namespace mitcad

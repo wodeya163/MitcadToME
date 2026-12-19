@@ -100,6 +100,8 @@
 #include "../sketch/SketchTool.hpp"
 #include "../browser/TimelineWidget.hpp"
 #include "../cloud/CloudLinks.hpp"
+#include "../files/StartPage.hpp"
+#include "PaintWatch.hpp"
 #include "GlassCard.hpp"
 #include "Ribbon.hpp"
 #include "TestSync.hpp"
@@ -113,6 +115,7 @@
 #include "TreeItemDelegate.hpp"
 #include "mitcad/geometry/geometry.hpp"
 #include "mitcad/io/mesh.hpp"
+#include "mitcad_bridge/lib.h"
 
 namespace mitcad {
 
@@ -123,6 +126,13 @@ namespace {
 const TestDriver::StepSpec kStepSpecs[] = {
     {"expect-setting", 2, 2, TestDriver::kIdle},
     {"set-setting", 2, 2, TestDriver::kIdle},
+    // The settings store and keys this process reads, logged without a
+    // check (mitcad#3940).
+    {"log-settings", 0, -1, TestDriver::kPlain},
+#ifdef Q_OS_MACOS
+    // The next native save panel answered (mitcad#3940).
+    {"answer-save-panel", 1, 2, TestDriver::kPlain},
+#endif
     // The update tests' fake offer (mitcad#1890).
     {"update-fake-offer", 1, 1, TestDriver::kIdle},
     // The hang marker and the session log (mitcad#1896).
@@ -138,6 +148,18 @@ const TestDriver::StepSpec kStepSpecs[] = {
     {"screen-change", 0, 0, TestDriver::kPlain},
     // A MitCad link handed to the app as the system hands one (mitcad#2403).
     {"open-link", 1, 1, TestDriver::kIdle},
+    // The memory guard of model commands with a limit of its own
+    // (mitcad#4335): every guarded command refused, as with no memory left.
+    {"command-memory-limit", 1, 1, TestDriver::kIdle},
+    // The main window asked for a frame of its own, which Qt answers with a
+    // repaint of the whole window, as the title bar's buttons do on hover
+    // on native Wayland; and the Start page declared opaque again, the
+    // mistake that left it blank there (mitcad#4349, mitcad#4388).
+    {"window-repaint", 0, 0, TestDriver::kPlain},
+    // Schedule a viewport frame even while a model job holds its callers
+    // (mitcad#3871); the script waits for Qt to present it.
+    {"view-repaint-now", 0, 0, TestDriver::kPlain},
+    {"start-page-opaque", 1, 1, TestDriver::kPlain},
 };
 
 } // namespace
@@ -155,6 +177,35 @@ void TestDriver::runEnvironmentStep(const QString& name, const QStringList& a, i
     // A saved QSettings value, as Preferences would save it (text).
     QSettings().setValue(a.at(0), a.at(1));
     qInfo().noquote() << QStringLiteral("TestDriver: setting %1 = %2").arg(a.at(0), a.at(1));
+  } else if (name == QLatin1String("log-settings")) {
+    // What this process reads of its settings (mitcad#3940): the store
+    // (on macOS the native one's plist names its domain), its status after
+    // a sync, and each key's value; no check, so that a run that lost its
+    // settings still goes on to its end.
+    QSettings settings;
+    settings.sync();
+    qInfo().noquote() << QStringLiteral("Settings store: %1 %2")
+                             .arg(settings.format() == QSettings::NativeFormat ? QStringLiteral("native")
+                                                                                : QStringLiteral("ini"),
+                                  settings.fileName());
+    qInfo().noquote() << QStringLiteral("Settings status: %1")
+                             .arg(settings.status() == QSettings::NoError       ? QStringLiteral("no error")
+                                  : settings.status() == QSettings::AccessError ? QStringLiteral("access error")
+                                                                                : QStringLiteral("format error"));
+    for (const QString& key : a) {
+      const QVariant value = settings.value(key);
+      qInfo().noquote() << QStringLiteral("Setting %1: %2")
+                               .arg(key, value.isValid() ? value.toString() : QStringLiteral("(absent)"));
+    }
+#ifdef Q_OS_MACOS
+  } else if (name == QLatin1String("answer-save-panel")) {
+    double limit = 30;
+    if (a.size() > 1 && (!toNumber(a.at(1), limit) || limit < 1 || limit > 600)) {
+      fail(line, QStringLiteral("answer-save-panel <path> [1..600 seconds], not '%1'").arg(a.at(1)));
+      return;
+    }
+    mac::answerSavePanel(a.at(0), static_cast<int>(limit));
+#endif
   } else if (name == QLatin1String("update-fake-offer")) {
     // The update offered from now on is the tests' fake one (mitcad#1890):
     // no request, "downloaded" in the seconds given, never installed.
@@ -227,6 +278,56 @@ void TestDriver::runEnvironmentStep(const QString& name, const QStringList& a, i
       return;
     }
     receiver->deliver(a.at(0), LinkReceiver::Source::Test);
+  } else if (name == QLatin1String("command-memory-limit")) {
+    // The commands' own limit in MiB beside the process's (mitcad#4335):
+    // 1 is exceeded from the start, so the guard refuses every model
+    // command it guards before it runs, as when the system has no memory
+    // left; 0 is the application's own setting again (main.cpp).
+    double mib = 0;
+    if (!toNumber(a.at(0), mib) || mib < 0) {
+      fail(line, QStringLiteral("command-memory-limit <MiB, 0 for none>, not '%1'").arg(a.at(0)));
+      return;
+    }
+    guard_command_memory(mib);
+    qInfo().noquote() << QStringLiteral("TestDriver: command memory limit %1 MiB").arg(mib);
+  } else if (name == QLatin1String("view-repaint-now")) {
+    if (QWidget* view = viewer()) {
+      view->update();
+    } else {
+      fail(line, QStringLiteral("view-repaint-now: no viewport to update"));
+    }
+  } else if (name == QLatin1String("window-repaint")) {
+    // Through the window's paint watch (framework/PaintWatch.hpp), once its
+    // earlier round has ended: the request then starts a round "after a
+    // repaint of the whole window" of its own (mitcad#4388).
+    QPointer<PaintWatch> watch = m_main ? m_main->findChild<PaintWatch*>() : nullptr;
+    if (watch.isNull()) {
+      fail(line, QStringLiteral("window-repaint: the window has no paint watch in this run"));
+      return;
+    }
+    whenReady([watch] { return watch.isNull() || !watch->running(); },
+              (PaintWatch::kCheckMs / 1000.0) + 5,
+              QStringLiteral("window-repaint: the paint watch's earlier round did not end"), [this, watch, line] {
+                if (watch.isNull() || !watch->requestWindowRepaint()) {
+                  fail(line, QStringLiteral("window-repaint: the window has no native window"));
+                  return;
+                }
+                qInfo().noquote() << QStringLiteral("TestDriver: a repaint of the whole window requested");
+              });
+  } else if (name == QLatin1String("start-page-opaque")) {
+    // `on`: Qt::WA_OpaquePaintEvent on the Start page, as before mitcad#4349,
+    // for a test's check that its watch catches that (mitcad#4388).
+    if (a.at(0) != QLatin1String("on") && a.at(0) != QLatin1String("off")) {
+      fail(line, QStringLiteral("start-page-opaque on|off, not '%1'").arg(a.at(0)));
+      return;
+    }
+    StartPage* page = m_main ? m_main->findChild<StartPage*>() : nullptr;
+    if (page == nullptr) {
+      fail(line, QStringLiteral("start-page-opaque: the window has no Start page"));
+      return;
+    }
+    page->setAttribute(Qt::WA_OpaquePaintEvent, a.at(0) == QLatin1String("on"));
+    qInfo().noquote() << QStringLiteral("TestDriver: Start page declared opaque: %1").arg(a.at(0));
   }
 }
 

@@ -62,6 +62,8 @@ wchar_t g_symbolPath[kPathSize]; // the executable's folder, where its PDB file 
 char g_actions[kActions][kActionSize];
 std::atomic<unsigned> g_actionCount{0};
 char g_message[kMessageSize];
+char g_display[kTextSize / 4]; // the run's display platform (setDisplay); empty: no line
+char g_browser[kTextSize];     // the web browser component's state (setBrowser); empty: no line
 std::atomic<int> g_entered{0}; // a report is being written (once per process)
 
 // Bounded string copy that always terminates.
@@ -307,6 +309,12 @@ void writeReport(const char* signal, const char* address, void* const* frames, i
   }
   char digits[32];
   put(file, g_header);
+  if (g_display[0] != '\0') {
+    putLine(file, "display", g_display);
+  }
+  if (g_browser[0] != '\0') {
+    putLine(file, "browser", g_browser);
+  }
   putLine(file, "time", number(static_cast<unsigned long long>(std::time(nullptr)), digits));
   putLine(file, "signal", signal);
   putLine(file, "address", address);
@@ -680,6 +688,12 @@ void writeReport(int signal, const void* address) {
     put(file, "MitCad crashed; no crash report written:\n");
   }
   put(file, g_header);
+  if (g_display[0] != '\0') {
+    putLine(file, "display", g_display);
+  }
+  if (g_browser[0] != '\0') {
+    putLine(file, "browser", g_browser);
+  }
   putLine(file, "time", number(static_cast<unsigned long long>(std::time(nullptr)), digits));
   putLine(file, "signal", signalName(signal));
   putLine(file, "address", at);
@@ -851,6 +865,29 @@ void noteMessage(const char* message, std::size_t length) {
     g_message[used++] = message[i] == '\n' || message[i] == '\r' ? ' ' : message[i];
   }
   g_message[used] = '\0';
+}
+
+void setDisplay(const char* display) {
+  std::size_t i = 0;
+  for (; display != nullptr && display[i] != '\0' && i + 1 < sizeof g_display; ++i) {
+    g_display[i] = display[i] == '\n' || display[i] == '\r' ? ' ' : display[i];
+  }
+  g_display[i] = '\0';
+}
+
+void setBrowser(const char* state) {
+  // The new text is put together beside the old one and then copied over
+  // it in one pass, so that a crash while it changes reads one or the
+  // other's start, always ended.
+  char text[sizeof g_browser];
+  std::size_t i = 0;
+  for (; state != nullptr && state[i] != '\0' && i + 1 < sizeof text; ++i) {
+    text[i] = state[i] == '\n' || state[i] == '\r' ? ' ' : state[i];
+  }
+  text[i] = '\0';
+  g_browser[0] = '\0';
+  std::memcpy(g_browser + 1, text + 1, i); // the rest and its end first
+  g_browser[0] = text[0];
 }
 
 bool testCrashRequested(const char* where) { return environment("MITCAD_TEST_CRASH") == where; }

@@ -142,9 +142,13 @@ fn sketch_point(item: &SketchItem) -> P2 {
     }
 }
 
-/// A drawn item with another id, moved by `by`.
-fn sketch_moved(item: &SketchItem, new_id: u32, by: P2) -> SketchItem {
+/// A drawn item with its copy's id from `ids`, moved by `by`; a side of a
+/// rectangle a side of the copied rectangle (mitcad#5357), loose when its
+/// rectangle's first side is not copied with it.
+fn sketch_moved(item: &SketchItem, ids: &HashMap<u32, u32>, by: P2) -> SketchItem {
+    let new_id = ids[&item.id()];
     let mut out = item.clone();
+    out.set_rectangle(item.rectangle().and_then(|r| ids.get(&r).copied()));
     match &mut out {
         SketchItem::Line { id, from, to, .. } => {
             *id = new_id;
@@ -173,7 +177,13 @@ fn remap_pick(pick: &mut ViewPick, ids: &HashMap<u32, u32>) {
         Drawn::PatternCircle { pattern } | Drawn::PatternLine { pattern } => pattern,
         Drawn::Centerline { centerline } => centerline,
         Drawn::EdgeExtension { extension } => extension,
-        Drawn::CenterMark { .. } => return,
+        // An edge extension's line, a line drawn in the view (mitcad#4500).
+        Drawn::ExtensionLine { extension } => extension,
+        Drawn::ViewLine { line } => line,
+        Drawn::AxisCenterline { mark: Some(mark) } => mark,
+        Drawn::CenterMark { .. } | Drawn::AxisCenterline { mark: None } => return,
+        // A thread's lines (mitcad#4573): of the model, no annotation's.
+        Drawn::Thread => return,
     };
     if let Some(new) = ids.get(owner) {
         *owner = *new;
@@ -192,7 +202,8 @@ impl Remap<'_> {
     fn annotation(&self, source: &ViewAnnotation) -> ViewAnnotation {
         let mut a = source.clone();
         a.id = self.ids[&source.id];
-        for pick in &mut a.picks {
+        // Its reference edge too (mitcad#5429).
+        for pick in a.all_picks_mut() {
             remap_pick(pick, self.ids);
         }
         if let Some(letter) = &mut a.letter
@@ -218,7 +229,7 @@ impl Remap<'_> {
     /// A line, an arc, a text or a hatch drawn in a view: its view's
     /// coordinates, so it moves with its view and keeps its place.
     fn view_sketch(&self, source: &SketchItem) -> SketchItem {
-        let mut item = sketch_moved(source, self.ids[&source.id()], [0.0, 0.0]);
+        let mut item = sketch_moved(source, self.ids, [0.0, 0.0]);
         for pick in item.refs_mut() {
             remap_pick(pick, self.ids);
         }
@@ -450,7 +461,9 @@ impl Drawing {
             let mut view = source.clone();
             view.id = views[&source.id];
             match &mut view.kind {
-                ViewKind::Projected { parent, .. } | ViewKind::Detail { parent, .. } => {
+                ViewKind::Projected { parent, .. }
+                | ViewKind::Detail { parent, .. }
+                | ViewKind::Auxiliary { parent, .. } => {
                     if let Some(new) = views.get(parent) {
                         *parent = *new;
                     }
@@ -467,9 +480,8 @@ impl Drawing {
             }
             // A section's or a detail's letter is the drawing's: the next
             // free one (those pasted before it taken).
-            if let ViewKind::Section { letter, .. } | ViewKind::Detail { letter, .. } =
-                &mut view.kind
-            {
+            // An auxiliary view's too (mitcad#5184).
+            if let Some(letter) = view.kind.letter_mut() {
                 *letter = self.next_letter();
             }
             view.place = plus(view.place, offset);
@@ -529,7 +541,7 @@ impl Drawing {
             target.notes.push(copy);
         }
         for item in &items.sketch {
-            let copy = sketch_moved(item, ids[&item.id()], offset);
+            let copy = sketch_moved(item, &ids, offset);
             pasted.annotations.push(copy.id());
             target.sketch.push(copy);
         }
@@ -564,7 +576,7 @@ impl Drawing {
             linked: Vec::new(),
             notes: Vec::new(),
             sketch: Vec::new(),
-            ..source.clone()
+            ..DrawingSheet::clone(&source)
         };
         let at = index + 1;
         let views: Vec<u32> = source.views.iter().map(|v| v.id).collect();
@@ -574,7 +586,7 @@ impl Drawing {
             .map(|n| n.id)
             .chain(source.sketch.iter().map(SketchItem::id))
             .collect();
-        self.sheets.insert(at, sheet);
+        self.sheets.insert(at, sheet.into());
         // Linked designs' views (mitcad#3661) copied at their places with
         // fresh ids, which are of the drawing's views' kind.
         for linked in &source.linked {

@@ -52,7 +52,7 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(SelectFilter)
 constexpr SelectFilter kConstructionGeometry =
     SelectKind::Plane | SelectKind::Axis | SelectKind::Point;
 
-// A picked entity, named as the model names it (core/model-api/src/commands.md).
+// A picked entity, named as the model names it (core/model-api/src/reference/core.md).
 struct SelectionItem {
   SelectKind kind = SelectKind::None;
   // Body uid (F2.b0) of faces, edges, vertices and bodies; sketch uid of
@@ -121,7 +121,7 @@ SelectionItem featureCurveItem(const QString& feature, const QString& occurrence
 bool isFeatureCurve(const SelectionItem& item);
 
 // A fixed plane of a definition (`{"origin", "normal"[, "x_axis"]}`,
-// core/model-api/src/commands.md "References to geometry") as an item
+// core/model-api/src/reference/core.md "References to geometry") as an item
 // (mitcad#1137): a plane owned by "fixed" whose name is its reference as
 // compact JSON, so that `reference()` gives it back unchanged. Nothing in
 // the view picks one; a placement row shows a definition's fixed plane so.
@@ -146,7 +146,7 @@ QString mountFramePart(const SelectionItem& item);
 // (mitcad#1927): an edge item of the body whose name is the opening as a
 // definition refers to it, `{"faces": [...], "index": k}` (the faces its
 // edges bound and its place among the openings along the same faces,
-// core/model-api/src/commands.md "patch"), as compact JSON. Free edges
+// core/model-api/src/reference/sweeps-surfaces.md "patch"), as compact JSON. Free edges
 // (edges of one face only) have no names of their own: the view names a
 // picked one so while an input takes openings (InputDef::takesOpenings),
 // and the item stands for the whole loop of free edges.
@@ -230,6 +230,20 @@ SelectKind preferredKind(const Selection& items);
 // edit split the region, mitcad#407), empty when it cannot tell.
 using ItemResolver = std::function<QStringList(const SelectionItem&)>;
 
+// Whether `item` is a whole sketch text as one profile (mitcad#4339): the
+// region key `r{t<n>}`, every letter of the text as it lays out at each
+// evaluation. Such an entry is one entry by its name alone, never the
+// same as the letters it means now; a letter clicked while it is held is
+// a piece of it (removeEntry keeps the other letters, each its own).
+bool isWholeTextProfile(const SelectionItem& item);
+// Whether `item` is a sketch text's outline as the view picks it, the
+// text's curve pick `t<n>` (mitcad#4339).
+bool isTextOutline(const SelectionItem& item);
+// Whether `item` is a region bounded by a sketch text's glyph curves alone,
+// a letter or a counter (its key starts with them: `r{t<n>.g…`), which a
+// text's outline gives way to (OcctViewer::setTextOutlinesBehindLetters).
+bool isTextRegion(const SelectionItem& item);
+
 // Whether two items are one entry of a selection input: equal, or profiles
 // of the same sketch with the same key or keys the resolver resolves to
 // the same regions.
@@ -266,18 +280,59 @@ QString summarizeText(const Selection& items);
 // (mitcad#2787). Lengths follow the design's display of lengths `display`
 // as Measure shows them (mitcad#3252: `122 1/2"`); areas and volumes stay
 // decimals.
+// `shown` leaves out the Area and Volume lines (Preferences › Display ›
+// Selection card, mitcad#4624); the other lines always show.
+struct MeasurementLines {
+  bool area = true;
+  bool volume = true;
+};
 QString selectionMeasurementText(const QJsonObject& measured, const QString& unit = QString(),
-                                 LengthDisplay display = LengthDisplay::Decimal);
+                                 LengthDisplay display = LengthDisplay::Decimal, MeasurementLines shown = {});
+
+// One measured value as selectionMeasurementText writes it, without its
+// label: `power` 1 a length in mm (in the fractional display where the
+// design has one), 2 an area in mm², 3 a volume in mm³, in the design's
+// length unit `unit` ("6.28319 in", "2 in²"); the selection card's totals
+// (mitcad#4624).
+QString selectionQuantityText(double value, int power, const QString& unit = QString(),
+                              LengthDisplay display = LengthDisplay::Decimal);
 
 // Rich-text owner lines for a body or one of its faces, edges and vertices.
 // Occurrence names include their full assembly path; root bodies omit it.
-QString selectionOwnerText(const SelectionItem& item, const DocumentSnapshot& snapshot);
+// `component` and `body` false leave out the Component line (with its
+// machined note) and the Body line (Preferences › Display › Selection card,
+// mitcad#4624): empty when both are left out.
+QString selectionOwnerText(const SelectionItem& item, const DocumentSnapshot& snapshot, bool component = true,
+                           bool body = true);
 
 // An item of the view's pick list in words (mitcad#1703), in the interface
 // language: its occurrence's names, its owner's name and its kind,
 // "Bracket:1: Body2: Edge", "Sketch2: Profile", "Origin: XY"; never a
 // topological name or an id (a name not in the snapshot is left out).
 QString pickListText(const SelectionItem& item, const DocumentSnapshot& snapshot);
+
+// What a sketch lies on (mitcad#4296, GitHub mitcad/Mitcad#1456), in the
+// interface language, for its Browser tooltip, the Timeline's tooltip, the
+// idle card and the Sketch Palette: "On: XY plane of Origin" (an origin
+// plane; "of Bracket:1's Origin" for a sketch not in the root), "On:
+// Plane1" (a construction plane), "On: a face of Body1" ("a curved face"
+// on a developed face, mitcad#1768; "in Group:1 › Bracket:1" for a body
+// in another component), then the placement Redefine Sketch Plane gave it
+// where it is not zero (", offset 5 mm, angle 30 deg, flipped"). `lost`:
+// the plane or face is gone ("On: a face that is gone"), shown in the
+// warning colour. Empty for a 3D sketch (no plane) and for a feature that
+// is no sketch. `definition` is the `feature` query's `def` of the sketch
+// `sketchUid`; `valueText` gives a placement value's text (a parameter's
+// expression, CommandContext::valueText; without it a number or the name
+// as stored). Computed from the snapshot alone, no geometry query; never
+// an id or a topological name (mitcad#1741).
+struct SketchPlaneText {
+  QString text;
+  bool lost = false;
+};
+SketchPlaneText sketchPlaneText(const QJsonObject& definition, const QString& sketchUid,
+                                const DocumentSnapshot& snapshot,
+                                const std::function<QString(const QJsonValue&)>& valueText = {});
 
 // A selected profile, sketch curve, point, constraint or dimension on the
 // idle card (mitcad#1741), in the interface language: its kind and where it
@@ -291,12 +346,17 @@ QString pickListText(const SelectionItem& item, const DocumentSnapshot& snapshot
 // (sketch::constraintName). Never the region key, an item's id or a
 // coordinate. Lengths, areas and a length dimension's value are in the
 // design's length unit `unit` (mitcad#2787; empty: mm).
+// `measured` is what the card measured of a profile or a curve, in the
+// measure query's form and mm (`area`, `perimeter`, `length`, `circle`):
+// the selection card's totals add it up (mitcad#4624). `shown` leaves out
+// a profile's Area line as selectionMeasurementText's.
 struct SketchItemCard {
   QString title;
   QString measurements;
+  QJsonObject measured;
 };
 SketchItemCard sketchItemCard(const SelectionItem& item, const QJsonObject& sketch, const QString& sketchName,
                               const std::function<QString(const QString&)>& constraintName,
-                              const QString& unit = QString());
+                              const QString& unit = QString(), MeasurementLines shown = {});
 
 } // namespace mitcad

@@ -73,6 +73,10 @@ public:
     // Inspection::Value::places painted meanwhile (mitcad#1979). The Qt
     // panel's ResultRows calls it for the rows that have places.
     std::function<void(const QString&, bool)> resultHovered;
+    // Make Parameter… was chosen in the context menu of an inspection's row
+    // that has a parameter (Inspection::Value::parameter, mitcad#4708): the
+    // row's key. The Qt panel's ResultRows calls it.
+    std::function<void(const QString&)> resultMakeParameter;
     // The pointer came over a row of a selection input's list of picks:
     // the input's key and the pick's index (-1: it left the list), that
     // pick highlighted in the view meanwhile (mitcad#2064). The Qt panel's
@@ -81,6 +85,26 @@ public:
     // The button beside the message was clicked (setMessageAction,
     // mitcad#1634).
     std::function<void()> messageAction;
+    // The first key typed into a value field that the panel or the session
+    // gave the keyboard (focusFirstValue, focusValueGiven) and nobody has
+    // typed into or chosen since (mitcad#4142): the input's key and the
+    // typed text. True when the session opened the value editor at the
+    // input's arrow or ring in the 3D View with the text in it, and the
+    // key is then not the field's; false: the field types it as before.
+    std::function<bool(const QString&, const QString&)> givenValueTyped;
+    // The pointer came over a selection field's button (true) or left it:
+    // the input's key, its picks (InputDef::hoverPicks) drawn in its
+    // colour over the other inputs' meanwhile (mitcad#4636). The Qt
+    // panel's FieldHoverWatch and the native form call it.
+    std::function<void(const QString&, bool)> fieldHovered;
+    // A row of an inspection's answer that has an emphasis or marks
+    // (Inspection::Value, mitcad#5423: Interference's pair) was clicked:
+    // the row's key. The Qt panel's ResultRows calls it.
+    std::function<void(const QString&)> resultChosen;
+    // A button under an inspection's rows was clicked (Inspection::actions,
+    // mitcad#5423: Interference's Isolate): its index. The Qt panel's
+    // ResultRows calls it.
+    std::function<void(int)> resultAction;
   };
 
   virtual ~CommandPresenter() {
@@ -166,6 +190,10 @@ public:
   virtual QColor colorOf(const QString& key) const = 0;
   virtual bool focusFirstValue() = 0;
   virtual bool focusValue(const QString& key) = 0;
+  // As focusValue, the keyboard given by the session rather than chosen by
+  // the user (a drag's handoff, mitcad#3828): the field's first typed key
+  // may open the value editor in the view (givenValueTyped, mitcad#4142).
+  virtual bool focusValueGiven(const QString& key) { return focusValue(key); }
   // Inserts text (a parameter's name) at a value field's cursor, gives the
   // field the keyboard again and reports the edit as typed text
   // (textEdited); false when the field is not shown (mitcad#250).

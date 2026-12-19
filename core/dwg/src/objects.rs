@@ -46,6 +46,8 @@ pub mod types {
     pub const BLOCK_HEADER: u16 = 0x31;
     pub const LAYER_CONTROL: u16 = 0x32;
     pub const LAYER: u16 = 0x33;
+    pub const STYLE: u16 = 0x35;
+    pub const LTYPE: u16 = 0x39;
     pub const LWPOLYLINE: u16 = 0x4D;
     pub const HATCH: u16 = 0x4E;
 }
@@ -320,6 +322,8 @@ pub enum EntityData {
         height: f64,
         rotation: f64,
         value: String,
+        /// The handle of its text style, when it reads.
+        style: Option<u64>,
     },
     /// A subdivision mesh: its control cage, the mesh at level 0.
     Mesh {
@@ -364,6 +368,47 @@ pub struct Layer {
     pub frozen: bool,
     /// Off: a negative colour index.
     pub off: bool,
+    /// Its lines' weight, hundredths of a millimetre (R2000 on); None:
+    /// the default weight or not stored (mitcad#5403).
+    pub lineweight: Option<i16>,
+    /// The handle of its line type, when it reads.
+    pub linetype: Option<u64>,
+}
+
+/// A line type (`LTYPE`): its name, description and dashes in drawing
+/// units, a dash positive, a gap negative, a dot 0 (mitcad#5403).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineType {
+    pub name: String,
+    pub description: String,
+    pub elements: Vec<f64>,
+}
+
+/// The standard line weights, hundredths of a millimetre, by their index
+/// in a file (the bits 0x03E0 of a layer's flags, an entity's weight);
+/// index 29 is by layer, 30 by block, 31 the default.
+pub const LINE_WEIGHTS: [i16; 24] = [
+    0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200,
+    211,
+];
+
+/// The line weight of an index, hundredths of a millimetre; None for by
+/// layer, by block, the default and the unused indices.
+pub fn line_weight_of_index(index: u8) -> Option<i16> {
+    LINE_WEIGHTS.get(usize::from(index)).copied()
+}
+
+/// The index of a line weight (hundredths of a millimetre): the nearest
+/// standard weight's; the default's (31) for None or a negative weight.
+pub fn line_weight_index(weight: Option<i16>) -> u8 {
+    match weight {
+        Some(w) if w >= 0 => LINE_WEIGHTS
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, s)| (i32::from(**s) - i32::from(w)).abs())
+            .map_or(31, |(i, _)| i as u8),
+        _ => 31,
+    }
 }
 
 /// What an object is.
@@ -372,7 +417,21 @@ pub enum Kind {
     Entity(EntityCommon, EntityData),
     BlockHeader(BlockHeader),
     Layer(Layer),
+    /// A text style (`STYLE`, mitcad#4020).
+    Style(Style),
+    /// A line type (`LTYPE`, mitcad#5403).
+    LineType(LineType),
     Other,
+}
+
+/// A text style: its name and font files.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Style {
+    pub name: String,
+    /// The font file (`txt`, `malgun.ttf`).
+    pub font: String,
+    /// The big font file, empty when none.
+    pub bigfont: String,
 }
 
 /// An object read from the file.
@@ -561,6 +620,11 @@ pub fn read(
         let kind = match type_code {
             types::BLOCK_HEADER => Kind::BlockHeader(block_header(&mut r)?),
             types::LAYER => Kind::Layer(layer(&mut r)?),
+            // A style that does not read stands as an object of its own:
+            // the import does not need it.
+            types::STYLE => style(&mut r).map_or(Kind::Other, Kind::Style),
+            // A line type likewise (mitcad#5403).
+            types::LTYPE => line_type(&mut r).map_or(Kind::Other, Kind::LineType),
             _ => Kind::Other,
         };
         (kind, ds)
@@ -725,25 +789,97 @@ fn layer(r: &mut Reader) -> Result<Layer, DwgError> {
     let name = r.text()?;
     table_entry_flags(r)?;
     let d = &mut r.data;
-    let frozen = if r.v <= Version::R14 {
+    let (frozen, lineweight) = if r.v <= Version::R14 {
         let frozen = d.bit()?;
         d.bit()?;
         d.bit()?;
         d.bit()?;
-        frozen
+        (frozen, None)
     } else {
-        d.bs()? & 1 != 0
+        // From R2000 on the flags hold the line weight's index too.
+        let flags = d.bs()?;
+        let index = ((flags as u16 >> 5) & 0x1f) as u8;
+        (flags & 1 != 0, line_weight_of_index(index))
     };
     let index_pos = r.data.position();
     let color = r.cmc()?;
     // A layer that is off has its colour index negated.
     let mut probe = BitReader::at(r.data.data(), r.v, index_pos, index_pos + 18);
     let off = probe.bs().is_ok_and(|i| i < 0);
+    // A layer whose handles do not read stands without its line type.
+    let linetype = layer_line_type(r).ok().filter(|&h| h != 0);
     Ok(Layer {
         name,
         color,
         frozen,
         off,
+        lineweight,
+        linetype,
+    })
+}
+
+/// A layer's line type handle: after the common handles the xref block,
+/// from R2000 on the plot style, from R2007 on the material, then the line
+/// type.
+fn layer_line_type(r: &mut Reader) -> Result<u64, DwgError> {
+    r.h()?;
+    if r.v >= Version::R2000 {
+        r.h()?;
+    }
+    if r.v >= Version::R2007 {
+        r.h()?;
+    }
+    Ok(r.h()?.handle)
+}
+
+/// A line type (the specification's LTYPE object): the name, the entry
+/// flags, the description, the pattern's length, the alignment, then each
+/// dash's length, shape, offset, scale, rotation and flags.
+fn line_type(r: &mut Reader) -> Result<LineType, DwgError> {
+    let name = r.text()?;
+    table_entry_flags(r)?;
+    let description = r.text()?;
+    let d = &mut r.data;
+    d.bd()?;
+    d.rc()?;
+    let count = d.rc()?;
+    let mut elements = Vec::with_capacity(usize::from(count));
+    for _ in 0..count {
+        elements.push(d.bd()?);
+        d.bs()?;
+        d.rd()?;
+        d.rd()?;
+        d.bd()?;
+        d.bd()?;
+        d.bs()?;
+    }
+    Ok(LineType {
+        name,
+        description,
+        elements,
+    })
+}
+
+/// A text style (the specification's STYLE object): the name, the entry
+/// flags, vertical and shape file bits, the fixed height, width factor and
+/// oblique angle, the generation, the last height, then the font files.
+fn style(r: &mut Reader) -> Result<Style, DwgError> {
+    let name = r.text()?;
+    table_entry_flags(r)?;
+    let d = &mut r.data;
+    d.bit()?;
+    d.bit()?;
+    d.bd()?;
+    d.bd()?;
+    d.bd()?;
+    d.rc()?;
+    d.bd()?;
+    let font = r.text()?;
+    let bigfont = r.text()?;
+    Ok(Style {
+        name,
+        font,
+        bigfont,
     })
 }
 
@@ -1080,11 +1216,14 @@ fn flat(r: &mut Reader, code: u16) -> Result<EntityData, DwgError> {
                 ([x, y, elevation], height, rotation)
             };
             let value = r.text()?;
+            // The style: the first of the text's own handles.
+            let style = r.h().ok().map(|h| h.handle);
             EntityData::Text {
                 position,
                 height,
                 rotation,
                 value,
+                style,
             }
         }
     })

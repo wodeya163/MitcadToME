@@ -69,6 +69,7 @@
 #include <QPointingDevice>
 #include <QRegion>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QScreen>
 #include <QScrollArea>
 #include <QSettings>
@@ -127,6 +128,10 @@ const TestDriver::StepSpec kStepSpecs[] = {
     {"expect-session-log", 1, 2, TestDriver::kPlain},
     {"expect-file", 1, 2, TestDriver::kPlain},
     {"expect-files", 3, 4, TestDriver::kPlain},
+    // A file written over as another program's save does, and two files'
+    // bytes compared (mitcad#5170: a design changed outside its window).
+    {"replace-file", 2, 2, TestDriver::kPlain},
+    {"expect-same-bytes", 3, 4, TestDriver::kPlain},
     // The clipboard's text, and a saved file holding the same text
     // (mitcad#1641: the BUILD lists' Copy as Text and Save as Text…).
     {"expect-clipboard", 1, 2, TestDriver::kPlain},
@@ -141,6 +146,9 @@ const TestDriver::StepSpec kStepSpecs[] = {
     // as a copied file with text/uri-list (mitcad#3550: a PDF pasted in
     // the chat).
     {"set-clipboard-file", 2, 2, TestDriver::kPlain},
+    // A picture of that size on the clipboard, as a system screenshot tool
+    // puts one (mitcad#4354: pasted into Send Feedback's form).
+    {"set-clipboard-image", 2, 2, TestDriver::kPlain},
 };
 
 // Files dropped from the file manager at `at` (the main window's logical
@@ -263,6 +271,48 @@ void TestDriver::runFileStep(const QString& name, const QStringList& a, int line
           return names.size() == count;
         },
         limit, QStringLiteral("not %1 files '%2' in %3").arg(count).arg(glob, dir));
+  } else if (name == QLatin1String("replace-file")) {
+    // `replace-file <path> <from>`: the bytes of <from> in a temporary
+    // file renamed over <path> (made when it is missing).
+    QFile from(a.at(1));
+    if (!from.open(QIODevice::ReadOnly)) {
+      fail(line, QStringLiteral("cannot read %1: %2").arg(a.at(1), from.errorString()));
+      return;
+    }
+    const QByteArray bytes = from.readAll();
+    QSaveFile to(a.at(0));
+    if (!to.open(QIODevice::WriteOnly) || to.write(bytes) != bytes.size() || !to.commit()) {
+      fail(line, QStringLiteral("cannot write %1: %2").arg(a.at(0), to.errorString()));
+      return;
+    }
+    qDebug().noquote() << QStringLiteral("TestDriver: %1 replaced with the %2 bytes of %3")
+                              .arg(a.at(0), QString::number(bytes.size()), a.at(1));
+  } else if (name == QLatin1String("expect-same-bytes")) {
+    // `expect-same-bytes <path> <other> yes|no [seconds]`.
+    double limit = 6;
+    const bool same = a.at(2) == QLatin1String("yes");
+    if (!same && a.at(2) != QLatin1String("no")) {
+      fail(line, QStringLiteral("expect-same-bytes <path> <other> yes|no [seconds]"));
+      return;
+    }
+    if (!seconds(3, 6, limit)) {
+      return;
+    }
+    const QString path = a.at(0);
+    const QString other = a.at(1);
+    whenReady(
+        [this, path, other, same] {
+          QFile first(path);
+          QFile second(other);
+          if (!first.open(QIODevice::ReadOnly) || !second.open(QIODevice::ReadOnly)) {
+            m_waitDetail = QStringLiteral("one of them cannot be read");
+            return false;
+          }
+          m_waitDetail = QStringLiteral("%1 and %2 bytes").arg(first.size()).arg(second.size());
+          return (first.readAll() == second.readAll()) == same;
+        },
+        limit,
+        QStringLiteral("%1 %2 the bytes of %3").arg(path, same ? QStringLiteral("has not") : QStringLiteral("has"), other));
   } else if (name == QLatin1String("expect-clipboard")) {
     // The clipboard's whole text matches (mitcad#1641); line ends are as
     // the application put them (\r\n in a regular expression).
@@ -376,6 +426,27 @@ void TestDriver::runFileStep(const QString& name, const QStringList& a, int line
       data->setData(type, file.readAll());
     }
     QApplication::clipboard()->setMimeData(data);
+  } else if (name == QLatin1String("set-clipboard-image")) {
+    // `set-clipboard-image <width> <height>`: an opaque picture with a
+    // gradient, as an image (mitcad#4354).
+    bool wide = false;
+    bool high = false;
+    const int width = a.at(0).toInt(&wide);
+    const int height = a.at(1).toInt(&high);
+    if (!wide || !high || width < 1 || height < 1 || width > 10000 || height > 10000) {
+      fail(line, QStringLiteral("set-clipboard-image takes a width and a height in pixels, not '%1 %2'")
+                     .arg(a.at(0), a.at(1)));
+      return;
+    }
+    QImage image(width, height, QImage::Format_RGB32);
+    for (int y = 0; y < height; ++y) {
+      auto* row = reinterpret_cast<QRgb*>(image.scanLine(y));
+      for (int x = 0; x < width; ++x) {
+        row[x] = qRgb((x * 255) / width, (y * 255) / height, 128);
+      }
+    }
+    QApplication::clipboard()->setImage(image);
+    qDebug().noquote() << QStringLiteral("TestDriver: a %1x%2 picture on the clipboard").arg(width).arg(height);
   }
 }
 

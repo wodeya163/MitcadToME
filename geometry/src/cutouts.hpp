@@ -65,6 +65,11 @@ struct Cutouts {
     bool whole = false;
   };
   std::vector<Wall> rising;
+  // Whether a region filled is the space past a chain's end where a face
+  // ends in a point (fill_overflow, mitcad#4124): the booleans with such
+  // regions, which touch one another along faces past a tooth's two sides,
+  // leave solids of no volume beside the one body, which are dropped.
+  bool past_pointed_ends = false;
 };
 
 // The body with the cut-outs filled and the protrusions taken away that a
@@ -116,6 +121,16 @@ std::optional<Cutouts> fill_cutouts(const Shape& body, const std::vector<int>& o
 // side of every other face at its ends; they may touch the other selected
 // edges' ends, and edges running on there past a region are merged. None
 // when no region is found.
+// Where a far edge of a face meets a chain's end and the face at that end
+// lies beyond it, the space past that face is looked for last, between the
+// faces of the chain's end edge continued (GitHub #353: where the far edge is
+// one for another selected edge of the face; mitcad#4124: where the face ends
+// in a point between the chain's end edge and that far edge, a facet and a
+// top meeting at a slant across a tooth's tip, each ending in a point on one
+// of the tooth's sides). In the latter case each end's space is looked for
+// within the usual reach of that end, so that it keeps off the chain's other
+// edges: the dressup of the chain continued past its end runs on along it
+// until the oblique face at the end cuts it.
 // How far a dressup reaches along a face of an edge: (body, the edge's set,
 // the edge, the face), each by index in `body` (mitcad#1819).
 using OverflowReach = std::function<double(const Shape&, int, int, int)>;
@@ -139,9 +154,59 @@ using OverflowReach = std::function<double(const Shape&, int, int, int)>;
 // within the regions' reach, where put_walls_back would else cut it by the
 // dressup). A face without such a plane is left out; none when no face has
 // one.
+//
+// `report`, where given, tells after the search what it found
+// (OverflowFound), for the tries of one body (over_narrow_faces,
+// mitcad#4855). With `past_known_empty` the spaces past the far edges are
+// not looked for again, only the walls: a try without walls on the same
+// body with the same arguments found none (OverflowFound::nothing_past).
+// The walls try looks for those spaces just as the try without walls does,
+// so they would come out empty again.
+struct OverflowFound;
 std::optional<Cutouts> fill_overflow(const Shape& body, const std::vector<int>& owner, double contact,
                                      double steepness, bool walls_too, bool at_corners = false,
-                                     const OverflowReach* reach = nullptr, bool sectors = false);
+                                     const OverflowReach* reach = nullptr, bool sectors = false,
+                                     bool short_ends = false, bool past_known_empty = false,
+                                     OverflowFound* report = nullptr);
+
+// What fill_overflow found on a body (mitcad#4855). Each try past the
+// narrow faces costs a search; most of a chamfer's tries found nothing
+// (110 of 116 in an imported design: 187 s). The next tries of the same
+// body use this to leave out what cannot find anything. The defaults are
+// the cautious ones, kept where the search did not run to its end (an
+// error), so that nothing is left out then.
+struct OverflowFound {
+  // Whether some face beside the edges counted: narrow (a far edge within
+  // the dressup's reach across it) or ending on a rim a chain ends on.
+  // Where none counts, no try with the same grouping (`at_corners`) finds
+  // anything, with or without walls, in sectors or not.
+  bool faces = true;
+  // Whether some face counted as narrow (walls are looked for only past
+  // those).
+  bool narrow = true;
+  // Whether the spaces past the far edges (not the walls) gave no region
+  // and no corner point.
+  bool nothing_past = false;
+  // Whether any region was found (filled or taken away): where one was,
+  // the search came to nothing only because the body filled was not one
+  // valid solid or a selected edge was split.
+  bool regions = true;
+  // Whether the search ran to its end, so that the fields above are what it
+  // found.
+  bool searched = false;
+  // Where regions were found and nothing is returned: whether a selected
+  // edge was split or gone in the body filled (told before that body is
+  // checked), else the body filled was not one valid solid.
+  bool edges_split = false;
+  // Of a search with walls (`walls_too`): whether the search for the walls
+  // took anything, a wall taken away or a point where a wall's region
+  // touched the selected edges' vertices (mitcad#5445). Where it took
+  // nothing, the body filled is the very body the same search without walls
+  // fills (the same spaces past the far edges, nothing taken away, no end
+  // plane carried), so the dressup built on it is the one that try built:
+  // the try with walls is left out after it.
+  bool walls = true;
+};
 
 // Where a chamfer (or a fillet: `role`) of the selected edges (`owner`)
 // reaching `contact` along its faces is wider than a face beside an edge (a
@@ -188,7 +253,11 @@ std::string overflow_tangent(const Shape& body, const std::vector<int>& owner,
 // comes out of a wall again near the narrow face's far edge, the wall cuts
 // the chamfer there (the wall less its part on the chamfer's open side
 // next to the far edge); where it does not, the chamfer is cut at the far
-// edge, the wall continued down to it. False when that fails.
+// edge, the wall continued down to it. A part on the open side that the
+// chamfer's surface meets only along the far edge (the chamfer reaching
+// exactly to it, its contact running over none of the wall's foot) is not
+// cut away: the wall stands as it is there (mitcad#4440). False when that
+// fails.
 bool put_walls_back(Cutouts& cutouts, const Shape& chamfered, const std::string& generated, const Shape& input);
 
 // The dressup of the cleared body (`rounded`) with the regions put back,

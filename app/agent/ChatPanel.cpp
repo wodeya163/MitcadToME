@@ -80,6 +80,7 @@
 #include "ChatController.hpp"
 #include "ChatLogic.hpp"
 #include "ChatReferences.hpp"
+#include "ChatRowText.hpp"
 #include "ChatSettings.hpp"
 #include "SignInCommands.hpp"
 #include "SignInTerminal.hpp"
@@ -89,6 +90,16 @@ namespace {
 
 constexpr int kPollMs = 3000;
 constexpr int kRenderMs = 60;
+
+// How often a missing agent is looked for: kPollMs, or a UI test's
+// MITCAD_TEST_CHAT_POLL_MS (50 ms at least). The chat panel's UI test waits
+// for an agent found meanwhile five times and would otherwise wait up to
+// kPollMs each time (mitcad#5330).
+int pollMs() {
+  bool ok = false;
+  const int test = qEnvironmentVariableIntValue("MITCAD_TEST_CHAT_POLL_MS", &ok);
+  return ok && test >= 50 ? test : kPollMs;
+}
 
 // A wrapped text in a scroll area of its own (mitcad#1590): as high as the
 // text needs at the area's width while the panel has the room, at least
@@ -948,7 +959,7 @@ ChatPanel::ChatPanel(ChatController& chat, QWidget* parent) : QWidget(parent), m
   }
 
   m_poll = new QTimer(this);
-  m_poll->setInterval(kPollMs);
+  m_poll->setInterval(pollMs());
   connect(m_poll, &QTimer::timeout, this, [this] { m_chat.refreshSetup(false); });
   m_render = new QTimer(this);
   m_render->setSingleShot(true);
@@ -1715,6 +1726,11 @@ QString ChatPanel::cardText(const QJsonObject& entry) const {
     // A circuit board read from its file (mitcad#2648).
     return tr("%1 wants to insert the circuit board %2.").arg(agent, path);
   }
+  if (kind == QStringLiteral("import_file")) {
+    // A mesh or CAD file read into the design, by path or sent inline
+    // (mitcad#4405).
+    return tr("%1 wants to import %2 into the design.").arg(agent, path);
+  }
   if (kind == QStringLiteral("document_new")) {
     // A new design beside this one (mitcad#1266).
     return path.isEmpty() ? tr("%1 wants to make a new design beside this one.").arg(agent)
@@ -1807,23 +1823,14 @@ void ChatPanel::fillRow(QWidget* row, const QJsonObject& entry) {
   // The pictures that went with a message of the user's (mitcad#3312): the
   // history keeps how many, not the pictures, and the row says so, also
   // when the design's history is opened again.
-  const int pictures = entry.value(QStringLiteral("pictures")).toInt();
-  QString shown = text;
+  // The delivery state on a line of its own, with real line breaks
+  // (mitcad#4958): agent/ChatRowText.hpp.
   if (role(entry) == QStringLiteral("user")) {
-    if (pictures > 0) {
-      shown += QStringLiteral("\\n\\n") +
-               tr("%n picture(s) went with this message; the history does not keep them.", nullptr, pictures);
-    }
-    const QString delivery = entry.value(QStringLiteral("delivery")).toString();
-    if (delivery == QStringLiteral("uncertain")) {
-      shown += QStringLiteral("\\n") + tr("Delivery uncertain");
-    } else if (delivery == QStringLiteral("accepted")) {
-      shown += QStringLiteral("\\n") + tr("Correction accepted");
-    } else if (delivery == QStringLiteral("sent")) {
-      shown += QStringLiteral("\\n") + tr("Sent");
-    }
+    label->setText(userRowText(text, entry.value(QStringLiteral("pictures")).toInt(),
+                               entry.value(QStringLiteral("delivery")).toString()));
+    return;
   }
-  label->setText(shown);
+  label->setText(text);
 }
 
 void ChatPanel::addRow(int index, const QJsonObject& group) {

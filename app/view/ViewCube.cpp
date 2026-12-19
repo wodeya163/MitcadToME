@@ -11,9 +11,11 @@
 #include <vector>
 
 #include <QColor>
+#include <QContextMenuEvent>
 #include <QDebug>
 #include <QEnterEvent>
 #include <QImage>
+#include <QKeyEvent>
 #include <QLinearGradient>
 #include <QMouseEvent>
 #include <QPainter>
@@ -21,6 +23,7 @@
 #include <QPixmap>
 #include <QRectF>
 #include <QString>
+#include <QTimer>
 #include <QtGlobal>
 
 #include <Font_FontAspect.hxx>
@@ -56,6 +59,7 @@
 
 #include "../framework/Theme.hpp"
 #include "ViewCubeLabel.hpp"
+#include "ViewLighting.hpp"
 
 namespace mitcad {
 
@@ -82,6 +86,10 @@ constexpr int kTexture = 512;
 // interpolated linearly across each triangle as drawn).
 constexpr double kTanHalfFieldOfView = 0.41421356237309503;
 constexpr int kPerspectiveCells = 8;
+// The faces' lit white material that their texture multiplies: its ambient
+// and diffuse shares (the Plain style's bevels take the same, mitcad#4774).
+constexpr double kFaceAmbient = 0.95;
+constexpr double kFaceDiffuse = 0.72;
 
 Quantity_Color occtColor(const QColor& color) {
   return Quantity_Color(color.redF(), color.greenF(), color.blueF(), Quantity_TOC_sRGB);
@@ -109,7 +117,18 @@ const Glass kLightGlass{QColor(0xfa, 0xfb, 0xfd), QColor(0xe4, 0xe8, 0xee), 225,
 
 const Glass& glassFor(bool dark) { return dark ? kDarkGlass : kLightGlass; }
 
+// The Plain style's one colour of the faces and bevels (mitcad#4774),
+// opaque: over a light background the light glass's lower grey, over a
+// dark one the dark glass's upper grey, neutral and near what the glass
+// shows. Its lines along the faces' edges are in the glass's bevel colour.
+const QColor& plainFill(bool dark) { return dark ? kDarkGlass.top : kLightGlass.bottom; }
+
 // A lit, one-coloured fill (Phong), culled from behind as the cube's own.
+// `ambient` is the share of the ambient light it reflects; the view gives
+// that light 1 / kAmbientReflectance times its intensity for OCCT's own
+// materials (mitcad#4698), so the cube's share is scaled back by it. The
+// cube's lights are its own, always the default ones (its layer's,
+// OcctViewer::applyLights, mitcad#5368), whatever Light sources holds.
 occ::handle<Graphic3d_AspectFillArea3d> litAspect(const Quantity_Color& color, double ambient, double diffuse,
                                                   double transparency) {
   Graphic3d_MaterialAspect material(Graphic3d_NameOfMaterial_UserDefined);
@@ -117,7 +136,7 @@ occ::handle<Graphic3d_AspectFillArea3d> litAspect(const Quantity_Color& color, d
   const auto scaled = [&color](double factor) {
     return Quantity_Color(color.Red() * factor, color.Green() * factor, color.Blue() * factor, Quantity_TOC_RGB);
   };
-  material.SetAmbientColor(scaled(ambient));
+  material.SetAmbientColor(scaled(ambient * kAmbientReflectance));
   material.SetDiffuseColor(scaled(diffuse));
   material.SetSpecularColor(Quantity_Color(Quantity_NOC_BLACK));
   material.SetEmissiveColor(Quantity_Color(Quantity_NOC_BLACK));
@@ -189,12 +208,17 @@ void paintOver(QImage& image, const std::vector<float>& plane, const QColor& col
 // A face: the glass darker (or greyer) towards the bottom, a soft sheen on
 // its upper left, a light line along its edge, and its name in bold with a
 // soft halo, one size for every face (smaller only where a name is wider),
-// stretched vertically to the label height in percent (mitcad#3131).
-QImage faceImage(const QString& label, const Glass& glass, int labelHeight) {
+// stretched vertically to the label height in percent (mitcad#3131). In
+// the Plain style (mitcad#4774) one opaque colour with lines along its
+// edges instead of the glass, the name as on the glass.
+QImage faceImage(const QString& label, bool dark, CubeStyle style, int labelHeight) {
+  const Glass& glass = glassFor(dark);
   const int n = kTexture;
   QImage image(n, n, QImage::Format_ARGB32_Premultiplied);
   image.fill(Qt::transparent);
-  {
+  if (style == CubeStyle::Plain) {
+    image = plainCubeFace(n, plainFill(dark), glass.bevel);
+  } else {
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
     QColor top = glass.top;
@@ -296,6 +320,17 @@ public:
 
   // What frames a click's turn (setViewCubeFit, mitcad#2684).
   void setFit(ViewCubeFit fit) { m_fit = std::move(fit); }
+
+  // The style (mitcad#4774): Glass or Plain; true when it changed.
+  bool setStyle(CubeStyle style) {
+    if (style == m_style) {
+      return false;
+    }
+    m_style = style;
+    setGlass();
+    SetToUpdate();
+    return true;
+  }
 
   // The faces' names' height in percent (mitcad#3131); true when it
   // changed.
@@ -433,6 +468,13 @@ public:
 
 private:
   void setGlass() {
+    if (m_style == CubeStyle::Plain) {
+      // The faces' colour, opaque, lit as the faces' white material times
+      // their texture (faceAspect), so that a bevel and a face facing the
+      // same way look the same (mitcad#4774).
+      m_bevelAspect = litAspect(occtColor(plainFill(m_dark)), kFaceAmbient, kFaceDiffuse, 0.0);
+      return;
+    }
     const Glass& glass = glassFor(m_dark);
     m_bevelAspect = litAspect(occtColor(glass.bevel), 0.6, 0.8, glass.bevelTransparency);
   }
@@ -523,23 +565,25 @@ private:
     return out;
   }
 
-  // The face's fill: its texture, lit (the faces turned away darker).
+  // The face's fill: its texture, lit (the faces turned away darker);
+  // blended for the glass, opaque in the Plain style (mitcad#4774).
   occ::handle<Graphic3d_AspectFillArea3d> faceAspect(V3d_TypeOfOrientation side) {
     const TCollection_AsciiString label = BoxSideLabel(side);
-    const std::string key =
-        std::string(m_dark ? "dark/" : "light/") + std::to_string(m_labelHeight) + "/" + label.ToCString();
+    const std::string key = std::string(m_dark ? "dark/" : "light/") +
+                            cubeStyleId(m_style).toStdString() + "/" + std::to_string(m_labelHeight) + "/" +
+                            label.ToCString();
     auto found = m_textures.find(key);
     if (found == m_textures.end()) {
       const QString name = QString::fromUtf8(label.ToCString());
-      const QImage image = faceImage(name, glassFor(m_dark), m_labelHeight);
+      const QImage image = faceImage(name, m_dark, m_style, m_labelHeight);
       found = m_textures.emplace(key, textureOf(image)).first;
       logFaceTexture(name);
     }
     occ::handle<Graphic3d_AspectFillArea3d> aspect =
-        litAspect(Quantity_Color(Quantity_NOC_WHITE), 0.95, 0.72, 0.0);
+        litAspect(Quantity_Color(Quantity_NOC_WHITE), kFaceAmbient, kFaceDiffuse, 0.0);
     aspect->SetTextureSet(new Graphic3d_TextureSet(found->second));
     aspect->SetTextureMapOn(true);
-    aspect->SetAlphaMode(Graphic3d_AlphaMode_Blend);
+    aspect->SetAlphaMode(m_style == CubeStyle::Plain ? Graphic3d_AlphaMode_Opaque : Graphic3d_AlphaMode_Blend);
     return aspect;
   }
 
@@ -618,7 +662,8 @@ private:
   gp_Dir m_toEye = gp::DZ();  // from the cube towards the eye
   occ::handle<Graphic3d_AspectFillArea3d> m_bevelAspect;
   int m_labelHeight = 100; // the names' height in percent (mitcad#3131)
-  std::map<std::string, occ::handle<Graphic3d_Texture2D>> m_textures; // by glass, height and name
+  CubeStyle m_style = CubeStyle::Glass; // mitcad#4774
+  std::map<std::string, occ::handle<Graphic3d_Texture2D>> m_textures; // by glass, style, height and name
   ViewCubeFit m_fit; // frames a click's turn (mitcad#2684)
 };
 
@@ -715,6 +760,11 @@ bool setViewCubeLabelHeight(AIS_ViewCube& cube, int percent) {
   return glass != nullptr && glass->setLabelHeight(percent);
 }
 
+bool setViewCubeStyle(AIS_ViewCube& cube, CubeStyle style) {
+  auto* glass = dynamic_cast<GlassViewCube*>(&cube);
+  return glass != nullptr && glass->setStyle(style);
+}
+
 void setViewCubeFit(AIS_ViewCube& cube, ViewCubeFit fit) {
   if (auto* glass = dynamic_cast<GlassViewCube*>(&cube)) {
     glass->setFit(std::move(fit));
@@ -757,6 +807,81 @@ void ViewCubeHomeButton::mouseMoveEvent(QMouseEvent* event) {
     update();
   }
   QToolButton::mouseMoveEvent(event);
+}
+
+void ViewCubeHomeButton::setMenuRequest(MenuRequest request) {
+  m_menuRequest = std::move(request);
+}
+
+bool ViewCubeHomeButton::isMenuKey(const QKeyEvent* event) {
+  return event->key() == Qt::Key_Menu || (event->key() == Qt::Key_F10 && event->modifiers() == Qt::ShiftModifier);
+}
+
+void ViewCubeHomeButton::requestMenu(const QPoint& global, bool keyboard) {
+  if (m_menuRequest) {
+    m_menuRequest(global, keyboard);
+  }
+}
+
+bool ViewCubeHomeButton::event(QEvent* event) {
+  // The menu's keys are the button's before any shortcut takes them.
+  if (m_menuRequest && event->type() == QEvent::ShortcutOverride && isMenuKey(static_cast<QKeyEvent*>(event))) {
+    event->accept();
+    return true;
+  }
+  return QToolButton::event(event);
+}
+
+void ViewCubeHomeButton::mousePressEvent(QMouseEvent* event) {
+  if (m_menuRequest && event->button() == Qt::RightButton) {
+    // Kept from the view beneath: its own right-click menu and its right
+    // button's drag (a QToolButton passes the right button on).
+    event->accept();
+    m_rightPressed = true;
+    return;
+  }
+  QToolButton::mousePressEvent(event);
+}
+
+void ViewCubeHomeButton::mouseReleaseEvent(QMouseEvent* event) {
+  if (m_menuRequest && event->button() == Qt::RightButton) {
+    event->accept();
+    const bool pressed = m_rightPressed;
+    m_rightPressed = false;
+    // A press elsewhere, or a release off the button, opens nothing.
+    if (pressed && rect().contains(event->position().toPoint())) {
+      requestMenu(event->globalPosition().toPoint(), false);
+    }
+    return;
+  }
+  QToolButton::mouseReleaseEvent(event);
+}
+
+void ViewCubeHomeButton::keyPressEvent(QKeyEvent* event) {
+  if (m_menuRequest && isMenuKey(event)) {
+    event->accept();
+    if (!event->isAutoRepeat()) {
+      m_keyMenu = true;
+      QTimer::singleShot(0, this, [this] { m_keyMenu = false; });
+      requestMenu(mapToGlobal(rect().bottomLeft()), true);
+    }
+    return;
+  }
+  QToolButton::keyPressEvent(event);
+}
+
+void ViewCubeHomeButton::contextMenuEvent(QContextMenuEvent* event) {
+  if (!m_menuRequest) {
+    QToolButton::contextMenuEvent(event); // on to the view, as before
+    return;
+  }
+  event->accept();
+  // The mouse's menu opens on the right button's release above (an
+  // accepted press and release make no context menu event of their own);
+  // a keyboard's opens here unless its key has opened it already.
+  if (event->reason() != QContextMenuEvent::Mouse && !m_keyMenu) {
+    requestMenu(mapToGlobal(rect().bottomLeft()), true);
+  }
 }
 
 void ViewCubeHomeButton::paintEvent(QPaintEvent* /*event*/) {

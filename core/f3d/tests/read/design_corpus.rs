@@ -353,6 +353,12 @@ const DECODER_ONLY: &[&str] = &[
     ".timeline.items[].detail.itemToRemove",
     // The deleted plane's geometry (see IGNORED).
     ".timeline.items[].detail.referencePlane.geometry",
+    // The face a sketch is drawn on, by its names and as the history has it
+    // (mitcad#4081); the reference decoder named it a face without them.
+    ".timeline.items[].detail.referencePlane.objectType",
+    ".timeline.items[].detail.referencePlane._f3d",
+    ".timeline.items[].detail.referencePlane.point_on_face",
+    ".timeline.items[].detail.referencePlane.normal_at_point",
     ".timeline.items[].detail.referencePlane.name",
     ".timeline.items[].detail.referencePlane.origin",
     ".timeline.items[].detail.referencePlane.timeline_index",
@@ -635,6 +641,11 @@ const DECODER_ONLY: &[&str] = &[
     // reference decoder did not read.
     ".timeline.items[]._f3d.ops",
     ".timeline.items[].detail._f3d_side_faces",
+    // An angular dimension's stored measurement and a tangency relation's
+    // end and direction bytes (mitcad#4377, mitcad#4395), which the
+    // reference decoder did not read.
+    ".timeline.items[].detail.dimensions[]._f3d.angular",
+    ".timeline.items[].detail.constraints[]._f3d.tangency",
 ];
 
 /// Fields this decoder fills where the reference decoder has an empty

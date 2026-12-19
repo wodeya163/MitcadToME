@@ -19,6 +19,7 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -48,8 +49,10 @@
 #include "framework/Command.hpp"
 #include "framework/CommandRegistry.hpp"
 #include "framework/DebugLog.hpp"
+#include "framework/DisplayPlatform.hpp"
 #include "framework/Dialogs.hpp"
 #include "framework/HangWatchdog.hpp"
+#include "framework/OutsideProgram.hpp"
 #include "framework/PaintWatch.hpp"
 #include "framework/SessionLog.hpp"
 #include "framework/TestSync.hpp"
@@ -63,6 +66,7 @@
 #include "render/RenderWorkerChoice.hpp"
 #include "render/RenderWorkerFailure.hpp"
 #include "webbrowser/BrowserDiagnostics.hpp"
+#include "webbrowser/BrowserModuleLoad.hpp"
 
 // The Rust panic hook's sink (core/ffi/src/panic_note.rs).
 extern "C" void mitcad_set_panic_sink(void (*sink)(const char* message, std::size_t length));
@@ -85,6 +89,48 @@ bool g_offerEarlier = true;
 constexpr int kRegionSettleMs = 200;
 
 void notePanic(const char* message, std::size_t length) { crash::noteMessage(message, length); }
+
+// The web browser component's state into the crash handler as the module
+// publishes it (mitcad#5139): a crash inside the browser's runtime then
+// says what the browser was doing. The module sets the application
+// object's property; its change reaches the application's own event
+// filters.
+class BrowserStateWatch : public QObject {
+public:
+  using QObject::QObject;
+
+  bool eventFilter(QObject* watched, QEvent* event) override {
+    if (event->type() == QEvent::DynamicPropertyChange && watched == QCoreApplication::instance() &&
+        static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName() ==
+            QByteArray(browserdiag::kStateProperty)) {
+      const QStringList lines = browserdiag::componentBrowserDiagnostics(watched);
+      crash::setBrowser(lines.join(QStringLiteral(" | ")).toUtf8().constData());
+    }
+    return QObject::eventFilter(watched, event);
+  }
+};
+
+// CEF's log in the browsing profile (CefEngine.cpp): its last whole lines
+// (at most 64 KB) and when it last changed (seconds since 1970; 0: no
+// log), for the report of a crash inside the browser's runtime.
+qint64 readBrowserLog(QByteArray* tail) {
+  QFile file(QDir(browserProfileFolder()).filePath(QStringLiteral("cef.log")));
+  if (!file.open(QIODevice::ReadOnly)) {
+    return 0;
+  }
+  constexpr qint64 kTail = 64 * 1024;
+  const qint64 start = std::max<qint64>(0, file.size() - kTail);
+  if (!file.seek(start)) {
+    return 0;
+  }
+  *tail = file.read(kTail);
+  if (start > 0) {
+    // Begun inside a line: from the next one.
+    const qsizetype end = tail->indexOf('\n');
+    *tail = end < 0 ? QByteArray() : tail->mid(end + 1);
+  }
+  return std::max<qint64>(1, QFileInfo(file.fileName()).lastModified().toSecsSinceEpoch());
+}
 
 QString processLabel(const QString& process) {
   if (process == QStringLiteral("import-worker")) {
@@ -159,6 +205,8 @@ QString ReportCenter::crashDirectory() {
 void ReportCenter::prepareCrashReports() {
   const QString directory = crashDirectory();
   QDir().mkpath(directory);
+  // MitCad's own variables, not passed to outside programs (mitcad#4099).
+  keepUserValue("MITCAD_CRASH_DIR");
 #ifdef _WIN32
   crash::setDirectory(QDir::toNativeSeparators(directory).toUtf8().constData());
   // The workers inherit the folder and whose they are (wide, for folders
@@ -168,7 +216,7 @@ void ReportCenter::prepareCrashReports() {
   crash::setDirectory(QFile::encodeName(directory).constData());
   qputenv("MITCAD_CRASH_DIR", QFile::encodeName(directory));
 #endif
-  qputenv("MITCAD_CRASH_PARENT", QByteArray::number(QCoreApplication::applicationPid()));
+  setOwnVariable("MITCAD_CRASH_PARENT", QByteArray::number(QCoreApplication::applicationPid()));
   // Windows minidumps beside the session logs (mitcad#1896), the workers'
   // too.
   const QString dumps = DebugLog::defaultFolder();
@@ -180,6 +228,12 @@ void ReportCenter::prepareCrashReports() {
   crash::setDumpDirectory(QFile::encodeName(dumps).constData());
 #endif
   notePanics();
+  // The web browser component's state for a crash's report (mitcad#5139).
+  static bool watching = false;
+  if (!watching && QCoreApplication::instance() != nullptr) {
+    watching = true;
+    QCoreApplication::instance()->installEventFilter(new BrowserStateWatch(QCoreApplication::instance()));
+  }
 }
 
 void ReportCenter::notePanics() { mitcad_set_panic_sink(&notePanic); }
@@ -201,6 +255,10 @@ void ReportCenter::registerCommands(CommandRegistry& registry) {
                        QStringLiteral("tweak"), QStringLiteral("feature"), QStringLiteral("problem"),
                        QStringLiteral("feedback"), QStringLiteral("question")};
   feedback.duringCommands = true;
+  // Also while the model computes (mitcad#4673): the form, the screenshot
+  // and the logs read nothing of the design; the design itself is taken
+  // once the computation ends (previewAndSend).
+  feedback.whileModelBusy = true;
   feedback.run = [this] { sendFeedback(); };
   registry.add(feedback);
 
@@ -258,6 +316,7 @@ void ReportCenter::registerCommands(CommandRegistry& registry) {
                      QStringLiteral("screenshot"), QStringLiteral("region"), QStringLiteral("area"),
                      QStringLiteral("snip"),       QStringLiteral("problem"), QStringLiteral("feedback")};
   region.duringCommands = true;
+  region.whileModelBusy = true; // as Send Feedback (mitcad#4673)
   region.run = [this] { sendFeedbackOnRegion(); };
   registry.add(region);
 }
@@ -294,9 +353,9 @@ void ReportCenter::startUp() {
       crash::crashNow();
     });
   } else if (crash::testCrashRequested("app-exception")) {
-    // An exception out of a slot (mitcad#773): the report names its type
-    // and message.
-    QTimer::singleShot(500, this, [] {
+    // Exercise an uncaught exception (mitcad#773). A noexcept slot keeps it
+    // from reaching Application::notify's recoverable event boundary.
+    QTimer::singleShot(500, this, []() noexcept {
       qInfo().noquote() << QStringLiteral("Throwing for a test (MITCAD_TEST_CRASH=app-exception)");
       crash::throwNow();
     });
@@ -325,7 +384,7 @@ void ReportCenter::setGraphics(const QString& renderer, const QString& version) 
 
 QString ReportCenter::recentActions() const { return m_actions.join(QLatin1Char('\n')); }
 
-QString ReportCenter::diagnostics() const {
+QString ReportCenter::diagnostics(const report::CrashReport* crash) const {
   QStringList lines;
   lines << QStringLiteral("MitCad %1").arg(QApplication::applicationVersion());
   lines << QStringLiteral("System: %1 (%2 %3, %4)")
@@ -336,6 +395,13 @@ QString ReportCenter::diagnostics() const {
   lines << QStringLiteral("Graphics: %1%2")
                .arg(m_renderer.isEmpty() ? QStringLiteral("not known yet") : m_renderer,
                     m_glVersion.isEmpty() ? QString() : QStringLiteral(", OpenGL ") + m_glVersion);
+  // Which platform Qt ran on (Linux: native Wayland, or X11 and its OpenGL
+  // integration; mitcad#4344), a crash's as the crashed run wrote it.
+  if (const QString display = report::displayPlatformDiagnosticsLine(
+          displayPlatformLine(), crash != nullptr, crash != nullptr ? crash->display : QString());
+      !display.isEmpty()) {
+    lines << display;
+  }
   // The worker as shipped or the user's own (mitcad#1332), without its path.
   lines << QStringLiteral("Rendered view: render device setting %1, %2 render worker")
                .arg(render::renderDeviceChoice(),
@@ -362,6 +428,14 @@ QString ReportCenter::diagnostics() const {
   // Component from Web's browser when the window was used this run (mitcad#1906):
   // how it draws WebGL, the GPU process's failures, the pages' last errors.
   lines << browserdiag::componentBrowserDiagnostics(QCoreApplication::instance());
+  // A crash's: the browser as the crashed run recorded it, and for a crash
+  // inside the browser's runtime the end of CEF's log, where Chromium
+  // writes the check that failed (mitcad#5139).
+  if (crash != nullptr) {
+    QByteArray tail;
+    const qint64 changed = report::crashInBrowserRuntime(crash->stack) ? readBrowserLog(&tail) : 0;
+    lines << report::crashBrowserDiagnostics(*crash, tail, changed);
+  }
   return lines.join(QLatin1Char('\n'));
 }
 
@@ -404,14 +478,10 @@ void ReportCenter::refreshFeedbackForm() {
     qInfo().noquote() << QStringLiteral("Send Feedback: the form keeps its draft for the account signed in now");
   }
   m_feedbackAccount = account;
-  // The new account's policy (its organisation's), asked while the form is
-  // filled; the preview asks it again in any case.
-  if (cloudOn()) {
-    m_cloudPolicyAsked = false;
-    m_cloudPolicy = QJsonObject();
-    loadCloudPolicy();
-  }
-  m_feedbackForm->setCloud(feedbackCloud());
+  const report::FeedbackCloud cloud = feedbackCloud();
+  resetCloudPolicy();
+  loadCloudPolicy(static_cast<bool>(cloud.withoutAccount));
+  m_feedbackForm->setCloud(cloud);
 }
 
 void ReportCenter::showFeedbackForm(const QImage& screenshot, report::FeedbackStart start, bool screenshotEmpty) {
@@ -423,12 +493,12 @@ void ReportCenter::showFeedbackForm(const QImage& screenshot, report::FeedbackSt
   }
   m_feedbackAccount = cloudEnabled() ? cloudAccount() : QString();
   const bool designOpen = m_host.designOpen && m_host.designOpen();
+  // The file the open design was imported from (mitcad#4670), as the form
+  // shows it.
+  const report::ImportedFile imported =
+      designOpen && m_host.importedFile ? m_host.importedFile() : report::ImportedFile();
   m_withoutAccount = false;
-  // MitCad Cloud (mitcad#1961): its policy asked while the form is filled.
-  if (cloudOn()) {
-    loadCloudPolicy();
-  }
-  const auto preview = [this](const report::Feedback& feedback) {
+  const auto preview = [this, imported](const report::Feedback& feedback) {
     report::Report report;
     report.kind = feedback.kind;
     const QString summary = feedback.summary.isEmpty() ? tr("Feedback") : feedback.summary;
@@ -455,7 +525,8 @@ void ReportCenter::showFeedbackForm(const QImage& screenshot, report::FeedbackSt
     // preview once that is cancelled.
     m_feedbackPreviewing = true;
     const bool sent = previewAndSend(report, feedback.screenshot, m_feedbackForm.data(), feedback.includeDesign,
-                                     feedback.includeLogs, feedback.files, feedback.screenshotPrivate);
+                                     feedback.includeLogs, feedback.files, feedback.screenshotPrivate,
+                                     feedback.includeImported ? imported.path : QString());
     m_feedbackPreviewing = false;
     if (!sent) {
       refreshFeedbackForm();
@@ -463,11 +534,15 @@ void ReportCenter::showFeedbackForm(const QImage& screenshot, report::FeedbackSt
     return sent;
   };
   const report::FeedbackCloud cloud = feedbackCloud();
+  // Read the current limit while the form is filled (mitcad#5194).
+  resetCloudPolicy();
+  loadCloudPolicy(static_cast<bool>(cloud.withoutAccount));
   // Not modal (mitcad#2626): the window, and the chat's panel or card in
   // either layout, take input while the form is open, so that Refine with
   // AI's conversation runs beside it. The preview and the questions it
   // opens are modal as before.
   auto* dialog = new report::FeedbackDialog(screenshot, designOpen, preview, &m_window, cloud, start);
+  dialog->setImportedFile(imported);
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   dialog->setModal(false);
   m_feedbackForm = dialog;
@@ -518,8 +593,8 @@ void ReportCenter::showFeedbackForm(const QImage& screenshot, report::FeedbackSt
 report::FeedbackCloud ReportCenter::feedbackCloud() {
   report::FeedbackCloud cloud;
   // MitCad Cloud off (mitcad#2322): Sign In… and Send Without an Account
-  // are the one-time connection that turns it on and accepts its terms;
-  // nothing reaches the service before one of them is pressed.
+  // are the one-time connection that turns it on and accepts its terms.
+  // The form can read the public report limit without connecting.
   const bool enabled = cloudEnabled();
   // Not available (mitcad#2988): the public issue list only, no offer of
   // the cloud (cloudEnabled() is false, so nothing below reaches it).
@@ -545,8 +620,7 @@ report::FeedbackCloud ReportCenter::feedbackCloud() {
       refreshFeedbackForm();
     };
   }
-  // Without an account (mitcad-cloud#36): nothing reaches the service
-  // before the first Send.
+  // Without an account (mitcad-cloud#36): register only on the first Send.
   if (cloud.available && !cloudOn() && m_cloud.registerInstallation && m_cloud.run && m_cloud.service) {
     cloud.withoutAccount = [this] { m_withoutAccount = true; };
   }
@@ -773,7 +847,7 @@ QString ReportCenter::reportsFolder() {
 
 bool ReportCenter::previewAndSend(const report::Report& report, const QImage& screenshot, QWidget* parent,
                                   bool includeDesign, bool includeLogs, const QStringList& files,
-                                  bool screenshotPrivate) {
+                                  bool screenshotPrivate, const QString& importedFile) {
   // Signed in to MitCad Cloud (mitcad#1961), or without an account
   // (mitcad-cloud#36): the report goes there.
   const bool toCloud = cloudRoute();
@@ -807,7 +881,16 @@ bool ReportCenter::previewAndSend(const report::Report& report, const QImage& sc
   // Include the design (mitcad#1795): the zip made now, for its size;
   // Send makes it again with the report as sent.
   report::DesignZip design;
-  if (includeDesign) {
+  if (includeDesign && m_host.busy && m_host.busy()) {
+    // The design is the model's job's while it computes (mitcad#4673: a
+    // preview that did not end): not read; the report goes without it, or
+    // takes it once the computation has ended. (The zip's name, for the
+    // preview's Design section, which says why there is none.)
+    design.path = QDir(reportsFolder()).filePath(report::designZipName(masked.title, QDateTime::currentDateTime()));
+    design.error = tr("the design is still being computed; send the report without it, or preview the report "
+                      "again once the computation has ended");
+    qInfo().noquote() << QStringLiteral("Report design zip not made: the model computes");
+  } else if (includeDesign) {
     const QString folder = reportsFolder();
     QDir().mkpath(folder);
     design.path = QDir(folder).filePath(report::designZipName(masked.title, QDateTime::currentDateTime()));
@@ -822,10 +905,12 @@ bool ReportCenter::previewAndSend(const report::Report& report, const QImage& sc
     }
     // To MitCad Cloud the screenshot and the logs go as parts of their
     // own, each with its visibility: the zip holds the design and the report.
+    // To the issue list the imported file goes into the zip (mitcad#4670),
+    // its size counted in the zip's.
     design = toCloud ? writeDesignZip(design.path, report::reportBody(named, QApplication::applicationVersion()),
                                       QString(), QStringList(), false)
                      : writeDesignZip(design.path, report::reportBody(named, QApplication::applicationVersion()),
-                                      shotFile, sessionLogs);
+                                      shotFile, sessionLogs, true, importedFile);
   }
   report::CloudPreview cloud = toCloud ? cloudPreview(files) : report::CloudPreview();
   // A region's screenshot is for the developers only (mitcad#2616): its
@@ -833,10 +918,13 @@ bool ReportCenter::previewAndSend(const report::Report& report, const QImage& sc
   if (toCloud && screenshotPrivate && cloud.organisation.isEmpty()) {
     cloud.publicByDefault.insert(QStringLiteral("screenshot"), false);
   }
-  report::ReportPreviewDialog dialog(masked, screenshot, destination, parent, logFile, design, sessionLogs, cloud);
+  report::ReportPreviewDialog dialog(masked, screenshot, destination, parent, logFile, design, sessionLogs, cloud,
+                                     importedFile);
   prepareModal(&dialog);
   const bool sent = execDialog(&dialog) == QDialog::Accepted;
   const bool withDesign = sent && dialog.designIncluded();
+  // The imported file still included at Send (mitcad#4670), and still there.
+  const QString withImported = sent ? dialog.importedFile() : QString();
   if (!design.path.isEmpty() && design.error.isEmpty() && !withDesign) {
     // Made for the preview only.
     QFile::remove(design.path);
@@ -848,17 +936,18 @@ bool ReportCenter::previewAndSend(const report::Report& report, const QImage& sc
   }
   if (toCloud) {
     deliverToCloud(dialog.report(), dialog.screenshot(), parent, dialog.logFile(),
-                   withDesign ? design.path : QString(), dialog.sessionLogs(), dialog.addedFiles(), dialog);
+                   withDesign ? design.path : QString(), dialog.sessionLogs(), dialog.addedFiles(), dialog,
+                   withImported);
     return true;
   }
   deliver(dialog.report(), dialog.screenshot(), parent, dialog.logFile(), withDesign ? design.path : QString(),
-          dialog.sessionLogs());
+          dialog.sessionLogs(), withImported);
   return true;
 }
 
 report::DesignZip ReportCenter::writeDesignZip(const QString& path, const QString& markdown,
                                                const QString& screenshotFile, const QStringList& sessionLogs,
-                                               bool withRunLog) const {
+                                               bool withRunLog, const QString& importedFile) const {
   report::DesignZip zip;
   zip.path = path;
   if (!m_host.query) {
@@ -912,6 +1001,11 @@ report::DesignZip ReportCenter::writeDesignZip(const QString& path, const QStrin
     const QString name = QStringLiteral("mitcad-report/logs/") + QFileInfo(log).fileName();
     extra.append(QJsonObject{{QStringLiteral("name"), name}, {QStringLiteral("path"), log}});
   }
+  // The file the design was imported from (mitcad#4670), byte for byte.
+  if (!importedFile.isEmpty()) {
+    extra.append(QJsonObject{{QStringLiteral("name"), report::importedFileZipName(importedFile)},
+                             {QStringLiteral("path"), importedFile}});
+  }
   QJsonObject request{{QStringLiteral("query"), QStringLiteral("design_package")},
                       {QStringLiteral("zip"), path},
                       {QStringLiteral("extra"), extra}};
@@ -930,7 +1024,12 @@ report::DesignZip ReportCenter::writeDesignZip(const QString& path, const QStrin
     zip.size = answer.value(QStringLiteral("size")).toInteger();
     QStringList files;
     for (const QJsonValue& name : answer.value(QStringLiteral("files")).toArray()) {
-      files << name.toString();
+      // The imported file by its kind (mitcad#4670), as masking writes a
+      // path: its name is the user's.
+      const QString entry = name.toString();
+      files << (!importedFile.isEmpty() && entry == report::importedFileZipName(importedFile)
+                    ? QStringLiteral("mitcad-report/imported/<file>.%1").arg(QFileInfo(importedFile).suffix())
+                    : entry);
     }
     qInfo().noquote() << QStringLiteral("Report design zip: %1, %2 bytes; files %3")
                              .arg(path)
@@ -953,7 +1052,8 @@ report::DesignZip ReportCenter::writeDesignZip(const QString& path, const QStrin
 }
 
 void ReportCenter::deliver(const report::Report& sent, const QImage& screenshot, QWidget* parent,
-                           const QString& logFile, const QString& designZip, const QStringList& sessionLogs) {
+                           const QString& logFile, const QString& designZip, const QStringList& sessionLogs,
+                           const QString& importedFile) {
   report::Report report = sent;
   // The screenshot's file first: the design's zip takes it.
   QString shotPath;
@@ -973,7 +1073,7 @@ void ReportCenter::deliver(const report::Report& sent, const QImage& screenshot,
   if (!designZip.isEmpty()) {
     report.designZip = QFileInfo(designZip).fileName();
     zip = writeDesignZip(designZip, report::reportBody(report, QApplication::applicationVersion()), shotPath,
-                         sessionLogs);
+                         sessionLogs, true, importedFile);
     if (!zip.error.isEmpty()) {
       report.designZip.clear();
     }
@@ -1032,6 +1132,41 @@ void ReportCenter::deliver(const report::Report& sent, const QImage& screenshot,
     }
   } else if (!sessionLogs.isEmpty()) {
     qInfo().noquote() << QStringLiteral("Report session logs: in the design zip");
+  }
+  // The imported file (mitcad#4670): in the design's zip when it was made,
+  // else copied as it is into a folder of its own, opened in the file
+  // manager. Logged by its kind and size, never its name.
+  if (!importedFile.isEmpty() && (designZip.isEmpty() || !zip.error.isEmpty())) {
+    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    const QString folder = QDir(reportsFolder()).filePath(QStringLiteral("imported-%1").arg(stamp));
+    QDir().mkpath(folder);
+    const QString target = QDir(folder).filePath(QFileInfo(importedFile).fileName());
+    if (QFile::copy(importedFile, target)) {
+      const qint64 size = QFileInfo(target).size();
+      const bool overLimit = size > report::attachmentLimit();
+      qInfo().noquote() << QStringLiteral("Report imported file: copied, .%1 file, %2 bytes%3")
+                               .arg(QFileInfo(importedFile).suffix().toLower())
+                               .arg(size)
+                               .arg(overLimit ? QStringLiteral(", over the attachment limit: to be e-mailed")
+                                              : QString());
+      openExternalUrl(QUrl::fromLocalFile(folder));
+      const QString note =
+          (overLimit ? tr("The imported file is copied to %1, open in your file manager. It is larger than "
+                          "the 25 MB an issue takes: e-mail it to %2 and write its name in the issue.")
+                     : tr("The imported file is copied to %1, open in your file manager: drag it into the "
+                          "form to attach it, or e-mail it to %2 and write its name in the issue."))
+              .arg(QDir::toNativeSeparators(folder), QString::fromLatin1(report::kTestFileAddress));
+      // The note names the folder, not the file (mitcad#5115's test reads it).
+      qInfo().noquote() << QStringLiteral("Report imported file note: %1").arg(note);
+      notes << note;
+    } else {
+      qWarning().noquote() << QStringLiteral("Report imported file: not copied");
+      notes << tr("Could not copy the imported file: it can no longer be read.");
+    }
+  } else if (!importedFile.isEmpty()) {
+    qInfo().noquote() << QStringLiteral("Report imported file: in the design zip, .%1 file, %2 bytes")
+                             .arg(QFileInfo(importedFile).suffix().toLower())
+                             .arg(QFileInfo(importedFile).size());
   }
   if (!designZip.isEmpty()) {
     if (!zip.error.isEmpty()) {
@@ -1219,8 +1354,8 @@ report::Report ReportCenter::crashReport(const report::CrashReport& crash, int e
   }
   report.sections << report::Section{QStringLiteral("actions"), QStringLiteral("Recent actions"),
                                      actions.join(QLatin1Char('\n')), true, true, true};
-  report.sections << report::Section{QStringLiteral("diagnostics"), QStringLiteral("Diagnostics"), diagnostics(),
-                                     true, true, true};
+  report.sections << report::Section{QStringLiteral("diagnostics"), QStringLiteral("Diagnostics"),
+                                     diagnostics(&crash), true, true, true};
   return report;
 }
 

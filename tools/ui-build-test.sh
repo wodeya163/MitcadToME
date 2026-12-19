@@ -167,7 +167,7 @@ design() { # design FILE: the script on stdin saved as a design
   {"cmd": "add_parameter", "name": "H", "expression": "100 mm"},
   {"cmd": "add_parameter", "name": "t", "expression": "3 mm"},\n'
   # Centred on its XY origin: width along X, height along Y, thickness
-  # along Z (commands.md, "Joints BUILD makes"). A box's corner takes
+  # along Z (reference/core.md, "Joints BUILD makes"). A box's corner takes
   # numbers only: the box from the origin (F1), moved back by half its
   # width and height (F2), so that W and H still size it about the origin.
   block 0 0 0 | tail -n +2 | sed 's/"length": 0, "width": 0, "height": 0/"length": "W", "width": "H", "height": "t"/'
@@ -494,7 +494,7 @@ echo "--- 1. The BUILD tab"
 ui_expect_log "Ribbon tab BUILD at" "the BUILD tab beside SOLID"
 ui_mark
 ui_step "the BUILD tab"                    ui_click_tab "BUILD"
-ui_expect_new "Ribbon BUILD/PROFILE at" "its PROFILE group"
+ui_expect_new "Ribbon BUILD/PLACE at" "its PLACE group"
 ui_expect_new "Ribbon BUILD/OUTPUT at" "its OUTPUT group"
 
 echo "--- 2. The first profiles of a new design, Component1 active"

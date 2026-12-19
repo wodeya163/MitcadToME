@@ -222,6 +222,22 @@ const Allowed kAllowed[] = {
     {"faceops.cpp", "\", through removed face \"",
      "own_thickness_shell(): the faces, depth and point of a wall reaching through an opening, for the detail of "
      "placed_error() below (mitcad#2914)"},
+    {"faceops.cpp", "offset_trace(\"face \" + std::to_string(f)",
+     "trace_offset(): the offset of faces' developer trace on stderr with MITCAD_IMPORT_TRACE (mitcad#4443), not a "
+     "user text"},
+    {"faceops.cpp", "beyond = \"face \" + std::to_string(g)",
+     "trace_offset(): the face beyond an edge in the offset's developer trace (mitcad#4443), not a user text"},
+    {"faceops.cpp", "offset_trace(\"  edge \"",
+     "trace_offset(): an edge of a moved face in the offset's developer trace (mitcad#4443), not a user text"},
+    {"moved_seams.cpp", "about = \"face \" + std::to_string(f)",
+     "edges_near_seam(): a face looked at in the seam move's developer trace, printed by the Shell with "
+     "MITCAD_SHELL_TRACE (mitcad#4662), not a user text"},
+    {"node_dressup.cpp", "\"%s%.4g mm3 in %.4g x %.4g x %.4g mm\"",
+     "solids_traced(): a solid's volume and box size in the tube nodes' developer trace on stderr with "
+     "MITCAD_DRESSUP_TRACE (mitcad#5074), not a point and not a user text"},
+    {"blend.cpp", "trace_line(\"conic re-cut: edge \"",
+     "trace_invalid_recut(): an edge of a re-cut that did not check valid in the dressups' developer trace "
+     "(MITCAD_DRESSUP_TRACE, mitcad#5074, collected for tests mitcad#5148), not a user text"},
 };
 
 bool allowed(const std::string& file, const std::string& text) {

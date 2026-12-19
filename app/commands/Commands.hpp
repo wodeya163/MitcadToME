@@ -28,6 +28,7 @@ struct CommandDef;
 
 namespace sketch {
 class SketchController;
+class Sketch3dController;
 }
 
 // The SOLID tab's CREATE group (U4), in menu order: Create Sketch (the
@@ -74,9 +75,10 @@ QStringList sketchConstraintCommands();
 void registerSheetMetalCommands(CommandRegistry& registry, const CommandContext& context,
                                 const CommandDef& editRules, const CommandDef& showFlat);
 
-// The BUILD tab (mitcad#375, BuildCommands.cpp): PROFILE (Profile, Panel,
-// Linear Component), TIMBER (Timber, Wall, Floor / Roof; mitcad#520), CONNECT
-// (Connector, Fasteners, Swap Fastener), MODIFY (Length, Ends, Flip, Rotate
+// The BUILD tab (mitcad#375, BuildCommands.cpp): PLACE (Profile, Panel,
+// Casework, Linear Component, Gear Drive, Mount Component; mitcad#4609),
+// TIMBER (Timber, Wall, Floor / Roof; mitcad#520), CONNECT (Connector,
+// Fasteners, Wood Joint, Weld, Swap Fastener), MODIFY (Length, Ends, Flip, Rotate
 // 90 deg, Spacing Set, Timber Frame), OUTPUT (Cut List, Parts List). `host` runs their model
 // commands; the lists' dialogs open over `window` with the design's name.
 void registerBuildCommands(CommandRegistry& registry, const CommandContext& context, DocumentHost& host,
@@ -207,5 +209,27 @@ void registerSheetProcessCommands(CommandRegistry& registry, const CommandContex
 // reference on the sketch's plane traced into sketch curves, whole, in a
 // region, along a magnetic path or along a brushed corridor.
 void registerTraceImageCommands(CommandRegistry& registry, sketch::SketchController& controller);
+
+// Mirror, Rectangular Pattern and Circular Pattern in a 3D sketch
+// (mitcad#4707, Sketch3dPatternCommands.cpp): the panels the SKETCH tab's
+// Mirror and patterns open while a 3D sketch is edited (MainWindow::
+// sketch3dPatternCommand), kept out of the UI themselves (hiddenInUi).
+// `controller` gives the 3D sketch's controller, made after the commands.
+inline const char* const kSketch3dMirrorCommand = "sketch.mirror_3d";
+inline const char* const kSketch3dRectangularPatternCommand = "sketch.rectangular_pattern_3d";
+inline const char* const kSketch3dCircularPatternCommand = "sketch.circular_pattern_3d";
+void registerSketch3dPatternCommands(CommandRegistry& registry,
+                                     std::function<sketch::Sketch3dController*()> controller);
+
+// Edit Pattern of a 3D sketch's Mirror or pattern (mitcad#5038, registered
+// with the panels above): the same panel with the pattern's stored inputs,
+// opened from the context menu of one of its originals or copies, and
+// `sketch3d.edit_pattern` on OK. sketch3dEditPatternCommand gives the
+// panel for a pattern's `type` (mirror, rectangular,
+// circular); null for another.
+inline const char* const kSketch3dEditMirrorCommand = "sketch.edit_mirror_3d";
+inline const char* const kSketch3dEditRectangularPatternCommand = "sketch.edit_rectangular_pattern_3d";
+inline const char* const kSketch3dEditCircularPatternCommand = "sketch.edit_circular_pattern_3d";
+const char* sketch3dEditPatternCommand(const QString& type);
 
 } // namespace mitcad

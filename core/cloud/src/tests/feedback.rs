@@ -55,6 +55,41 @@ fn send(fake: &FakeService, outbox: &Path, report: Value, attachments: Value) ->
 }
 
 #[test]
+fn the_public_policy_needs_no_identity_or_token() {
+    let fake = FakeService::start(seeded());
+    control(
+        &fake,
+        "feedback-policy",
+        &json!({"organisation": "Example Machines", "forced": true, "max_report_bytes": 50_000_000}),
+    );
+    let query = json!({
+        "cmd": "feedback_policy", "service": fake.address, "without_account": true
+    });
+    let public = ok(query.clone());
+    assert_eq!(public["policy"]["max_report_bytes"], 50_000_000);
+    assert_eq!(public["policy"]["organisation_name"], Value::Null);
+    assert_eq!(public["policy"]["defaults"]["text"], "public");
+    let session = ok(json!({"cmd": "session", "service": fake.address}));
+    assert_eq!(session["signed_in"], false);
+
+    // A dropped connection yields the failure the preview uses to fall
+    // back to the default limit.
+    control(&fake, "offline", &json!({"offline": true}));
+    let offline = cmd(query.clone());
+    assert_eq!(offline["error"]["class"], "network");
+    assert_eq!(offline["policy"], Value::Null);
+    control(&fake, "offline", &json!({"offline": false}));
+
+    // An ordinary session would get the organisation's policy if the
+    // public request carried its token.
+    sign_in(&fake);
+    assert_eq!(ok(query)["policy"], public["policy"]);
+    let member = ok(json!({"cmd": "feedback_policy", "service": fake.address}));
+    assert_eq!(member["policy"]["organisation_name"], "Example Machines");
+    assert_eq!(member["policy"]["forced_private"], true);
+}
+
+#[test]
 fn the_policy_preselects_by_organisation() {
     let fake = FakeService::start(seeded());
     sign_in(&fake);
@@ -67,7 +102,8 @@ fn the_policy_preselects_by_organisation() {
     for section in ["screenshot", "logs", "design", "files"] {
         assert_eq!(policy["defaults"][section], "private", "{section}");
     }
-    assert_eq!(policy["max_report_bytes"], 200_000_000);
+    // The service's own default, 200 MiB (mitcad#5149).
+    assert_eq!(policy["max_report_bytes"], 209_715_200);
 
     control(
         &fake,
@@ -418,7 +454,7 @@ fn signed_out_feedback_is_refused_in_words() {
 fn a_known_key_finds_its_issue() {
     let fake = FakeService::start(seeded());
     sign_in(&fake);
-    let outbox = scratch("feedback-known").join("outbox");
+    let outbox = scratch("feedback-known").within("outbox");
     let unknown =
         ok(json!({"cmd": "feedback_known", "service": fake.address, "key": "0123456789ab"}));
     assert_eq!(unknown["known"], Value::Null, "{unknown}");
@@ -446,7 +482,7 @@ fn a_known_key_finds_its_issue() {
 fn the_reporter_answers_the_team() {
     let fake = FakeService::start(seeded());
     sign_in(&fake);
-    let outbox = scratch("feedback-answer").join("outbox");
+    let outbox = scratch("feedback-answer").within("outbox");
     let sent = send(&fake, &outbox, report("Fillet preview flickers"), json!([]));
     assert!(sent["error"].is_null(), "{sent}");
     control(

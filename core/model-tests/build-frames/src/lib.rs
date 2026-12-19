@@ -77,3 +77,25 @@ mod connector_holes_tests;
 mod connector_side_slot_tests;
 // Carriages in a rigid group across levels follow the first (mitcad#4036).
 mod carriages_across_levels_4036_tests;
+// Mount Component: any component on a profile, its holes linked into it
+// (mitcad#4345).
+mod mount_component_4345_tests;
+// Mount Component's Rivet nut holes in a tube's wall (mitcad#4373).
+mod mount_rivet_nut_4373_tests;
+// Mount Component follow-up: the slot nut of the profile's system, a
+// repeated set edited as one (mitcad#4374).
+mod mount_component_4374_tests;
+// A mount edited later from its features: build_mounts names what it
+// made, the preview of a mounted component, null clears (mitcad#4533).
+mod mount_edit_4533_tests;
+// A mount dissolved into separate features before one of them is edited
+// on its own (mitcad#4578).
+mod mount_dissolve_4578_tests;
+// What a mount's timeline cell holds besides its own features: its
+// component's setup frames, a copy's features (mitcad#4578).
+mod mount_cell_4578_tests;
+// Mount Component's Count and Spacing: the preview of a repeat's copies
+// (mitcad#4606).
+mod mount_repeat_4606_tests;
+// A shaft mounted into a hole by Mount Component (mitcad#4605).
+mod mount_shaft_4605_tests;

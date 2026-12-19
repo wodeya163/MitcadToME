@@ -20,9 +20,11 @@
 #include "../cloud/CloudController.hpp"
 #include "../framework/AppSettings.hpp"
 #include "../framework/CommandRegistry.hpp"
+#include "../framework/SavedState.hpp"
 #include "../framework/Dialogs.hpp"
 #include "../framework/Json.hpp"
 #include "Autosave.hpp"
+#include "DiskChange.hpp"
 #include "LiveController.hpp"
 #include "LockController.hpp"
 #include "ProjectIndicator.hpp"
@@ -61,6 +63,23 @@ void MainWindow::createLocks() {
   // Requests for a lock that Edit in Place holds (mitcad#2397).
   host.inPlaceModified = [this](const QString& path) { return inPlaceModifiedFor(path); };
   host.endInPlace = [this](const QString& path, InPlaceEnd how) { return endInPlaceFor(path, how); };
+  // Designs outside projects (mitcad#5170): a Community publication is
+  // read-only already.
+  host.locksFiles = [this] { return GeneralSettings::load().lockDesigns && !communityReadOnly(); };
+  host.inform = [this](const QString& message, bool warning) {
+    showStatus(message, warning ? NoticeLevel::Warning : NoticeLevel::Information);
+  };
+  host.readAgain = [this](QString& error) {
+    if (m_filePath.isEmpty() || modelBusy() || m_mode != Mode::Idle || isModified() ||
+        diskStateOf(m_filePath, m_autosave->baseDigest()) != DiskState::Changed) {
+      return false;
+    }
+    m_keepView = true;
+    const QString path = m_filePath;
+    const bool read = loadDesign(path, error);
+    m_keepView = false;
+    return read;
+  };
   m_locks = new LockController(*this, *m_remote, *m_indicator, std::move(host), this);
   // A view change is activity (an idle lock is released), a frame drawn
   // for a highlight under the mouse is not: the camera that came to rest.
@@ -129,6 +148,12 @@ bool MainWindow::readOnlyCommand(const CommandDef& def) {
       // Export Drawing Pack reads the project's saved designs, never this
       // window's (mitcad#3493).
       QStringLiteral("file.export_drawing_pack"),
+      // A pose keeps nothing (mitcad#5279): Pose Component…, and the Mode,
+      // the window's own state, whose Joints and Full say how to start
+      // editing.
+      QStringLiteral("assemble.pose"), QStringLiteral("assemble.mode"), QStringLiteral("assemble.mode_play"),
+      QStringLiteral("assemble.mode_joints"), QStringLiteral("assemble.mode_full"),
+      QStringLiteral("assemble.mode_cycle"),
   };
   return allowed.contains(def.id) || def.id.startsWith(QLatin1String("view.")) ||
          def.id.startsWith(QLatin1String("cloud.")) ||
@@ -167,18 +192,27 @@ bool MainWindow::readOnlyModelCommand(const QString& name) {
       QStringLiteral("set_folder_visible"),
       // Show Dimensions of a sketch's row (mitcad#1772): display state.
       QStringLiteral("set_sketch_dimensions_shown"),
+      // A joint's eye (mitcad#4351): display state.
+      QStringLiteral("set_joint_shown"),
       // The timeline written as a script (mitcad#2245): read only.
       QStringLiteral("export_script"),
+      // Poses (mitcad#5279): for the session, never saved, no undo step;
+      // and the window's movement level given to the model.
+      QStringLiteral("pose_occurrence"), QStringLiteral("set_assembly_pose"),
+      QStringLiteral("reset_assembly_pose"), QStringLiteral("pose_by_move"),
+      QStringLiteral("set_movement_level"),
   };
   return allowed.contains(name);
 }
 
 bool MainWindow::refuseReadOnly(const QString& what) {
-  if (!windowReadOnly()) {
+  // Read-only, or the Mode Play, which keeps no change (mitcad#5279).
+  if (!keepsNoChange()) {
     return false;
   }
-  qInfo().noquote() << QStringLiteral("Read-only: refused %1").arg(what);
-  showError(readOnlyReason());
+  qInfo().noquote() << QStringLiteral("%1: refused %2")
+                           .arg(windowReadOnly() ? QStringLiteral("Read-only") : QStringLiteral("Mode Play"), what);
+  showError(keepsNoChangeReason());
   return true;
 }
 
@@ -214,6 +248,8 @@ void MainWindow::readOnlyChanged() {
     }
     m_writeAnyway = false;
   }
+  // The Mode drops to Play and comes back with editing (mitcad#5279).
+  followMovementCeiling();
   updateActions();
   updateWindowTitle();
 }
@@ -232,7 +268,7 @@ bool MainWindow::showLockedVersion(const QString& commit, QString& error) {
     // From the fetched commit; the file in the folder stays as it is.
     const rust::Box<Project> project = open_project(rustStr(path));
     rust::Box<Document> document = load_version(*project, rustStr(id), rustStr(path));
-    document->command(rustStr(compactJson({{QStringLiteral("cmd"), QStringLiteral("mark_saved")}})));
+    markSavedState(*document, name); // never throws (mitcad#4281)
     return document;
   };
   m_keepView = true;
@@ -279,11 +315,15 @@ std::optional<bool> MainWindow::readOnlySave(bool closing) {
                   closing ? tr("Keep your changes to %1?").arg(name)
                           : tr("%1 is read-only: someone else holds its edit lock.").arg(name),
                   QMessageBox::Cancel, this);
-  box.setInformativeText(tr("Save as Copy keeps them in a file of their own; Save as New Version records them as a "
-                            "version of %1 all the same, and Sync then asks which version to keep.")
-                             .arg(name));
+  // Outside projects there is no version to keep them as (mitcad#5170).
+  const bool versions = !m_filePath.isEmpty() && m_locks->keepsAsVersion();
+  box.setInformativeText(versions
+                             ? tr("Save as Copy keeps them in a file of their own; Save as New Version records them as a "
+                                  "version of %1 all the same, and Sync then asks which version to keep.")
+                                   .arg(name)
+                             : tr("Save as Copy keeps them in a file of their own."));
   QPushButton* copy = box.addButton(tr("Save as &Copy…"), QMessageBox::AcceptRole);
-  QPushButton* version = m_filePath.isEmpty() ? nullptr : box.addButton(tr("Save as New &Version"), QMessageBox::ApplyRole);
+  QPushButton* version = !versions ? nullptr : box.addButton(tr("Save as New &Version"), QMessageBox::ApplyRole);
   QPushButton* discard = closing ? box.addButton(tr("&Don't Save"), QMessageBox::DestructiveRole) : nullptr;
   box.setDefaultButton(copy);
   prepareModal(&box);

@@ -6,9 +6,17 @@
 //! worked out and drawn by the drawing crate (`mitcad-model-drawing`, its
 //! `tables`), above the model (mitcad#777).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::P2;
+
+/// The longest length a table's column or row takes on the sheet, mm
+/// (mitcad#4704): longer than the largest sheet's side.
+pub const TABLE_LENGTH_MAX: f64 = 1500.0;
+/// The longest header a column takes, in characters (mitcad#4704).
+pub const COLUMN_HEADER_MAX: usize = 200;
 
 /// The columns of a hole table, in their order.
 pub const HOLE_COLUMNS: [&str; 6] = ["tag", "x", "y", "size", "depth", "thread"];
@@ -68,11 +76,103 @@ pub enum Levels {
     Parts,
 }
 
+/// Where a column's header and cells sit across their cells (mitcad#4704):
+/// at the left, in the middle or at the right.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CellAlign {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+/// Where a table's header row lies (mitcad#5247): over its body rows, the
+/// table hanging down from its place (`top`), or under them, the table
+/// growing upward from its place (`bottom`): its body rows above the
+/// header in their order, the first right over it, so that a table on a
+/// title block grows away from it as rows are added.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeaderRow {
+    #[default]
+    Top,
+    Bottom,
+}
+
+/// How a table's column headers are lettered (mitcad#5247), every header
+/// cell alike: bold, italic and underlined, alone or together; plain when
+/// left out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeaderStyle {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bold: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub italic: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub underline: bool,
+}
+
+/// A column's own formatting (mitcad#4704), kept by the column's key so
+/// that it follows the column when the columns are shown in another
+/// order, the rows change or the header is renamed. What is left out is
+/// the column's default: as wide as its texts, at the left, its own header.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColumnFormat {
+    /// Its width on the sheet, mm, whatever the table's text height; its
+    /// texts wrap to it. As wide as its widest text when left out (Auto).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    /// Where its header and cells sit across their cells.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub align: CellAlign,
+    /// Its header as typed (its case and accents kept); the column's own
+    /// when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
+}
+
+impl ColumnFormat {
+    /// Whether it changes nothing of its column.
+    pub fn is_unset(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Why it cannot be kept, if it cannot.
+    fn check(&self) -> Result<(), String> {
+        if let Some(width) = self.width
+            && !(width.is_finite() && width > 0.0 && width <= TABLE_LENGTH_MAX)
+        {
+            return Err(format!(
+                "a column's width is a length on the sheet up to {TABLE_LENGTH_MAX} mm"
+            ));
+        }
+        if let Some(header) = &self.header {
+            if header.trim().is_empty() {
+                return Err(
+                    "a column's header is a text: leave it empty for the column's own".to_owned(),
+                );
+            }
+            if header.chars().count() > COLUMN_HEADER_MAX {
+                return Err(format!(
+                    "a column's header is {COLUMN_HEADER_MAX} characters at most"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A table's settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TableSettings {
-    /// Its upper left corner on the sheet, mm (its title's).
+    /// Its upper left corner on the sheet, mm (its title's; its grid's
+    /// when it has no title, mitcad#5427); with its header row at the
+    /// bottom (mitcad#5247), its lower left corner (its header row's), so
+    /// that it grows upward from there.
     pub place: P2,
     /// The columns shown, in order; the type's own when left out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -95,9 +195,27 @@ pub struct TableSettings {
     /// A read-only grouping of measured geometry and material (mitcad#1176).
     #[serde(default, skip_serializing_if = "is_false")]
     pub group_identical: bool,
-    /// Over it; `HOLES (mm)` and `BILL OF MATERIALS` when left out.
+    /// Over it; `HOLES (mm)`, `BENDS (mm)` and `BILL OF MATERIALS` when
+    /// left out. An empty title (`""`, mitcad#5427): no title at all, and
+    /// no room kept for one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// Each column's own width, alignment and header, by the column's key
+    /// (mitcad#4704); a column shown or not keeps its own.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub column_formats: BTreeMap<String, ColumnFormat>,
+    /// The least height of its body rows on the sheet, mm, whatever its
+    /// text height (mitcad#4704); a row whose texts wrap to more lines is
+    /// taller. As high as its texts when left out (Auto).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_height: Option<f64>,
+    /// Where its header row lies (mitcad#5247): on top when left out.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub header_row: HeaderRow,
+    /// How its column headers are lettered (mitcad#5247): plain when left
+    /// out.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub header_style: HeaderStyle,
 }
 
 impl TableSettings {
@@ -113,7 +231,36 @@ impl TableSettings {
             levels: Levels::default(),
             group_identical: false,
             title: None,
+            column_formats: BTreeMap::new(),
+            row_height: None,
+            header_row: HeaderRow::default(),
+            header_style: HeaderStyle::default(),
         }
+    }
+
+    /// A column's own formatting (mitcad#4704), its default when it has
+    /// none.
+    pub fn column_format(&self, column: &str) -> ColumnFormat {
+        self.column_formats.get(column).cloned().unwrap_or_default()
+    }
+
+    /// Why its columns' formatting and its row height cannot be kept, if
+    /// they cannot (mitcad#4704): `known` says which columns the table has.
+    fn check_formats(&self, known: impl Fn(&str) -> bool) -> Result<(), String> {
+        for (column, format) in &self.column_formats {
+            if !known(column) {
+                return Err("a column's formatting names a column the table cannot show".to_owned());
+            }
+            format.check()?;
+        }
+        if let Some(height) = self.row_height
+            && !(height.is_finite() && height > 0.0 && height <= TABLE_LENGTH_MAX)
+        {
+            return Err(format!(
+                "a table's row height is a length on the sheet up to {TABLE_LENGTH_MAX} mm"
+            ));
+        }
+        Ok(())
     }
 
     /// The columns a hole table (`holes`) or a parts list shows.
@@ -123,6 +270,12 @@ impl TableSettings {
         }
         let own: &[&str] = if holes { &HOLE_COLUMNS } else { &PARTS_DEFAULT };
         own.iter().map(|c| (*c).to_owned()).collect()
+    }
+
+    /// Whether a title is drawn over it (mitcad#5427): its own or its
+    /// type's; not when its title was cleared (an empty one).
+    pub fn has_title(&self) -> bool {
+        self.title.as_deref().is_none_or(|t| !t.trim().is_empty())
     }
 
     /// The column it is sorted by.
@@ -176,7 +329,7 @@ impl TableSettings {
         if holes && self.levels != Levels::default() {
             return Err("a hole table has no levels".to_owned());
         }
-        Ok(())
+        self.check_formats(known)
     }
 
     /// The columns a bend table shows (mitcad#3124).
@@ -220,6 +373,6 @@ impl TableSettings {
         if self.levels != Levels::default() || self.group_identical {
             return Err("a bend table has no levels or grouping".to_owned());
         }
-        Ok(())
+        self.check_formats(|c| BEND_COLUMNS.contains(&c))
     }
 }

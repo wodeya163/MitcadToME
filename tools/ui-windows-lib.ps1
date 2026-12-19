@@ -39,6 +39,24 @@ $ErrorActionPreference = 'Stop'
 # string ("wall 3600 ${Times} 2400 mm").
 $Times = [string][char]0x00D7
 
+# Ui-Run program arguments...: runs a program (the tests run mitcad-cli so)
+# and gives its output with its standard error merged in, as plain text
+# lines; $LASTEXITCODE is the program's. With $ErrorActionPreference Stop,
+# Windows PowerShell 5.1 turns every standard error line of a redirected
+# program (2>&1, *>, 2>$null) into a NativeCommandError that ends the
+# script: a warning the command line tool printed on a successful save
+# ("the design is saved without a preview", mitcad#5009) stopped the tests
+# that save a design without bodies before the app started, and left
+# those whose app was running to their timeout (0.91.0-rc3). Here the
+# lines are kept as text; the exit code decides, as on Linux.
+function Ui-Run {
+  $program, $rest = $args
+  $ErrorActionPreference = 'Continue'
+  & $program @rest 2>&1 | ForEach-Object {
+    if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.ToString() } else { $_ }
+  }
+}
+
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -505,6 +523,9 @@ function Ui-StartApp([string]$Name, [string[]]$Arguments = @(), [switch]$Recover
   # MitCad starts on an empty design, not on the Start tab (mitcad#1258), as
   # in the Linux tests; a test of the Start page sets it to 1 first.
   if (-not $env:MITCAD_START_PAGE) { $env:MITCAD_START_PAGE = '0' }
+  # No owner file beside designs outside projects (mitcad#5170), as in the
+  # Linux tests; a test of the lock sets it to 1 first.
+  if (-not $env:MITCAD_DESIGN_LOCKS) { $env:MITCAD_DESIGN_LOCKS = '0' }
   # A new design opens in the isometric view with its origin hidden, not
   # looking at Top with the origin shown (mitcad#1683), as in the Linux
   # tests; a test of the new design's start sets it to 1 first.
@@ -779,12 +800,50 @@ function Ui-MenuSkipped([int]$Index) {
   return 0
 }
 
+# Ui-RibbonMenuRows "entries": the rows of a menu as the ribbon logs its
+# entries ("A | Mirror > [Plane | Line] | B", menuEntries in
+# app/framework/Ribbon.cpp), one name each ("A", "Mirror", "B"; a separator
+# is "-"), the twin of ui_ribbon_menu_rows in tools/ui-test-lib.sh
+# (mitcad#4010, mitcad#4017). A submenu is one row, named without its
+# entries: the bracketed part after " > [" is left out, with the submenus
+# nested in it, whose entries are joined by " | " too (split on every
+# " | ", each of them counted as a row, and every entry below the submenu
+# got too many Down presses). A caller wraps the result in @(): a menu of
+# one row comes back as that one name.
+function Ui-RibbonMenuRows([string]$Entries) {
+  $rows = New-Object System.Collections.Generic.List[string]
+  $row = New-Object System.Text.StringBuilder
+  $depth = 0
+  $i = 0
+  while ($i -lt $Entries.Length) {
+    if ([string]::CompareOrdinal($Entries, $i, ' > [', 0, 4) -eq 0) {
+      $depth++
+      $i += 4
+    } elseif ($depth -gt 0) {
+      if ($Entries[$i] -eq [char]']') { $depth-- }
+      $i++
+    } elseif ([string]::CompareOrdinal($Entries, $i, ' | ', 0, 3) -eq 0) {
+      $rows.Add($row.ToString())
+      [void]$row.Clear()
+      $i += 3
+    } else {
+      [void]$row.Append($Entries[$i])
+      $i++
+    }
+  }
+  $rows.Add($row.ToString())
+  return $rows.ToArray()
+}
+
 # Ui-RibbonMenuSkipped path row: how many of the first `row` rows (separators
 # left out) of the toolbar group menu `path` logged last ("Ribbon menu
 # DRAWING/CREATE: a | b | c") cannot be chosen, as the ribbon logs them just
 # before it ("Ribbon menu disabled DRAWING/CREATE: b", mitcad#2446). The
 # arrow keys pass over them, so a test that chooses a row by its place
-# presses Down that many times fewer.
+# presses Down that many times fewer. Both lists are split into rows by
+# Ui-RibbonMenuRows, a submenu being one row (mitcad#4017), so a disabled
+# row matches its menu row by its whole name, and a disabled entry inside a
+# submenu does not hide a row of the same name.
 function Ui-RibbonMenuSkipped([string]$Path, [int]$Row) {
   $lines = @(Ui-LogLines)
   $menuTag = "Ribbon menu ${Path}: "
@@ -792,18 +851,15 @@ function Ui-RibbonMenuSkipped([string]$Path, [int]$Row) {
   for ($i = $lines.Count - 1; $i -ge 0; $i--) {
     $at = $lines[$i].IndexOf($menuTag)
     if ($at -lt 0) { continue }
-    $rows = @($lines[$i].Substring($at + $menuTag.Length) -split ' \| ' | Where-Object { $_ -ne '-' })
+    $rows = @(Ui-RibbonMenuRows ($lines[$i].Substring($at + $menuTag.Length)) | Where-Object { $_ -ne '-' })
     $disabled = @()
     if ($i -gt 0) {
       $off = $lines[$i - 1].IndexOf($disabledTag)
-      if ($off -ge 0) { $disabled = @($lines[$i - 1].Substring($off + $disabledTag.Length) -split ' \| ') }
+      if ($off -ge 0) { $disabled = @(Ui-RibbonMenuRows ($lines[$i - 1].Substring($off + $disabledTag.Length))) }
     }
     $skipped = 0
     for ($k = 0; $k -lt [Math]::Min($Row, $rows.Count); $k++) {
-      $name = $rows[$k]
-      $sub = $name.IndexOf(' > [')
-      if ($sub -ge 0) { $name = $name.Substring(0, $sub) }
-      if ($disabled -contains $name) { $skipped++ }
+      if ($disabled -contains $rows[$k]) { $skipped++ }
     }
     return $skipped
   }
@@ -1086,6 +1142,9 @@ function Ui-LoggedAt([string]$Text) {
 # Dimension", "Measure history row 2"), which it logs with its own; not
 # its buttons, which stay in view under the page.
 function Ui-PanelReveal([string]$Text) {
+  # A Sketch Palette box or field ("Palette palette3dSketch"): its own
+  # scroll area (Ui-PaletteReveal).
+  if ($Text -match '^Palette palette\w+$') { Ui-PaletteReveal $Text; return }
   # A row's note action and value mark too ("Panel <command> action
   # purge.0", "Panel <command> mark <id>", mitcad#1440): they move with
   # their row when a row above it is laid out again.
@@ -1130,6 +1189,51 @@ function Ui-PanelReveal([string]$Text) {
     Ui-Sync
   }
   Ui-Fail "the panel did not scroll '$Text' into its view"
+}
+
+# Ui-PaletteReveal "Palette <name>": a Sketch Palette box or field
+# ("Palette palette3dSketch") wheeled into the palette's view when its
+# logged place lies outside it, as palette_click in
+# tools/ui-sketch-hide-bodies-test.sh and the script runner's
+# reveal-widget do. The palette's rows scroll in a view ("Palette view at
+# x,y size WxH", mitcad#470, mitcad#2872) that a 1024x768 desktop's
+# Docked Command panel makes shorter than them; since Point alignment's
+# row under Snap to (mitcad#4282) the 3D Sketch box lies below that view
+# there, and a click on its logged place hit the Finish Sketch row
+# instead. Each scroll logs the places again ("Palette scrolled to ...").
+function Ui-PaletteReveal([string]$Text) {
+  Ui-Sync
+  for ($i = 0; $i -lt 20; $i++) {
+    $view = "$(Ui-LastLineWith 'Palette view at ' -Start)"
+    if ($view -notmatch '^Palette view at (-?\d+),(-?\d+) size (\d+)x(\d+)$') { return }
+    $left = [int]$Matches[1]
+    $top = [int]$Matches[2]
+    $bottom = $top + [int]$Matches[4]
+    $place = "$(Ui-PlaceLine $Text)"
+    if ($place -notmatch ' at (-?\d+),(-?\d+)$') { return }
+    $y = [int]$Matches[2]
+    $margin = 8
+    if ($y -ge $top + $margin -and $y -le $bottom - $margin) { return }
+    $step = if ($y -gt $bottom - $margin) { -1 } else { 1 }
+    # Near the view's left edge, over the boxes' labels: not over Dimension
+    # text's drop-down or Look At on the right, which would take the wheel.
+    $x = $left + 12
+    $middle = $top + [int](($bottom - $top) / 2)
+    # From the last line, as Ui-PanelReveal.
+    $count = @(Ui-LogLines).Count - 1
+    [UiInput]::Move($script:UiWindow, $x, $middle, 0)
+    Start-Sleep -Milliseconds 80
+    [UiInput]::Wheel($script:UiWindow, $x, $middle, $step)
+    for ($j = 0; $j -lt 60; $j++) {
+      $new = @(Ui-LogLines)
+      $found = $false
+      for ($n = [Math]::Max(0, $count); $n -lt $new.Count; $n++) { if ($new[$n].StartsWith('Palette scrolled to ')) { $found = $true; break } }
+      if ($found) { break }
+      Start-Sleep -Milliseconds 50
+    }
+    Ui-Sync
+  }
+  Ui-Fail "the Sketch Palette did not scroll '$Text' into its view"
 }
 
 function Ui-ClickLogged([string]$Text, [int]$Button = 1) {
@@ -1333,7 +1437,11 @@ function Ui-PickOriginRow([string]$Name) {
 # cube, where a click turns the view instead (the middle drag pans with
 # the middle-pan navigation; Linux and macOS have the room).
 function Ui-StepsPannedBefore([string]$Script, [string[]]$Lines) {
-  $steps = (Get-Content -Raw (Join-Path $PSScriptRoot "ui-scripts/$Script")) -replace "`r`n", "`n"
+  # Read and written as UTF-8 without a byte order mark, as the driver reads
+  # it: Windows PowerShell's Get-Content and Set-Content -Encoding ascii
+  # turned a step's degree sign into two question marks (0.93.0 Windows gate).
+  $utf8 = New-Object System.Text.UTF8Encoding $false
+  $steps = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "ui-scripts/$Script"), $utf8) -replace "`r`n", "`n"
   $pan = "view-navigation middle-pan`ndrag 55 45 45 53 middle`nwait-idle`n"
   foreach ($line in $Lines) {
     $at = $steps.IndexOf("`n$line`n")
@@ -1341,7 +1449,7 @@ function Ui-StepsPannedBefore([string]$Script, [string[]]$Lines) {
     $steps = $steps.Substring(0, $at + 1) + $pan + $steps.Substring($at + 1)
   }
   $file = Join-Path $script:UiOut ($Script -replace '\.mitcad-ui$', '-panned.mitcad-ui')
-  Set-Content -Encoding ascii $file $steps
+  [IO.File]::WriteAllText($file, $steps, $utf8)
   return $file
 }
 

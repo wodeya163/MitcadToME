@@ -5,9 +5,9 @@ Design note for configurable designs (mitcad#797). Status: **agreed with
 the owner on 2026-10-27**. The model of options, rows and rules (the
 `values` limit, open and closed tables, the migration, the cascade,
 `configure` and Check Rules) is implemented (mitcad#798, mitcad#799;
-[commands.md](../core/model-api/src/commands-2.md#configurations-options-rows-and-rules)),
+[reference/parameters.md](../core/model-api/src/reference/parameters.md#configurations-options-rows-and-rules)),
 and so are the options of inserted components (mitcad#801,
-[commands.md](../core/model-api/src/commands-2.md#options-of-inserted-components));
+[reference/parameters.md](../core/model-api/src/reference/parameters.md#options-of-inserted-components));
 the rest is not yet. It builds on
 the configuration tables (mitcad#64), text parameters (mitcad#664),
 parameter limits (mitcad#665), the parameters CSV (mitcad#666) and the
@@ -289,7 +289,12 @@ Each of the following can follow an expression (decision 2):
   an unknown id has today.
 - Suppression that follows an expression recomputes from that feature,
   as `suppress_feature` does. Appearance, material and visibility
-  recompute nothing.
+  recompute nothing: a parameter edit or a configuration switch whose
+  parameters no feature reads (only such bindings, name formulas or forms
+  use them) evaluates no feature, also where features see geometry in
+  saved Positions, and neither do its undo and redo (mitcad#5094,
+  `core/model/src/document/history_reuse.rs`). A parameter that a feature
+  reads still recomputes from the first feature that reads it.
 - Parameters that a binding uses cannot be deleted, renames rewrite the
   binding, and `dependencies` lists them.
 - Bindings are seen at a glance (mitcad#862): a bound browser row's fx
@@ -465,7 +470,7 @@ decision 7):
   a value outside its option's domain (`Green` in an allow only of Color,
   whose values are Black and White), which refuses nothing. The model
   names the place in the `configurations` query's `rule_problems`
-  (commands.md, "Where a rule problem is"). The frame keeps the rule's
+  (reference/parameters.md, "Where a rule problem is"). The frame keeps the rule's
   overall level. The focus and a drop target are a 2 px outline with an
   offset in the accent color, never a fill.
 - A rule is stored as JSON with its conditions as expression text. The
@@ -555,7 +560,7 @@ rebuilds once at that measured length with its value pinned; a binding
 that changes its own placement is refused. Preview configuration retains
 that pin and never repairs the geometric measurement as a free constant.
 
-## Commands and queries (for commands.md)
+## Commands and queries (for reference/parameters.md)
 
 | Command / query | Change |
 |---|---|

@@ -961,6 +961,83 @@ void test_uneven_scale_of_drawn_spline_body() {
   CHECK(triangulations(spline->occt()) == meshes);
 }
 
+// Faces of a body's outside bound no pocket and no boss (mitcad#4409): the
+// round side of a bar notched along its whole length opens over the bar's
+// top, its bottom and the notch's two walls, and those faces, extended, do
+// not close over it. The refusal says what Pattern Type Faces copies and
+// what to use instead, not the kernel's terms; the bar is not changed.
+void test_faces_of_the_outside_refused() {
+  const ShapePtr bar = extrude("F2", {circle(1, 0, 0, 10)}, 0, 20);
+  const ShapePtr long_cutter = extrude("F4", {rectangle(7, 8, -2, 4, 4)}, -1, 21);
+  const BooleanResult notched = run(BooleanOp::Cut, bar, long_cutter);
+  CHECK(notched.pieces.size() == 1);
+  const ShapePtr with_notch = notched.pieces.at(0).shape;
+  const double before = volume(*with_notch);
+  const int faces = with_notch->face_count();
+  const std::string round_side = mitcad::geometry::face_name("F2", "side", "c1");
+  CHECK(faces_named(*with_notch, round_side) >= 1);
+  CHECK(throws_with([&] { face_tool(*with_notch, {round_side}); },
+                    "Pattern Type Faces copies the faces of a pocket or a boss; to copy another part "
+                    "of a body's shape, use Pattern Type Features, or Pattern Type Bodies with "
+                    "Operation Join where the command has it"));
+  CHECK(near(volume(*with_notch), before));
+  CHECK(with_notch->face_count() == faces);
+}
+
+// A pocket cut where a block's flat top meets a rounding tangent to it
+// (mitcad#4476): its opening runs over the top and the rounding, which are
+// tangent where the opening goes from the one to the other, so that the
+// two, extended, do not cross and their removal cannot close it. The tool
+// of the pocket's face is closed by the top and the rounding as the block
+// had them, meeting along their edge. Mirrored, it cuts the same pocket on
+// the other side.
+void test_tools_of_faces_over_tangent_faces() {
+  const double r = 5;
+  const ShapePtr rounded = fillet("F3", *block(), {edge(end_cap("F2", 1), side("F2", 1, 2))}, r);
+  CHECK(near(volume(*rounded), 60.0 * 40 * 20 - fillet_loss(r) * 60));
+  // A ball whose centre lies on the edge between the top (z 20) and the
+  // rounding (its axis at y 35, z 15); its poles and seam away from that edge.
+  PrimitiveSpec ball;
+  ball.feature = "F4";
+  ball.kind = PrimitiveKind::Sphere;
+  ball.a = 3;
+  ball.frame.origin = gp_Pnt(20, 35, 20);
+  ball.frame.x_axis = gp_Dir(0, 1, 0);
+  ball.frame.y_axis = gp_Dir(-1, 0, 0);
+  const BooleanResult cut = run(BooleanOp::Cut, rounded, primitive(ball));
+  CHECK(cut.pieces.size() == 1);
+  const ShapePtr with_pocket = cut.pieces.at(0).shape;
+  const double removed = volume(*rounded) - volume(*with_pocket);
+  // Less than half the ball: the rounding falls away below the top.
+  CHECK(removed > 45.0 && removed < 2.0 / 3.0 * kPi * 27);
+  std::vector<std::string> pocket;
+  for (int i = 0; i < with_pocket->face_count(); ++i) {
+    for (const std::string& name : with_pocket->face_names(i)) {
+      if (name.rfind("F4:", 0) == 0) {
+        pocket.push_back(name);
+      }
+    }
+  }
+  CHECK(!pocket.empty());
+  const FaceTool tool = face_tool(*with_pocket, pocket);
+  CHECK(!tool.material);
+  CHECK(solids(*tool.tool).size() == 1);
+  CHECK(near(volume(*tool.tool), removed, 1e-6));
+  // The pocket's faces and one cap on each of the two faces.
+  CHECK(tool.tool->face_count() == static_cast<int>(pocket.size()) + 2);
+  CHECK(faces_named(*tool.tool, pocket.front()) == 1);
+  // Mirrored across the plane x = 30: a second pocket at x 40.
+  Affine mirror;
+  mirror.linear = {{{-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}}};
+  mirror.translation = {60.0, 0.0, 0.0};
+  const ShapePtr copy = transform_shape(*tool.tool, mirror, "F9:inst1");
+  const BooleanResult twice = run(BooleanOp::Cut, with_pocket, copy);
+  CHECK(twice.pieces.size() == 1);
+  CHECK(near(volume(*twice.pieces.at(0).shape), volume(*rounded) - 2 * removed, 1e-6));
+  CHECK(faces_named(*twice.pieces.at(0).shape, "F9:inst1(" + pocket.front() + ")") == 1);
+  CHECK(near(volume(*with_pocket), volume(*rounded) - removed));
+}
+
 } // namespace
 
 void transform_tests() {
@@ -981,6 +1058,8 @@ void transform_tests() {
   test_adopted_bodies_are_their_data_read();
   test_lettering_scales_keep_planes();
   test_uneven_scale_of_drawn_spline_body();
+  test_faces_of_the_outside_refused();
+  test_tools_of_faces_over_tangent_faces();
 }
 
 } // namespace test

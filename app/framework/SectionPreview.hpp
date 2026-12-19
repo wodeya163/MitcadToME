@@ -6,7 +6,7 @@
 // the bodies at the marker (MainWindow::displayBodies, the model's
 // analysis_clips), and a command's preview, which draws the bodies it
 // changes, moves or makes with their new shapes, has those clipped by the
-// same clip (the clips request's `preview` and `transform`, commands.md),
+// same clip (the clips request's `preview` and `transform`, reference/construction-measure.md),
 // off the UI thread as the section's rounds (framework/SectionWorker.hpp).
 // Until a preview's clips are ready, each body it clips shows the last clip
 // of a preview drawn for it, or the clip the view had before the command:
@@ -15,6 +15,8 @@
 
 #include <memory>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <QHash>
@@ -23,6 +25,7 @@
 #include <QSet>
 #include <QString>
 
+#include <Bnd_Box.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
@@ -117,22 +120,60 @@ double facesArea(const std::vector<TopoDS_Face>& faces);
 // or hidden, the visual style), reads them instead of working them out on
 // the UI thread: the faces (sectionCapFaces, in the body's coordinates),
 // their area (facesArea) and their hatch in design coordinates at 45
-// degrees and at 135 (sectionHatch of the body's caps), for the placement
-// they were worked out at (a body the view places elsewhere, as an explode
-// view does, has its caps worked out as it is drawn).
+// degrees and at 135 (sectionHatch of the body's caps at the section's
+// one spacing, mitcad#5023), for the placement and the spacing they were
+// worked out at (a body the view places elsewhere, as an explode view
+// does, has its caps worked out as it is drawn; caps of another spacing
+// are hatched again as they are drawn).
 struct SectionCaps {
   TopLoc_Location placement;
   std::vector<TopoDS_Face> faces;
   double area = 0.0;
   TopoDS_Shape hatch;
   TopoDS_Shape mirroredHatch;
+  double spacing = 0.0; // the hatch's (mm), as sectionCapsOf was given it
 };
 
 // The caps of a body's clip `cut` of `uncut` (as sectionCapFaces takes
 // them, `placement` putting the body in the design) at the plane `axes`
-// (design coordinates; the hatch runs along its axes). Never null.
+// (design coordinates; the hatch runs along its axes), hatched `spacing`
+// mm apart (sectionHatchSpacing of the bodies shown, the same for every
+// body of the section). Never null.
 std::shared_ptr<const SectionCaps> sectionCapsOf(const TopoDS_Shape& cut, const TopoDS_Shape& uncut,
-                                                 const TopLoc_Location& placement, const gp_Ax3& axes);
+                                                 const TopLoc_Location& placement, const gp_Ax3& axes,
+                                                 double spacing);
+
+// A copy of `caps` hatched again at `spacing` (mitcad#5023): a round's
+// caps once the section's spacing has changed (the bodies shown changed),
+// on the UI thread as they are drawn, once (the copy is kept with the
+// clip). The faces, area and placement stay.
+std::shared_ptr<const SectionCaps> rehatchedCaps(const SectionCaps& caps, const gp_Ax3& axes, double spacing);
+
+// Whether hatches `a` and `b` mm apart are the same spacing (rounding
+// aside): caps hatched at the one are not shown beside caps at the other.
+bool sameHatchSpacing(double a, double b);
+
+// The boxes of the bodies shown, for the one hatch spacing of a section's
+// caps (mitcad#5023, sectionHatchSpacing): each body by the shape it has
+// whole (before the cut), at its placement, so that the spacing does not
+// change as the plane moves. A shape's box is measured once (by its
+// triangulation where it has one) and kept while the shape lives, so a
+// redraw of the section measures only the shapes new to it, and a body's
+// box never changes because the view meshed it since. For the UI thread
+// alone (the window's section rounds and its caps).
+class SectionHatchBoxes {
+public:
+  // The spacing of a section's hatch over these bodies (shape and
+  // placement each; null shapes are left out); 0 without any.
+  double spacing(const std::vector<std::pair<std::shared_ptr<geometry::Shape>, TopLoc_Location>>& bodies);
+
+private:
+  struct Kept {
+    std::weak_ptr<geometry::Shape> shape;
+    Bnd_Box box;
+  };
+  std::unordered_map<const geometry::Shape*, Kept> m_boxes;
+};
 
 // MITCAD_TEST_SECTION_CLIP_FAIL=<uid>[,<uid>...] (mitcad#1230): for UI
 // tests, the clips that cut these bodies fail, wherever a section clips
@@ -144,6 +185,22 @@ std::shared_ptr<const SectionCaps> sectionCapsOf(const TopoDS_Shape& cut, const 
 // variable.
 QString testClipFailure(const QString& uid, const std::shared_ptr<geometry::Shape>& clipped,
                         const std::shared_ptr<geometry::Shape>& source);
+
+// The new shapes a section round meshed for the view (mitcad#4530; the
+// clips of Section Analysis' and a feature preview's rounds) marked as
+// meshed to the end for display (geometry::Shape::set_display_meshed), as
+// a job marks the bodies it meshed (framework/DisplayMeshes): the view's
+// drawers then draw them from those meshes and never run OCCT's mesher
+// over them on the UI thread (view/ViewTessellation.hpp's drawerMeshes and
+// viewMeshes). Unmarked, every new clip was meshed again there as each
+// frame was drawn, and a face the round's meshing failed on or gave up on
+// was tried again there without a time limit, which on a large assembly
+// left the window without a response while its memory grew. `complete`:
+// the meshing ran to its end (not stopped, not thrown): every shape is
+// marked, a face left without a triangulation then not drawn; otherwise
+// only the shapes whose faces all have a triangulation. Null shapes are
+// skipped.
+void markMeshedForView(const std::vector<std::shared_ptr<geometry::Shape>>& shapes, bool complete);
 
 // Logs how a body's clip was made when it took more than the plain cut
 // (mitcad#1230; the clip's geometry::Shape::infos): "Section: F2.b0

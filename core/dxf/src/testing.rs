@@ -562,12 +562,13 @@ const TABLES: [(&str, &[&str]); 9] = [
 ];
 
 /// The header variables MitCad writes, with the group of each one's value.
-const HEADER: [(&str, i32); 5] = [
+const HEADER: [(&str, i32); 6] = [
     ("$ACADVER", 1),
     ("$DWGCODEPAGE", 3),
     ("$HANDSEED", 5),
     ("$INSUNITS", 70),
     ("$MEASUREMENT", 70),
+    ("$LWDISPLAY", 290),
 ];
 
 /// A record with a handle, for the reference checks at the end.
@@ -969,6 +970,7 @@ impl Check {
     /// Entities of the ENTITIES section (`block` None) or of a block.
     fn entities(&mut self, body: &[Record], block: Option<u64>) {
         let layers = self.names.get("LAYER").cloned().unwrap_or_default();
+        let styles = self.names.get("STYLE").cloned().unwrap_or_default();
         for record in body {
             let Some(rules) = entity_rules(&record.kind)
                 .filter(|_| record.kind != "BLOCK" && record.kind != "ENDBLK")
@@ -1005,6 +1007,16 @@ impl Check {
                 self.problem(
                     record.line,
                     format!("{}: layer {layer} is not in the LAYER table", record.kind),
+                );
+            }
+            // A text's style (group 7, mitcad#4020) is an entry of the
+            // STYLE table.
+            if let Some(style) = record.value(7)
+                && !styles.contains(&style.to_ascii_uppercase())
+            {
+                self.problem(
+                    record.line,
+                    format!("{}: style {style} is not in the STYLE table", record.kind),
                 );
             }
             self.entity_values(record);

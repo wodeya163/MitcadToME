@@ -30,6 +30,7 @@
 #include "MainWindow.hpp"
 #include "cloud/CloudConsent.hpp"
 #include "WindowManager.hpp"
+#include "framework/Ribbon.hpp"
 #include "framework/TitleBar.hpp"
 #include "tutorials/TutorialGuide.hpp"
 #include "AgentFolders.hpp"
@@ -41,6 +42,7 @@
 #include "LocalEndpoint.hpp"
 #include "LogRing.hpp"
 #include "LoopbackListener.hpp"
+#include "SocketLifetime.hpp"
 #include "mitcad_bridge/lib.h"
 
 namespace mitcad::mcp {
@@ -83,6 +85,9 @@ struct LiveServer::State {
     // waits for the user's answer holds the connection's next requests.
     QString chat;
     QPointer<MainWindow> chatWindow;
+    // A window's chat owned the marker when it authenticated: the
+    // connection holds none of the clients' slots (mitcad#5208).
+    bool ownChat = false;
     QString document;
     bool waiting = false;
     rust::Box<LiveMcpSession> session = new_live_mcp_session();
@@ -96,6 +101,8 @@ struct LiveServer::State {
     QByteArray cameraGiven;
     QString cameraDocument;
     QPointer<MainWindow> motionWindow;
+    // The working context this session was last given (mitcad#4989).
+    QByteArray contextGiven;
     // The designs a chat agent made with document_new (mitcad#1266): it
     // may use them beside its own design.
     QList<QPointer<MainWindow>> made;
@@ -104,6 +111,10 @@ struct LiveServer::State {
     // cancels the window's model job (mitcad#1917).
     QJsonValue running = QJsonValue(QJsonValue::Undefined);
     QPointer<MainWindow> runningIn;
+    // When its socket may be deleted (mitcad#5466): not while a call runs
+    // inside the socket's readyRead, whose model job waits in a nested
+    // event loop that also sees the client close its connection.
+    SocketLifetime lifetime;
   };
 
   // A chat agent's designs: its own and those it made (mitcad#1266).
@@ -126,6 +137,8 @@ struct LiveServer::State {
   bool refusingBusy = false;
   quint64 connections = 0;
   std::vector<std::shared_ptr<Client>> clients;
+  // A refresh of the working contexts is posted (mitcad#4989, giveContexts).
+  bool contextsPosted = false;
   struct Comments {
     QByteArray key;
     QByteArray text;
@@ -162,6 +175,9 @@ struct LiveServer::State {
     }
     for (const auto& client : clients) {
       if (!client->authenticated || !connected(*client)) continue;
+      // The working context (mitcad#4989), busy or not: the window's tab and
+      // sketch, not the model's.
+      giveContext(*client, contextWindow(*client));
       MainWindow* target = !client->document.isEmpty() && manager
                                ? manager->windowForDocument(client->document) : documentWindow(*client);
       if (!target) {
@@ -275,6 +291,57 @@ struct LiveServer::State {
     }
   }
 
+  // The design whose working context a client hears of (mitcad#4989): the
+  // one it uses, as for the other resources. When that design was closed or
+  // replaced, a client of its own (not the chat's) goes on with the design
+  // its next call without a handle goes to, the active one; with none open
+  // (or the chat's design gone) there is no design.
+  MainWindow* contextWindow(const Client& client) const {
+    if (!client.document.isEmpty() && manager) {
+      if (MainWindow* bound = manager->windowForDocument(client.document)) return bound;
+      if (!client.chat.isEmpty()) return nullptr;
+    }
+    return documentWindow(client);
+  }
+
+  // The working context resource (mitcad#4989): the tab shown and the
+  // sketch edited in `target`, or no design without one. Given whenever it
+  // differs from what this session was given; the session sends a
+  // subscribed client one notification per change.
+  void giveContext(Client& client, MainWindow* target) {
+    const QJsonObject state =
+        target ? target->mcpUiContext()
+               : QJsonObject{{QStringLiteral("document"), QJsonValue()}, {QStringLiteral("workspace"), QJsonValue()},
+                             {QStringLiteral("tab"), QJsonValue()}, {QStringLiteral("sketch_editing"), false},
+                             {QStringLiteral("sketch_kind"), QJsonValue()}};
+    const QByteArray text = QJsonDocument(state).toJson(QJsonDocument::Compact);
+    if (client.contextGiven == text) return;
+    try {
+      const std::string notification(client.session->set_mcp_ui_context(rust::Str(text.constData(), size_t(text.size()))));
+      client.contextGiven = text;
+      if (!notification.empty()) write(client, QByteArray::fromStdString(notification) + '\n');
+    } catch (const std::exception& failure) {
+      qWarning().noquote() << QStringLiteral("MCP: the working context not given to a client: %1").arg(QString::fromUtf8(failure.what()));
+    }
+  }
+
+  // A window's tab or sketch changed: each authenticated client hears of the
+  // context of the design it uses, once the change has settled (the tab
+  // shown again and the sketch left are one change).
+  void giveContexts() {
+    contextsPosted = false;
+    if (!manager) return;
+    for (const auto& client : clients) {
+      if (client->authenticated && connected(*client)) giveContext(*client, contextWindow(*client));
+    }
+  }
+
+  void scheduleContexts() {
+    if (contextsPosted || authenticatedClients() == 0) return;
+    contextsPosted = true;
+    QTimer::singleShot(0, owner, [this] { giveContexts(); });
+  }
+
   // A client's stream of poses ends where it runs (mitcad#3224): it
   // disconnected, or went on in another design.
   static void endMotion(Client& client, const QString& why) {
@@ -299,6 +366,13 @@ struct LiveServer::State {
     QObject::connect(target->viewerWidget(), &OcctViewer::cameraChanged, owner, [this, watched] {
       if (watched) giveCameras(watched.data());
     }, Qt::QueuedConnection);
+    // The working context follows the toolbar's tab, its Sketch tab and a
+    // drawing's tab (mitcad#4989).
+    if (Ribbon* ribbon = target->ribbon()) {
+      QObject::connect(ribbon, &Ribbon::tabChanged, owner, [this] { scheduleContexts(); });
+      QObject::connect(ribbon, &Ribbon::sketchModeChanged, owner, [this] { scheduleContexts(); });
+      QObject::connect(ribbon, &Ribbon::drawingModeChanged, owner, [this] { scheduleContexts(); });
+    }
     if (published) target->setMcpListener(endpoint.instance, endpoint.port);
     else if (!unavailable.isEmpty()) target->setMcpUnavailable(unavailable);
   }
@@ -401,6 +475,12 @@ struct LiveServer::State {
         client.socket->abort();
       } else {
         client.socket->write(response);
+        // Sent now, not at the event loop's next pass: a call that starts
+        // a frame (ui_navigate's motion) would otherwise hold its reply
+        // until that frame is drawn, and a frame slower than ui_navigate's
+        // 100 ms timeout ended the motion before the client's next call
+        // could come (mitcad#4717).
+        client.socket->flush();
       }
     }
   }
@@ -412,6 +492,14 @@ struct LiveServer::State {
   int authenticatedClients() const {
     return static_cast<int>(std::count_if(clients.begin(), clients.end(), [](const auto& client) {
       return client->authenticated && connected(*client);
+    }));
+  }
+
+  // The connections that hold the clients' slots: the chat panel's own
+  // bridges do not (mitcad#5208).
+  int slotClients() const {
+    return static_cast<int>(std::count_if(clients.begin(), clients.end(), [](const auto& client) {
+      return client->authenticated && !client->ownChat && connected(*client);
     }));
   }
 
@@ -583,16 +671,27 @@ struct LiveServer::State {
       // the clients' slots (mitcad#935).
       bool accepted = (object.size() == 1 || chatMarked) &&
                       sameToken(object.value(QStringLiteral("mitcadAuth")).toString(), endpoint.token);
-      const bool full = accepted && !clientSlotFree(authenticatedClients());
+      // The window whose chat owns the marker: its own bridge always gets
+      // in (mitcad#5208), so that assistants connected from elsewhere
+      // cannot keep the chat panel from its tools.
+      MainWindow* chatOwner = nullptr;
+      if (accepted && chatMarked && manager) {
+        for (MainWindow* target : manager->windows()) {
+          if (target->chatGate() && target->chatGate()->ownsMarker(marker)) { chatOwner = target; break; }
+        }
+      }
+      const bool full = accepted && !clientAdmitted(slotClients(), chatOwner != nullptr);
       accepted = accepted && !full;
       write(client, accepted ? QByteArray("{\"authenticated\":true}\n")
-                    : full   ? QByteArray("{\"authenticated\":false,\"error\":\"too many clients\"}\n")
+                    : full   ? QByteArray("{\"authenticated\":false,\"error\":\"") + kTooManyClients + "\"}\n"
                              : QByteArray("{\"authenticated\":false}\n"));
       client.authenticated = accepted;
       if (accepted && chatMarked) {
         client.chat = marker;
-        if (manager) for (MainWindow* target : manager->windows()) {
-          if (target->chatGate() && target->chatGate()->ownsMarker(marker)) { client.chatWindow = target; client.document = target->mcpDocumentId(); break; }
+        if (chatOwner != nullptr) {
+          client.chatWindow = chatOwner;
+          client.document = chatOwner->mcpDocumentId();
+          client.ownChat = true;
         }
       }
       if (!accepted && client.socket) {
@@ -872,10 +971,19 @@ struct LiveServer::State {
       client->order = ++connections;
       client->opened.start();
       clients.push_back(client);
-      QObject::connect(socket, &QTcpSocket::readyRead, owner, [this, client] { drain(client); });
+      QObject::connect(socket, &QTcpSocket::readyRead, owner, [this, client] {
+        // The calls run inside this emission (mitcad#5466): a disconnect
+        // in a call's nested event loop deletes the socket only after it.
+        const SocketLifetime::Dispatch dispatch(client->lifetime, client->socket.data());
+        drain(client);
+      });
       const std::weak_ptr<Client> weak = client;
       QObject::connect(socket, &QTcpSocket::disconnected, owner, [this, socket, weak] {
-        socket->deleteLater();
+        // Deleted later at once between calls, or once the call that runs
+        // in the socket's readyRead has returned (mitcad#5466). Its call's
+        // result is then dropped: write() sends nothing to a closed socket.
+        if (const std::shared_ptr<Client> gone = weak.lock()) gone->lifetime.end(socket);
+        else socket->deleteLater();
         // Its stream of poses ends with it (mitcad#3224).
         if (const std::shared_ptr<Client> gone = weak.lock()) endMotion(*gone, QStringLiteral("its client disconnected"));
         // The chat's agent ended (mitcad#947): its card goes.

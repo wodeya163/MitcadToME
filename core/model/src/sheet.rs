@@ -14,6 +14,8 @@ mod rederive;
 // Patterns and mirrors of sheet features (mitcad#242).
 pub(crate) mod replay;
 pub(crate) use adapter::planar_joins;
+// Micrometre gaps of a sketch region's loop closed for a Face (mitcad#4267).
+pub(crate) use adapter::close_loop_gaps;
 // Methods of the kernel's sheet types that need the model (mitcad#777).
 pub(crate) use adapter::{BoundedCurve2Ext, MaterialRegionExt, SheetPatchExt};
 pub(crate) use rederive::adapt;
@@ -28,6 +30,8 @@ pub mod flat;
 pub mod bend_order;
 // Its DXF drawing and picks resolved to semantic references (mitcad#210).
 pub mod flat_dxf;
+// A Tear bend relief's slit as one cut line (mitcad#4052).
+pub(crate) mod flat_tears;
 pub mod pick;
 // Process profiles of sheet parts: metal, board, laser sheet (mitcad#1939).
 pub mod process;
@@ -40,6 +44,9 @@ pub mod bead;
 pub mod punch;
 // Bend tables and unfold equations as allowance methods (mitcad#3122).
 pub mod allowance_table;
+// A cylindrical or conical face laid flat at its own size for Export Face
+// as DXF (mitcad#4131).
+pub mod developed_face;
 
 pub const TOLERANCE: f64 = 1.0e-7;
 pub const ALGORITHM_VERSION: u32 = 2;
@@ -1130,11 +1137,19 @@ pub(crate) fn footprint<K: crate::kernel::Kernel>(
         _ if def.active_cut_scope().is_some() => {
             all = false;
             let scope = def.active_cut_scope().expect("checked");
-            ctx.reads.push(crate::recompute::Read::Assembly(
-                crate::features::extrude_scope::assembly_key(&ctx.env),
-            ));
+            // A saved explicit scope reads only what it names (mitcad#4588):
+            // its places, and the bodies of the components it includes.
+            let named_only = scope.reads_named_only(ctx);
+            if named_only {
+                scope.read_places(ctx);
+            } else {
+                ctx.reads.push(crate::recompute::Read::Assembly(
+                    crate::features::extrude_scope::assembly_key(&ctx.env),
+                ));
+            }
             let components: Vec<_> = std::iter::once(ComponentUid::ROOT)
                 .chain(ctx.env.assembly.components.iter().map(|c| c.uid))
+                .filter(|c| !named_only || scope.included().iter().any(|t| t.component == *c))
                 .collect();
             for component in components {
                 // Discovery reads the set even when empty: a repaired or new

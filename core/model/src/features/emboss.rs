@@ -18,7 +18,12 @@
 //! can be moved from where the sketch places them, `along_axis` (a length
 //! along the face's axis), `around_angle` (about the axis) and
 //! `rotation_angle` (turned on the face about their middle). Absent, they
-//! are 0 and the wrap is the sketch's.
+//! are 0 and the wrap is the sketch's. A sketch on a general cone or
+//! cylinder (mitcad#4312) takes them in the face's development
+//! ([`WrapOffsets::developed`]): along its straight lines, about the axis
+//! of the cone or cylinder of revolution that fits it best along the
+//! sketch origin's line, and turned about their middle; its taper moves
+//! the top's loops on the face's development moved by the depth.
 //!
 //! Taper (mitcad#1547): `taper_angle` tilts the walls from the normals,
 //! signed as an extrusion's taper: positive widens the profiles away from
@@ -27,6 +32,14 @@
 //! taper; wrapped, the top's boundary moves within the top surface by
 //! `depth tan(taper)`; projected, the region moves so in the sketch plane
 //! before it is projected onto the face and grown (the kernel's specs).
+//!
+//! Several faces (mitcad#4633): `more_faces`, further faces of the face's
+//! body, take the profiles projected onto all of them together, so that a
+//! profile may cross the edges between them (a revolved free-form body's
+//! faces); the raised or sunk shape follows each face's normals and is one
+//! solid. A wrap and a planar face keep taking one face. The modes
+//! `new_body` and `new_component` make the raised shape a body or a
+//! component of its own instead of joining it.
 
 use std::borrow::Cow;
 
@@ -36,6 +49,7 @@ use super::extrude::{
     Operation, ProfileRef, apply_operation, check_participants, check_profiles, participant_bodies,
     profile_references, profile_regions_on_faces, profile_set,
 };
+use super::face_refs::{add_faces, check_faces};
 use super::geom_ref::{GeomRef, Want};
 use super::mapping::map_params;
 use super::reference::FaceRef;
@@ -50,9 +64,11 @@ use crate::kernel::{
 };
 use crate::parameters::ParamId;
 use crate::profile::{ProfileRegion, SketchFrame};
+use crate::topo::FaceName;
 use mitcad_vec3::{add, dot, scale, sub, unit};
 
-/// Whether the profiles stand up from the face or go down into it.
+/// Whether the profiles stand up from the face or go down into it, and
+/// what becomes of the raised shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EmbossMode {
@@ -61,6 +77,12 @@ pub enum EmbossMode {
     Raise,
     /// Into the material, cut from the body.
     Sink,
+    /// Out of the material as a raise, made a body of its own; the face's
+    /// body is left as it is (mitcad#4633).
+    NewBody,
+    /// Out of the material as a raise, made a body of a new component
+    /// (mitcad#4633).
+    NewComponent,
 }
 
 impl EmbossMode {
@@ -68,11 +90,18 @@ impl EmbossMode {
         *self == Self::Raise
     }
 
+    /// Whether the profiles go out of the material (every mode but Sink).
+    pub fn raises(self) -> bool {
+        self != Self::Sink
+    }
+
     /// The operation the tool takes part in.
     pub fn operation(self) -> Operation {
         match self {
             Self::Raise => Operation::Join,
             Self::Sink => Operation::Cut,
+            Self::NewBody => Operation::NewBody,
+            Self::NewComponent => Operation::NewComponent,
         }
     }
 }
@@ -125,6 +154,11 @@ pub struct EmbossDef<P = ParamId> {
     /// taper; absent: 0, the walls along the normals.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taper_angle: Option<P>,
+    /// Further faces of the face's body (mitcad#4633) the profiles are
+    /// projected onto together with `face`: a profile may cross the edges
+    /// between them. Implies the projection; empty: `face` alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_faces: Vec<FaceName>,
 }
 
 impl<P> EmbossDef<P> {
@@ -144,18 +178,23 @@ impl<P> EmbossDef<P> {
             around_angle: option,
             rotation_angle: option,
             taper_angle: option,
+            more_faces: clone,
         }
     }
 
     /// Whether the profiles are projected whatever the face (a planar,
-    /// cylindrical or conical face otherwise takes them its own way).
+    /// cylindrical or conical face otherwise takes them its own way);
+    /// several faces always take them so (mitcad#4633).
     fn projects(&self) -> bool {
-        self.projection || self.direction.is_some()
+        self.projection || self.direction.is_some() || !self.more_faces.is_empty()
     }
 
-    /// The bodies it works on when none are listed: the face's.
+    /// The bodies it works on when none are listed: the face's; none for a
+    /// new body or component.
     fn default_participants(&self) -> Vec<BodyUid> {
-        if self.participants.is_empty() {
+        if self.mode.operation().makes_bodies() {
+            Vec::new()
+        } else if self.participants.is_empty() {
             self.face.iter().map(|f| f.body).collect()
         } else {
             self.participants.clone()
@@ -170,6 +209,7 @@ impl FeatureInfo for EmbossDef {
         if let Some(face) = &self.face {
             face.add_references(&mut references);
         }
+        add_faces(&mut references, &self.more_faces);
         for body in &self.participants {
             references.body(*body);
         }
@@ -183,6 +223,13 @@ impl FeatureInfo for EmbossDef {
         check_profiles(ctx, &self.profiles)?;
         if let Some(face) = &self.face {
             face.check(ctx)?;
+            if !self.more_faces.is_empty() {
+                // Each face of the body once (mitcad#4633).
+                let all: Vec<FaceName> = std::iter::once(face.face.clone())
+                    .chain(self.more_faces.iter().cloned())
+                    .collect();
+                check_faces(ctx, &all, "faces to emboss")?;
+            }
         } else if self.projects() {
             return Err(
                 "a projected emboss needs the face to project the profiles onto".to_owned(),
@@ -236,6 +283,10 @@ impl FeatureInfo for EmbossDef {
     fn profiles(&self) -> &[ProfileRef] {
         &self.profiles
     }
+
+    fn new_component(&self) -> bool {
+        self.mode == EmbossMode::NewComponent
+    }
 }
 
 impl<K: Kernel> Evaluate<K> for EmbossDef {
@@ -269,6 +320,22 @@ impl<K: Kernel> Evaluate<K> for EmbossDef {
                         .to_owned(),
                 );
             }
+            let raise = self.mode.raises();
+            // A general cone or cylinder (mitcad#4290) is mapped by the
+            // sketch points themselves: the offsets move the profiles in
+            // its development (mitcad#4312).
+            if let Some(ruled) = development.surface.ruled() {
+                let regions = offsets.developed(development, ruled, &regions)?;
+                let tool = super::developed::wrapped_regions(
+                    ctx,
+                    development,
+                    &regions,
+                    depth,
+                    raise,
+                    taper,
+                )?;
+                return apply_operation(ctx, operation, participants, tool, "emboss");
+            }
             let axis = Axis {
                 origin: development.origin,
                 direction: development.axis,
@@ -278,7 +345,6 @@ impl<K: Kernel> Evaluate<K> for EmbossDef {
                 frame,
                 ..(**development).clone()
             };
-            let raise = self.mode == EmbossMode::Raise;
             let tool =
                 super::developed::wrapped_regions(ctx, &moved, &regions, depth, raise, taper)?;
             return apply_operation(ctx, operation, participants, tool, "emboss");
@@ -397,6 +463,85 @@ impl WrapOffsets {
     }
 }
 
+impl WrapOffsets {
+    /// The regions where the offsets put them on a general cone or
+    /// cylinder (mitcad#4312), moved in its development (where the sketch
+    /// points are the face's): turned by `rotation` about their middle,
+    /// moved `along` the sketch's y axis (the face's straight line through
+    /// the sketch's origin, away from a cone's apex) and turned `around`
+    /// the axis of the cylinder or cone of revolution that fits the face
+    /// best along that line (its normal turning as the face's does there):
+    /// on a general cylinder they move across its lines by the angle times
+    /// that cylinder's radius, on a general cone they turn about its apex
+    /// by the angle times the sine of that cone's half angle, as on a
+    /// cylinder or a cone of revolution, right-handed about the axis
+    /// counted as Along Axis counts ([`counted`]). The inputs are not
+    /// changed; a face flat along that line has no axis to turn about.
+    pub(crate) fn developed<'r>(
+        &self,
+        development: &crate::developed::Development,
+        ruled: &crate::developed::Ruled,
+        regions: &'r [ProfileRegion],
+    ) -> Result<Cow<'r, [ProfileRegion]>, String> {
+        if self.is_zero() {
+            return Ok(Cow::Borrowed(regions));
+        }
+        let mut moved: Vec<ProfileRegion> = regions.to_vec();
+        if self.rotation != 0.0 {
+            let centre = middle(regions);
+            moved = moved
+                .iter()
+                .map(|r| r.rotated(centre, self.rotation))
+                .collect();
+        }
+        if self.along != 0.0 {
+            moved = moved
+                .iter()
+                .map(|r| r.translated([0.0, self.along]))
+                .collect();
+        }
+        if self.around != 0.0 {
+            let nu = ruled.turn_rate(0.0);
+            let flat = match ruled.apex_image() {
+                Some(_) => nu.abs() < 1e-9,
+                None => nu.abs() * ruled.size < 1e-9,
+            };
+            if flat {
+                return Err(
+                    "the face is flat along its straight line through the sketch's origin, so \
+                     there is no axis to turn the profiles about: leave Around at 0 and move \
+                     them in the sketch"
+                        .to_owned(),
+                );
+            }
+            moved = match ruled.apex_image() {
+                // The radius 1 / nu: around the axis by the angle.
+                None => moved
+                    .iter()
+                    .map(|r| r.translated([self.around / nu, 0.0]))
+                    .collect(),
+                Some(apex) => {
+                    // The cone of revolution of half angle acot(|nu|)
+                    // along the line: its axis from the apex, and its turn
+                    // in the development (towards the sketch's +x when
+                    // positive, a clockwise turn in the sketch).
+                    let (line, normal) = (development.frame.y_axis, development.frame.normal());
+                    let root = (1.0 + nu * nu).sqrt();
+                    let axis = scale(sub(scale(line, nu), normal), nu.signum() / root);
+                    let counted_way = if dot(counted(axis), axis) > 0.0 {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    let turn = self.around * nu.signum() * counted_way / root;
+                    moved.iter().map(|r| r.rotated(apex, -turn)).collect()
+                }
+            };
+        }
+        Ok(Cow::Owned(moved))
+    }
+}
+
 /// The middle of the regions' bounds, in sketch coordinates.
 fn middle(regions: &[ProfileRegion]) -> [f64; 2] {
     let mut min = [f64::INFINITY; 2];
@@ -415,8 +560,10 @@ fn middle(regions: &[ProfileRegion]) -> [f64; 2] {
 }
 
 /// The tool of profiles wrapped onto a cylindrical face by arc length, or
-/// onto a conical one by its development (mitcad#473), raised out of the
-/// material by `depth` or sunk into it; None for a face of another kind.
+/// onto a conical one by its development (mitcad#473; from a sketch plane
+/// parallel to the cone's axis or tangent to the cone, mitcad#5404),
+/// raised out of the material by `depth` or sunk into it; None for a face
+/// of another kind.
 /// Emboss and Extrude's `wrap` build it alike; Emboss moves the profiles
 /// by its `offsets` (mitcad#1259) and tilts the walls by its `taper`
 /// (mitcad#1547, radians); Extrude passes neither.
@@ -472,9 +619,16 @@ pub(crate) fn wrapped_tool<K: Kernel>(
             .map_err(|e| e.to_string());
     }
     if let Ok(cone) = ctx.kernel.face_cone(&shape, &found) {
-        if dot(normal, cone.axis).abs() > ALONG_AXIS {
+        // Parallel to the axis, or tangent to the cone (mitcad#5404): the
+        // normal at the half angle from right angles to the axis, as the
+        // cone's normals are, so the plane is the cone's development along
+        // the generator it touches (the kernel lays the profiles from it).
+        let slant = dot(normal, cone.axis).abs();
+        let tangent = (slant - cone.half_angle.sin()).abs() <= ALONG_AXIS;
+        if slant > ALONG_AXIS && !tangent {
             return Err(format!(
-                "to wrap onto face {}, the sketch plane must be parallel to the cone's axis",
+                "to wrap onto face {}, the sketch plane must be parallel to the cone's axis \
+                 or tangent to the cone",
                 face.face
             ));
         }
@@ -536,7 +690,7 @@ impl EmbossDef {
         taper: f64,
     ) -> Result<K::Shape, String> {
         let normal = frame.normal();
-        let raise = self.mode == EmbossMode::Raise;
+        let raise = self.mode.raises();
         // Along Axis, Around and Rotation move wrapped profiles only.
         let unwrapped = || {
             if offsets.is_zero() {
@@ -633,24 +787,51 @@ impl EmbossDef {
         }
         let shape = ctx.surface_body(face.body)?;
         let found = ctx.face_on(face.body, &shape, &face.face)?;
+        // The further faces of the same body (mitcad#4633), followed as the
+        // first one is when the body changes.
+        let more = ctx.faces_on(face.body, &shape, &self.more_faces)?;
         let spec = EmbossProjectSpec {
             feature: ctx.uid,
             frame,
             regions,
             body: &shape,
             face: &found,
+            more_faces: &more,
             direction,
             depth: if raise { depth } else { -depth },
             taper,
         };
         ctx.kernel.projected_emboss(&spec).map_err(|e| {
             let inner = crate::notice::FeatureError::from_text(&e.to_string());
+            let (message, detail) = if self.more_faces.is_empty() {
+                (
+                    format!("to project onto the face: {}", inner.message),
+                    format!("to project onto face {}: {}", face.face, inner.agent_text()),
+                )
+            } else {
+                let names: Vec<String> = std::iter::once(&face.face)
+                    .chain(&self.more_faces)
+                    .map(ToString::to_string)
+                    .collect();
+                (
+                    format!("to project onto the faces: {}", inner.message),
+                    format!(
+                        "to project onto faces {}: {}",
+                        names.join(", "),
+                        inner.agent_text()
+                    ),
+                )
+            };
             crate::notice::FeatureError {
-                message: format!("to project onto the face: {}", inner.message),
-                detail: format!("to project onto face {}: {}", face.face, inner.agent_text()),
+                message,
+                detail,
                 places: inner.places,
             }
-            .at(crate::notice::NoticePlace::face(face.face.to_string()))
+            .with_places(
+                std::iter::once(&face.face)
+                    .chain(&self.more_faces)
+                    .map(|name| crate::notice::NoticePlace::face(name.to_string())),
+            )
             .text()
         })
     }

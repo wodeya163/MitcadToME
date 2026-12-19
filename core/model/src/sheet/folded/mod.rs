@@ -19,6 +19,8 @@ mod relief;
 pub(crate) use relief::corner_relief;
 // The rules' corner relief at a flange's corners (mitcad#2342).
 pub(crate) use relief::corner_reliefs_key;
+// The reliefs a Join's material fills, cut again (mitcad#5177).
+pub(crate) use relief::{bend_relief_tools, corner_relief_tools};
 // A face joined coplanar to a sheet's panel (mitcad#242).
 mod join;
 pub(crate) use join::join_face;
@@ -78,6 +80,9 @@ mod flange_sizes;
 // One side where a flange's trim continues the outline in a line
 // (mitcad#3877).
 mod sides;
+// How a Fold's bend meets the material past an end of its line
+// (mitcad#4595).
+mod fold_ends;
 
 use super::*;
 use crate::features::sheet::SheetRulesDef;

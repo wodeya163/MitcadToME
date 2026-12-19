@@ -14,7 +14,8 @@
 //! A kind the user allowed always (Always allow, per agent) runs in every
 //! mode. The kinds: `read`, `edit`, `document_save`, `document_open`,
 //! `model_export`, `insert_board` (`model_insert_board`, mitcad#2648),
-//! `screenshot_file`, `render_file` (`model_render` with a
+//! `import_file` (`model_import`, mitcad#4405: its path, or the name of
+//! the file sent inline), `screenshot_file`, `render_file` (`model_render` with a
 //! path, mitcad#1487), `file_command` (a `file.*` command of
 //! `ui_command`), `undo_past_start` and `other` (a tool this policy does not
 //! know, which asks); and `document_new` (mitcad#1266), a new design beside
@@ -147,11 +148,26 @@ fn classify(
         // Refine with AI in Send Feedback (mitcad#2626): the refined wish
         // fills the open feedback form, which the user checks and sends.
         "feedback_refine" => (Class::Read, "form_edit", None),
+        // The message band's close button (mitcad#4286): the message stays
+        // in the history and its stub; nothing of the design changes.
+        "ui_close_message" => (Class::Read, "read", None),
         "document_save" => (Class::Guarded, "document_save", path()),
         "document_open" => (Class::Guarded, "document_open", path()),
         "model_export" => (Class::Guarded, "model_export", path()),
         // A circuit board read from a file into the design (mitcad#2648).
         "model_insert_board" => (Class::Guarded, "insert_board", path()),
+        // A mesh or CAD file read into the design (mitcad#4405): the card
+        // names its path, or the name of the file sent inline.
+        "model_import" => {
+            let file = path().or_else(|| {
+                arguments
+                    .get("filename")
+                    .and_then(Value::as_str)
+                    .filter(|name| !name.is_empty())
+                    .map(|name| super::cut(name, 1000))
+            });
+            (Class::Guarded, "import_file", file)
+        }
         // A new, empty design beside the open ones (mitcad#1266): it
         // replaces and writes over nothing, so it runs as a model edit does.
         "document_new" => {

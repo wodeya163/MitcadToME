@@ -3,6 +3,7 @@
 
 #include <functional>
 
+#include <QPoint>
 #include <QToolButton>
 
 #include <AIS_ViewCube.hxx>
@@ -10,8 +11,12 @@
 #include <gp_Dir.hxx>
 #include <gp_XYZ.hxx>
 
+#include "ViewCubeLabel.hpp"
+
+class QContextMenuEvent;
 class QEnterEvent;
 class QEvent;
+class QKeyEvent;
 class QMouseEvent;
 class QPaintEvent;
 
@@ -23,7 +28,8 @@ namespace mitcad {
 // names; the faces a little see-through (only those in front are drawn, the
 // names are in their textures), the edges and corners AIS_ViewCube's flat
 // bevels, a shade apart, the axes in colour (X red, Y green, Z blue), the
-// hover in the accent.
+// hover in the accent. The Plain style (setViewCubeStyle, mitcad#4774)
+// draws it in one opaque colour instead of the glass.
 occ::handle<AIS_ViewCube> makeViewCube();
 
 // The cube as large as AIS_ViewCube::SetSize(size) makes AIS_ViewCube's
@@ -68,6 +74,18 @@ gp_XYZ viewCubePoint(const AIS_ViewCube& cube, const gp_XYZ& point);
 // the cube. Picking does not change with it.
 bool setViewCubeLabelHeight(AIS_ViewCube& cube, int percent);
 
+// The cube's style (mitcad#4774, GitHub mitcad/Mitcad#1638): Glass (the
+// default, as described at makeViewCube) or Plain, its six faces and the
+// bevels of its edges and corners in one opaque neutral colour (a light
+// grey over a light background, a dark grey over a dark one, following
+// setViewCubeBackdrop), without the glass's gradient, sheen or
+// transparency, with thin lines in the glass's bevel colour along each
+// face's edges (plainCubeFace in ViewCubeLabel.hpp). Both are lit the same
+// way, so the faces still shade with the light; the names, their height,
+// the hover, the axes, the size, the projection and the picking stay. True
+// when it changed: the caller then redisplays the cube.
+bool setViewCubeStyle(AIS_ViewCube& cube, CubeStyle style);
+
 // What frames the end of the turn a click on the cube starts (mitcad#2684):
 // called with the turn's end camera (AIS_ViewCube's: turned to the face,
 // edge or corner clicked, not fitted yet; faces, edges and corners alike
@@ -86,15 +104,40 @@ public:
   // The glass over a dark background or a light one.
   void setDark(bool dark);
 
+  // A menu of the button's own (mitcad#4119: the Home button opens the
+  // orientation cube's): a right-click on it (the right button released
+  // over it; macOS gives a Ctrl+click and a two-finger click as one) calls
+  // `request` with the pointer's place, the Menu key or Shift+F10 while it
+  // has the keyboard with the place below it (`keyboard` true). The right
+  // button's press and release are then the button's, not the view's
+  // beneath. Without one (the default, the corner's handle and its Pan and
+  // Zoom controls) the right button goes on to the view as before.
+  using MenuRequest = std::function<void(const QPoint& global, bool keyboard)>;
+  void setMenuRequest(MenuRequest request);
+
 protected:
   void paintEvent(QPaintEvent* event) override;
   void enterEvent(QEnterEvent* event) override;
   void leaveEvent(QEvent* event) override;
   void mouseMoveEvent(QMouseEvent* event) override;
+  bool event(QEvent* event) override;
+  void mousePressEvent(QMouseEvent* event) override;
+  void mouseReleaseEvent(QMouseEvent* event) override;
+  void keyPressEvent(QKeyEvent* event) override;
+  void contextMenuEvent(QContextMenuEvent* event) override;
 
 private:
+  static bool isMenuKey(const QKeyEvent* event);
+  void requestMenu(const QPoint& global, bool keyboard);
+
   bool m_dark = false;
   bool m_hovered = false;
+  MenuRequest m_menuRequest;
+  // The right button pressed on the button, its release still to come.
+  bool m_rightPressed = false;
+  // A key's menu asked for in this pass of the event loop: the keyboard's
+  // context menu event a platform may send after the same key opens none.
+  bool m_keyMenu = false;
 };
 
 } // namespace mitcad

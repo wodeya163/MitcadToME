@@ -415,7 +415,7 @@ pub use kerf_cuts::{KerfCutsDef, KerfCutsOutput};
 // Blend Curve: a 3D curve between two sketch curve ends, G1 or G2 at each
 // (mitcad#3116).
 pub mod blend_curve;
-pub use blend_curve::{BlendCurveDef, BlendEndRef, CurveEnd};
+pub use blend_curve::{BlendCurveDef, BlendEndRef, CurveEnd, EndCurve};
 // Contour Roll: a rolled sheet from an open profile turned about an axis
 // (mitcad#3126).
 pub mod sheet_contour_roll;
@@ -486,6 +486,43 @@ pub use print_regions::{AngleGrowth, HeightBand, PrintRegion, PrintRegionPick, P
 
 // Chamfer's vertex form: corners cut off (mitcad#3943).
 pub use chamfer::{ChamferEdgeDistanceDef, ChamferVertexDef, ChamferVertexSizeDef};
+// Curve Through Points: a spline or a straight path with corner radii
+// through points picked in order, without a sketch (mitcad#4130).
+pub mod curve_through_points;
+pub use curve_through_points::{
+    CurveThroughPointsDef, PointsEnd, ThroughEnd, ThroughForm, ThroughPoint,
+};
+// Open sketch curves of a split's or a trim's tool lengthened by Extend
+// Splitting Tool (mitcad#4509).
+pub(crate) mod tool_curves;
+// Measured Parameter: a value Measure measures kept in a read-only
+// parameter at its place in the timeline (mitcad#4708).
+pub mod measured_parameter;
+pub use measured_parameter::{MeasuredParameterDef, MeasuredPick, MeasuredValue};
+// Knurl: a knurled band of DIN 82 / ISO 13444 on cylindrical faces
+// (mitcad#4614).
+pub mod knurl;
+pub use knurl::{KnurlDef, KnurlForm};
+// Support Regions: areas of a body marked as support enforcers or
+// blockers for the slicer (mitcad#4406).
+pub mod support_regions;
+pub use support_regions::{SupportRegion, SupportRegionsDef};
+// Wrap Body: bodies bent round an axis parallel to a neutral face
+// (mitcad#5024).
+pub mod wrap_body;
+pub use wrap_body::WrapBodyDef;
+// The curves of a surface Extrude or Revolve: a sketch's curves or a curve
+// feature's curve (mitcad#5021).
+pub mod sheet_curves;
+pub use sheet_curves::{FeatureCurveRef, SheetCurves};
+// The tool of Trim and Split Face: a face operation's tool or a curve
+// feature's curve on the surface (mitcad#5358).
+pub mod cut_tool;
+pub use cut_tool::CutTool;
+// Increments, a boundary and copies placed by hand of Rectangular,
+// Circular and Path Pattern (mitcad#5440).
+pub mod pattern_steps;
+pub use pattern_steps::{CopyOverride, ParamStep, PatternBoundary};
 
 use crate::assembly::Assembly;
 use crate::datum::Datum;
@@ -739,6 +776,16 @@ feature_types! {
     CompositeCurve(CompositeCurveDef),
     // Print Regions (mitcad#3837).
     PrintRegions(PrintRegionsDef),
+    // Curve Through Points (mitcad#4130).
+    CurveThroughPoints(CurveThroughPointsDef),
+    // Measured Parameter (mitcad#4708).
+    MeasuredParameter(MeasuredParameterDef),
+    // Knurl (mitcad#4614).
+    Knurl(KnurlDef),
+    // Support Regions (mitcad#4406).
+    SupportRegions(SupportRegionsDef),
+    // Wrap Body (mitcad#5024).
+    WrapBody(WrapBodyDef),
 }
 
 /// Brings a feature definition in an earlier form up to date before it is
@@ -839,6 +886,14 @@ impl FeatureDef {
                         .filter_map(|p| p.link.as_ref().map(|link| (p.sketch, link))),
                 );
             }
+            // A Cell Grid's Keep-Out Profiles (mitcad#4775).
+            FeatureDef::CellGrid(grid) => {
+                out.extend(
+                    grid.keepouts
+                        .iter()
+                        .filter_map(|p| p.link.as_ref().map(|link| (p.sketch, link))),
+                );
+            }
             _ => {}
         }
         out
@@ -870,22 +925,41 @@ impl FeatureDef {
     /// Curve (mitcad#1405), a Helix Curve (mitcad#1777), an Isoparametric
     /// Curve (mitcad#2522), a Blend Curve (mitcad#3116), a Reference Edges
     /// (mitcad#3200), a 3D Equation Curve (mitcad#3222), a Curve on Face or
-    /// an Offset Curve (mitcad#3532), a Composite Curve (mitcad#3866).
+    /// an Offset Curve (mitcad#3532), a Composite Curve (mitcad#3866), a
+    /// Curve Through Points (mitcad#4130): the curve features
+    /// ([`FeatureDef::curve_feature`]); also a cosmetic weld and a Move of
+    /// curves.
     pub fn makes_curve(&self) -> bool {
-        matches!(
-            self,
-            FeatureDef::IntersectionCurve(_)
-                | FeatureDef::HelixCurve(_)
-                | FeatureDef::IsoparametricCurve(_)
-                | FeatureDef::BlendCurve(_)
-                | FeatureDef::ReferenceEdges(_)
-                | FeatureDef::EquationCurve(_)
-                | FeatureDef::CurveOnFace(_)
-                | FeatureDef::OffsetCurve(_)
-                | FeatureDef::CompositeCurve(_)
-        ) || self.cosmetic_weld()
+        self.curve_feature() || self.cosmetic_weld()
             // A Move of curves (mitcad#3223): the moved curves are its own.
             || matches!(self, FeatureDef::Move(m) if !m.curves.is_empty())
+    }
+
+    /// The types whose every feature is a curve feature
+    /// ([`FeatureDef::curve_feature`]): the one list the application's
+    /// curve features follow (mitcad#5358, the timeline's `curve_feature`).
+    pub const CURVE_FEATURE_TYPES: &'static [&'static str] = &[
+        IntersectionCurveDef::<ParamId>::TYPE,
+        HelixCurveDef::<ParamId>::TYPE,
+        IsoparametricCurveDef::<ParamId>::TYPE,
+        BlendCurveDef::<ParamId>::TYPE,
+        ReferenceEdgesDef::<ParamId>::TYPE,
+        EquationCurveDef::<ParamId>::TYPE,
+        CurveOnFaceDef::<ParamId>::TYPE,
+        OffsetCurveDef::<ParamId>::TYPE,
+        CompositeCurveDef::<ParamId>::TYPE,
+        CurveThroughPointsDef::<ParamId>::TYPE,
+    ];
+
+    /// Whether it is a curve feature: one whose output is its 3D curve
+    /// alone, construction geometry with a light bulb of its own (the
+    /// application's Construction folder, its picks in the view and the
+    /// inputs that take a curve feature's curve; mitcad#5358). Every type
+    /// of [`FeatureDef::CURVE_FEATURE_TYPES`]; a cosmetic weld and a Move
+    /// of curves make curves too ([`FeatureDef::makes_curve`]) but are not
+    /// curve features.
+    pub fn curve_feature(&self) -> bool {
+        Self::CURVE_FEATURE_TYPES.contains(&self.type_name())
     }
 
     /// Whether it is a weld whose bead is cosmetic: its runs drawn as
@@ -1271,7 +1345,10 @@ pub(crate) struct Env<'a, S> {
     pub history: &'a [FeatureResult<S>],
     /// Every component's bodies, for linked geometry (mitcad#100).
     pub components: &'a BTreeMap<ComponentUid, Arc<BodyState<S>>>,
-    /// Every occurrence's placement at this point of the timeline.
+    /// Every occurrence's placement at this point of the timeline: where
+    /// it is built, also while it is posed, except for a feature that
+    /// places occurrences, which sees the poses (mitcad#4340,
+    /// `assembly_pose::reads_pose`).
     pub placements: &'a BTreeMap<OccurrenceUid, Transform>,
     /// Where the occurrences inside flexible occurrences are at this point
     /// (mitcad#1793), read by linked geometry (mitcad#1805).
@@ -1329,6 +1406,25 @@ pub(crate) struct Env<'a, S> {
     /// (mitcad#3395, `recompute/positions.rs`), read through
     /// [`EvalContext::linked`] for a link that names one.
     pub positions: &'a crate::recompute::PositionStates<S>,
+    /// The bodies' names as the browser shows them (`DocState::
+    /// body_names`; a body gets its default name, `Body57`, after the
+    /// command that made it), read through [`EvalContext::body_label`]
+    /// for messages that name a body (mitcad#4219). Not a read: a
+    /// rename does not evaluate a feature again.
+    pub body_names: &'a BTreeMap<BodyUid, String>,
+    /// Where each feature's edges were when their names last found them
+    /// (`recompute::Cache::edge_places`, mitcad#4547): a name that ties
+    /// between edges after a sketch change takes the one nearest to its
+    /// place ([`EvalContext::edge_on`]). Not a read: a place is written
+    /// only by an evaluation whose name found its edge, and read only by
+    /// one whose name did not, which a change of the feature's inputs
+    /// made; the same inputs give the same places again.
+    pub edge_places: &'a crate::recompute::EdgePlaces,
+    /// The open command previews this feature (mitcad#4588): a saved
+    /// explicit cut scope then finds every component its cut reaches, for
+    /// the Affected components list, where a recompute reads only what the
+    /// scope names (`extrude_scope::CutScope::discover`).
+    pub lists_targets: bool,
 }
 
 // (References only: an evaluation and its preview's extra see the same,
@@ -1470,6 +1566,14 @@ pub struct EvalContext<'a, K: Kernel> {
     /// setback (mitcad#3952): its panel starts a listed corner's distance
     /// at it; kept also when the fillet or chamfer failed.
     pub(crate) setback_corners: Option<Vec<crate::kernel::CornerSetback>>,
+    /// The middles of the edges it found by their names, each as the
+    /// definition names it (mitcad#4547, [`EvalContext::edge_on`]): the
+    /// cache keeps them for a later evaluation whose name ties.
+    pub(crate) edge_places: Vec<(EdgeName, [f64; 3])>,
+    /// What a pattern with a Boundary or increments made of its elements
+    /// (mitcad#5454): kept with its result, for the patterns and mirrors
+    /// of it and its panel's dots.
+    pub(crate) copy_steps: Option<pattern_steps::CopySteps>,
 }
 
 impl<'a, K: Kernel> EvalContext<'a, K> {
@@ -1523,6 +1627,8 @@ impl<'a, K: Kernel> EvalContext<'a, K> {
             gone_edges: Vec::new(),
             in_position: None,
             setback_corners: None,
+            edge_places: Vec::new(),
+            copy_steps: None,
         }
     }
 
@@ -1617,7 +1723,9 @@ impl<'a, K: Kernel> EvalContext<'a, K> {
     /// A body's print orientation as it was assigned: its print bed face
     /// (mitcad#731) or its direction (mitcad#2910), None without one; a
     /// read, so that a result that used it is evaluated again when it
-    /// changes (print-shaped holes, mitcad#1515).
+    /// changes (print-shaped holes, mitcad#1515). A piece of a Split for
+    /// the print bed without one of its own has its body's as a direction
+    /// (mitcad#2942, [`EvalContext::bed_piece_orientation`]).
     pub(crate) fn print_orientation(
         &mut self,
         body: BodyUid,
@@ -1631,7 +1739,9 @@ impl<'a, K: Kernel> EvalContext<'a, K> {
         if !self.reads.contains(&read) {
             self.reads.push(read);
         }
-        orientation
+        // A piece of a Split for the print bed without one of its own takes
+        // its body's (mitcad#2942).
+        orientation.or_else(|| self.bed_piece_orientation(body))
     }
 
     /// The layer height the design prints with, its print process's
@@ -2145,7 +2255,10 @@ impl<'a, K: Kernel> EvalContext<'a, K> {
     }
 
     /// An occurrence's placement at this point of the timeline: its own
-    /// transform, moved by the features before this one.
+    /// transform, moved by the features before this one. A posed
+    /// occurrence is where it is built (mitcad#4340: a pose changes no
+    /// shape), except for a feature that places occurrences
+    /// ([`Env::placements`]).
     pub fn placement(&mut self, uid: OccurrenceUid) -> Transform {
         let placed = self.env.placements.get(&uid).copied();
         self.reads.push(Read::Placement(
@@ -2273,6 +2386,17 @@ impl<'a, K: Kernel> EvalContext<'a, K> {
         self.env
             .feature(uid)
             .map_or_else(|| uid.to_string(), |f| f.name.clone())
+    }
+
+    /// The body's name as the browser shows it (mitcad#4219), None while
+    /// it has none yet (a body the same command made) or an empty one:
+    /// a message then says what the body is to the feature instead.
+    pub fn body_label(&self, uid: BodyUid) -> Option<String> {
+        self.env
+            .body_names
+            .get(&uid)
+            .filter(|name| !name.trim().is_empty())
+            .cloned()
     }
 
     /// Explains why the body has no such edge, naming the feature after
@@ -2485,6 +2609,58 @@ mod tests {
         ] {
             let error = serde_json::from_str::<FeatureDef<String>>(json).unwrap_err();
             assert!(error.to_string().contains(expected), "{error}");
+        }
+    }
+
+    /// The application's curve features follow the model's (mitcad#5358,
+    /// GitHub mitcad/Mitcad#1727: an Offset Curve and a Curve on Face were
+    /// missing there): the timeline marks each `curve_feature`, and the
+    /// application's own list of their types
+    /// (`DocumentSnapshot::Feature::makesCurve` in
+    /// `app/browser/DocumentSnapshot.hpp`, for the places that have only a
+    /// type) names every type of [`FeatureDef::CURVE_FEATURE_TYPES`].
+    #[test]
+    fn the_application_lists_every_curve_feature_type() {
+        for name in FeatureDef::CURVE_FEATURE_TYPES {
+            assert!(FeatureDef::TYPE_NAMES.contains(name), "{name}");
+        }
+        for (json, curve) in [
+            (
+                r#"{"type": "offset_curve", "source": {"feature": "F2"},
+                    "face": {"body": "F1.b0", "face": "F1:side0"}, "distance": "d1"}"#,
+                true,
+            ),
+            (
+                r#"{"type": "curve_on_face", "face": {"body": "F1.b0", "face": "F1:top"},
+                    "points": [[0, 0, 10], [5, 5, 10]]}"#,
+                true,
+            ),
+            (r#"{"type": "sketch", "shapes": []}"#, false),
+        ] {
+            let def: FeatureDef<String> = serde_json::from_str(json).unwrap();
+            let def = def
+                .map_params(&mut |_, _| Ok::<_, ()>(ParamId::from_raw(1)))
+                .unwrap();
+            assert_eq!(def.curve_feature(), curve, "{json}");
+            assert_eq!(def.makes_curve(), curve, "{json}");
+        }
+        let header = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../app/browser/DocumentSnapshot.hpp");
+        let Ok(source) = std::fs::read_to_string(&header) else {
+            // The crate without the application's sources.
+            return;
+        };
+        let start = source
+            .find("static bool makesCurve(const QString& featureType)")
+            .unwrap_or_else(|| panic!("{}: no makesCurve", header.display()));
+        let body = &source[start..];
+        let body = &body[..body.find("\n    }").expect("the end of makesCurve")];
+        for name in FeatureDef::CURVE_FEATURE_TYPES {
+            assert!(
+                body.contains(&format!("QStringLiteral(\"{name}\")")),
+                "{}: makesCurve does not list {name}",
+                header.display()
+            );
         }
     }
 }

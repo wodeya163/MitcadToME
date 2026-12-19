@@ -32,7 +32,7 @@
 //! links are not followed, and sizes are limited. Nothing in a library is
 //! run.
 //!
-//! The JSON commands are in [`api`] (`core/model-api/src/commands.md`,
+//! The JSON commands are in [`api`] (`core/model-api/src/reference/linked-designs.md`,
 //! "Component libraries").
 
 pub mod api;
@@ -80,8 +80,15 @@ use crate::VcsError;
 use crate::remote::{Control, ErrorClass, GitCli, RemoteError, check_url, https, redact};
 use manifest::{LIBRARY_MANIFEST, MAX_COMPONENT, MAX_MANIFEST, Manifest, read_json};
 
-/// The largest library a fetch keeps (its bare clone on disk).
-pub const MAX_LIBRARY_SIZE: u64 = 200 << 20;
+/// The largest library a fetch keeps (its bare clone on disk, every
+/// version's history). It stops a fetch of a repository that is no
+/// library-sized one (an address given by mistake, a history of gigabytes)
+/// before it fills the cache's disk. 500 MB since mitcad#4270: the parts
+/// library's history was 181 MB at 2.13.0 (of the 200 MB before), and a
+/// version that changes every part's picture adds about 35 MB; the
+/// generator reports the packed size against this value
+/// (`tools/libraries/library_size.py` reads it from here).
+pub const MAX_LIBRARY_SIZE: u64 = 500 << 20;
 
 /// What a repository is by its root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -1403,6 +1410,16 @@ impl LinkResolver for LibraryResolver {
     /// versions (mitcad#2691), read as the pickers read them.
     fn installed_libraries(&self) -> Result<Vec<InstalledLibrary>, String> {
         Ok(api::installed_libraries(&self.cache))
+    }
+
+    /// The fetched libraries' Build parts of a role and system
+    /// (mitcad#4374), as the pickers read them.
+    fn build_parts(
+        &self,
+        role: &str,
+        system: Option<&mitcad_model::build::System>,
+    ) -> Result<Vec<mitcad_model::library::LibraryBuildPart>, String> {
+        api::build_parts(&self.cache, role, system)
     }
 
     fn library_texture(&self, request: &LibraryRequest, path: &str) -> Result<Vec<u8>, String> {

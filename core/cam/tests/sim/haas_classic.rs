@@ -997,18 +997,22 @@ fn mini_mill() -> Machine {
         zones: vec![],
         tool_changer: ToolChanger::Controller,
         park: Some([-200.0, 0.0, 0.0]),
+        table: None,
         lathe: None,
+        tool_change_z: None,
     }
 }
 
 fn op(name: &str, tool: Tool, rpm: f64, coolant: Coolant, toolpath: Toolpath) -> ProgramOp {
     ProgramOp {
+        copy: None,
         name: name.into(),
         tool,
         spindle_rpm: rpm,
         spindle: SpindleDirection::Cw,
         coolant,
         toolpath,
+        notes: String::new(),
     }
 }
 
@@ -1103,6 +1107,9 @@ const HOLES: [P3; 3] = [[10.0, 10.0, -9.0], [30.0, 25.0, -9.0], [30.0, 40.0, -9.
 /// the cycle.
 fn holes(peck: bool, chip_break: bool) -> Program {
     let drill = DrillOp {
+        dwell: 0.0,
+        min_peck: 0.0,
+        peck_reduction: 0.0,
         points: HOLES.iter().map(|h| [h[0], h[1]]).collect(),
         depths: Depths {
             top: 0.0,
@@ -1112,6 +1119,7 @@ fn holes(peck: bool, chip_break: bool) -> Program {
         heights: Heights {
             clearance: 10.0,
             retract: 2.0,
+            feed: None,
         },
         peck,
         chip_break,
@@ -1121,6 +1129,7 @@ fn holes(peck: bool, chip_break: bool) -> Program {
             feed: 200.0,
             plunge_feed: 150.0,
         },
+        order: Default::default(),
     };
     let mut p = Program::new("Holes", 15.0);
     p.operations.push(op(

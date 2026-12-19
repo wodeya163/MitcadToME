@@ -610,8 +610,8 @@ fn new_component_operations_make_components() {
     let bodies = query(&b.doc, json!({"query": "bodies"}));
     assert_eq!(
         bodies,
-        json!([{"uid": "F2.b0", "name": "Body1"},
-               {"uid": "F3.b0", "name": "Body2", "component": "C1"}])
+        json!([{"uid": "F2.b0", "name": "Body1", "kind": "solid"},
+               {"uid": "F3.b0", "name": "Body2", "component": "C1", "kind": "solid"}])
     );
     let components = query(&b.doc, json!({"query": "components"}));
     assert_eq!(components["components"][1]["name"], "Component1");
@@ -1299,10 +1299,12 @@ fn custom_threads_take_their_own_diameter_and_pitch() {
     // What a custom thread must and must not have.
     for (extra, wanted) in [
         (json!({"thread": custom}), "needs its size"),
+        // A class only from the basis's own (mitcad#4503): 2A is not an
+        // ISO metric class.
         (
-            json!({"thread": {"standard": "custom", "class": "6g"},
+            json!({"thread": {"standard": "custom", "class": "2A"},
                    "custom": {"major": 10, "pitch": 2.5}}),
-            "no tolerance class",
+            "unknown ISO metric thread class 2A",
         ),
         (
             json!({"custom": {"major": 10, "pitch": 2.5}}),
@@ -3141,6 +3143,73 @@ fn modelled_55(
         .cloned()
         .unwrap_or(Value::Null);
     (status(doc, uid), last_spec(doc), listed)
+}
+
+#[test]
+fn whitworth_threads_take_rounded_crests_and_roots() {
+    // G 1 on a shaft of its major diameter with its crests and roots
+    // rounded (mitcad#4160): the kernel gets the arcs' radius, 0.137329 P;
+    // the design keeps it, saved and opened again.
+    let mut doc = bored_rod(33.249, None);
+    let g1 = json!({"standard": "whitworth", "designation": "G 1", "class": "A"});
+    let rounded = |extra: Value| {
+        let mut value = json!({"type": "thread", "faces": [{"body": "F2.b0", "face": "F2:side(c1)"}],
+                               "thread": g1.clone(), "modeled": true, "rounded": true});
+        for (key, field) in extra.as_object().unwrap() {
+            value[key] = field.clone();
+        }
+        def(value)
+    };
+    let uid = doc.add_feature(&rounded(json!({})), None).unwrap().uid;
+    assert_eq!(status(&doc, uid), FeatureStatus::Ok);
+    let spec = last_spec(&doc);
+    let rho = 0.137329 * 25.4 / 11.0;
+    assert!(
+        spec.ends_with(&format!(" flanks 27.5000 deg rounded {rho:.6}")),
+        "{spec}"
+    );
+    let text = doc.to_json();
+    let mut loaded = Document::from_json(&text, MockKernel::default()).unwrap();
+    loaded.recompute();
+    assert_eq!(status(&loaded, uid), FeatureStatus::Ok);
+    let saved = query(&loaded, json!({"query": "feature", "uid": uid}))["def"].clone();
+    assert_eq!(saved["rounded"], true, "{saved}");
+    assert!(
+        last_spec(&loaded).contains(" rounded "),
+        "{}",
+        last_spec(&loaded)
+    );
+
+    // Without it the crests and roots are flat, as before.
+    let mut flat = json!({"type": "thread", "faces": [{"body": "F2.b0", "face": "F2:side(c1)"}],
+                          "thread": g1.clone(), "modeled": true});
+    doc.edit_feature(uid, &def(flat.clone())).unwrap();
+    assert_eq!(status(&doc, uid), FeatureStatus::Ok);
+    assert!(!last_spec(&doc).contains("rounded"), "{}", last_spec(&doc));
+    let listed = query(&doc, json!({"query": "feature", "uid": uid}))["def"].clone();
+    assert!(listed.get("rounded").is_none(), "{listed}");
+
+    // Refused in words: a cosmetic thread, another standard, extra
+    // clearance; several starts when it is evaluated.
+    flat["rounded"] = json!(true);
+    flat["modeled"] = json!(false);
+    let error = doc.edit_feature(uid, &def(flat)).unwrap_err().to_string();
+    assert!(
+        error.contains("only a modeled thread has rounded"),
+        "{error}"
+    );
+    let metric = thread_def("F2:side(c1)", json!({"modeled": true, "rounded": true}));
+    let error = doc.edit_feature(uid, &metric).unwrap_err().to_string();
+    assert!(error.contains("only a Whitworth thread"), "{error}");
+    let loose = rounded(json!({"radial_clearance": 0.1}));
+    let error = doc.edit_feature(uid, &loose).unwrap_err().to_string();
+    assert!(error.contains("no extra clearance"), "{error}");
+    doc.edit_feature(uid, &rounded(json!({"starts": 2})))
+        .unwrap();
+    let FeatureStatus::Failed(message) = status(&doc, uid) else {
+        panic!("several starts made");
+    };
+    assert!(message.contains("several starts"), "{message}");
 }
 
 #[test]

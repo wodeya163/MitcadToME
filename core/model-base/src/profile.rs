@@ -167,7 +167,7 @@ impl ProfileLoop {
     /// Per segment, whether the loop runs through it against its own
     /// direction (mitcad#1587): each segment is joined to the end of the
     /// one before it, the first one runs toward the second.
-    pub(crate) fn reversed(&self) -> Vec<bool> {
+    pub fn reversed(&self) -> Vec<bool> {
         let distance = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
         let ends = |segment: &ProfileSegment| {
             let samples = segment.geometry.sample();
@@ -466,6 +466,54 @@ impl SegmentGeometry {
                 multiplicities: multiplicities.clone(),
                 periodic: *periodic,
             },
+        }
+    }
+
+    /// The curve moved by `by` in the sketch (mitcad#4312: an emboss's
+    /// Along on a general cone or cylinder): points and centres moved,
+    /// everything else kept.
+    pub fn translated(&self, by: [f64; 2]) -> SegmentGeometry {
+        let moved = |p: [f64; 2]| [p[0] + by[0], p[1] + by[1]];
+        let mut geometry = self.clone();
+        match &mut geometry {
+            Self::Line { start, end } => {
+                *start = moved(*start);
+                *end = moved(*end);
+            }
+            Self::Arc { center, .. }
+            | Self::Circle { center, .. }
+            | Self::Ellipse { center, .. }
+            | Self::EllipseArc { center, .. } => *center = moved(*center),
+            Self::BSpline { poles, .. } => {
+                for pole in poles {
+                    *pole = moved(*pole);
+                }
+            }
+        }
+        geometry
+    }
+}
+
+impl ProfileRegion {
+    /// The region moved by `by` in sketch coordinates (mitcad#4312); its
+    /// keys unchanged.
+    pub fn translated(&self, by: [f64; 2]) -> ProfileRegion {
+        ProfileRegion {
+            key: self.key.clone(),
+            loops: self
+                .loops
+                .iter()
+                .map(|l| ProfileLoop {
+                    segments: l
+                        .segments
+                        .iter()
+                        .map(|s| ProfileSegment {
+                            key: s.key.clone(),
+                            geometry: s.geometry.translated(by),
+                        })
+                        .collect(),
+                })
+                .collect(),
         }
     }
 }

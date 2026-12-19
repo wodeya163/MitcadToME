@@ -246,6 +246,37 @@ int camManualCodeTests() {
   CHECK(profileNames(after) == QStringLiteral("Spare Stub"));
   // Turn Roughing 1 (3) and then Parting Off 1 (4): D after Turn Facing 1.
   CHECK(order(cam::latheWithout(withProfiles, {}, {}, {3, 4})) == QStringLiteral("A@0 B@2 C@2 D@2"));
+  // A mill setup keeps its blocks in its own manual_code (PT4): the same
+  // helpers through manualHolder, the edit's changes without `lathe`.
+  {
+    const QJsonArray ops{QJsonObject{{QStringLiteral("id"), 7}, {QStringLiteral("name"), QStringLiteral("Facing")}},
+                         QJsonObject{{QStringLiteral("id"), 8}, {QStringLiteral("name"), QStringLiteral("Pocket")}}};
+    const QJsonArray millBlocks{
+        QJsonObject{{QStringLiteral("name"), QStringLiteral("Clamp")}, {QStringLiteral("after"), 7},
+                    {QStringLiteral("text"), QStringLiteral("M0")}},
+        QJsonObject{{QStringLiteral("name"), QStringLiteral("Warm")}, {QStringLiteral("text"), QStringLiteral("G4 P2")}}};
+    const QJsonObject mill{{QStringLiteral("operations"), ops}, {QStringLiteral("manual_code"), millBlocks}};
+    CHECK(cam::manualHolder(mill).value(QStringLiteral("manual_code")).toArray() == millBlocks);
+    CHECK((cam::manualPlacesInOrder(mill) == QVector<int>{1, 0}));
+    const QJsonObject millMoved = cam::manualCodeMoved(mill, 0, cam::ManualDrop::AfterOperation, 1);
+    const QJsonObject changes = cam::manualChanges(mill, millMoved);
+    CHECK(!changes.contains(QStringLiteral("lathe")));
+    // No other block after the pocket: the clamp keeps its place in the
+    // list, now after the pocket (8).
+    CHECK(changes.value(QStringLiteral("manual_code")).toArray().at(0).toObject().value(QStringLiteral("after")).toInt() == 8);
+    // Both deleted: [] clears them.
+    const QJsonObject cleared = cam::manualChanges(mill, cam::latheWithout(mill, {0, 1}, {}, {}));
+    CHECK(cleared.value(QStringLiteral("manual_code")).isArray() && cleared.value(QStringLiteral("manual_code")).toArray().isEmpty());
+    // The facing deleted: its block comes first.
+    const QJsonObject gone = cam::manualChanges(mill, cam::latheWithout(mill, {}, {}, {7}));
+    CHECK(!gone.value(QStringLiteral("manual_code")).toArray().at(0).toObject().contains(QStringLiteral("after")));
+    // A mill setup without blocks: an empty holder; a lathe setup's is its lathe.
+    CHECK(cam::manualHolder(QJsonObject{{QStringLiteral("operations"), ops}}).isEmpty());
+    const QJsonObject latheSetup{{QStringLiteral("lathe"), QJsonObject{{QStringLiteral("manual_code"), millBlocks},
+                                                                      {QStringLiteral("program_number"), 1000}}}};
+    CHECK(cam::manualHolder(latheSetup).value(QStringLiteral("program_number")).toInt() == 1000);
+    CHECK(cam::manualChanges(latheSetup, cam::manualHolder(latheSetup)).contains(QStringLiteral("lathe")));
+  }
   return failures;
 }
 MITCAD_UNIT_TEST(camManualCodeTests);

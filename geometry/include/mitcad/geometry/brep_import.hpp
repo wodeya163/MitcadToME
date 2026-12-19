@@ -57,6 +57,11 @@
 //                         Geom_OffsetSurface of the basis
 //   surface 11 unknown    no data: a face the reader could not decode; the
 //                         builder leaves it out (not counted as failed)
+//   surface 12 vertex blend  no data: a vertex blend stored without its
+//                         surface (mitcad#3992); the builder makes it after
+//                         the other faces, as a plate through the face's
+//                         edges, its normal turned the way the faces
+//                         beside them run
 //
 // A face's point loops (Body::point_loops[first_point_loop ...]) are
 // vertices where the face closes up at a singular point of its surface
@@ -68,6 +73,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <TopoDS_Shape.hxx>
@@ -172,6 +178,17 @@ struct BuildOptions {
   std::vector<std::shared_ptr<const Healed>> bases;
   // The smallest body (faces) that keeps and reuses what was healed.
   std::size_t reuse_min_faces = kMinReuseFaces;
+  // The edges of a face on a walked rolling-ball surface that run along one
+  // of its contact lines (its iso lines u = first and u = last) get that
+  // iso line as their curve on the face, not healing's projection (set by
+  // the builder for a body that is not valid otherwise, mitcad#2929).
+  bool contact_isos = false;
+  // With `measure`: fill the report's box (BuildReport::bbox), OCCT's
+  // optimal box of every face. Its callers that keep only the report's
+  // volumes, area and validity leave it out (mitcad#5286: on a shell's
+  // inner faces made as offset surfaces the optimal box samples each
+  // face's whole parameter rectangle and refines it near its extremes).
+  bool box = true;
 };
 
 struct BuildReport {
@@ -190,6 +207,12 @@ struct BuildReport {
   double raw_volume = 0.0;
   double volume = 0.0;
   double area = 0.0;
+  // A measured solid body's centre (the volume's), with `has_centre`: with
+  // the volume and area what geometry::mass_properties gives the shape, so
+  // that the caller keeps them with it (Shape::set_measured) and the body
+  // is not integrated again (mitcad#4882).
+  bool has_centre = false;
+  std::array<double, 3> centre{};
   std::array<double, 6> bbox{}; // xmin ymin zmin xmax ymax zmax
   int faces = 0;
   int edges = 0;
@@ -201,7 +224,24 @@ struct BuildReport {
   int faces_failed = 0;
   // Faces taken as healed from BuildOptions::bases (0: healed as a whole).
   int reused_faces = 0;
+  // Edges given their curves on B-spline, Bezier, extruded and offset faces
+  // by walking the faces' loops, before healing, which would start each
+  // edge's projection with a search of the whole surface (mitcad#4954;
+  // counted in the body's first build).
+  int walked_curves = 0;
   std::vector<std::string> messages;
+  // What each step of the build took (seconds), in the steps' order: built,
+  // healed, oriented, checked, healed again, measured, boxed, checked again,
+  // those that ran (mitcad#5286: the imports' reports carry them, so that a
+  // slower build shows which step).
+  std::vector<std::pair<std::string, double>> steps;
+  // Where the build went, in words: each step's seconds (built, healed,
+  // checked, measured), the build before healing split into its curves,
+  // surfaces, rolling-ball blends walked and faces' loops walked, and the
+  // edges healing projects by surface kind (mitcad#4954). Kept whether the
+  // import's trace is on or not, so that a slow body names its slow step
+  // in every run; the trace prints it too.
+  std::string build_steps;
 };
 
 struct BuildResult {

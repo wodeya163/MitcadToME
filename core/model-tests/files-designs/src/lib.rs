@@ -38,3 +38,31 @@ mod sketch_trim_cap_reported_3042_tests;
 // The reporter's design of GitHub mitcad/Mitcad#1344: Perpendicular between
 // a line and a fit point spline at their Coincident (mitcad#3902).
 mod sketch_perpendicular_spline_reported_3902_tests;
+// The reporter's ellipse of GitHub mitcad/Mitcad#1348: a rim drag changes the
+// minor radius its held points leave free (mitcad#3899).
+mod sketch_ellipse_rim_reported_3899_tests;
+// A sketch text's height, place, angle and spacing as parameters, and the
+// reporter's design of cloud report #1640 (mitcad#4328).
+mod sketch_text_numbers_reported_4328_tests;
+// The reporter's design of GitHub mitcad/Mitcad#1508: posing the second box
+// keeps the hole in place on it (mitcad#4340).
+mod posed_cut_reported_4340_tests;
+// The reporter's design of GitHub mitcad/Mitcad#1458: Coincident of a line's
+// end and a circle puts the end at the near crossing (mitcad#4497).
+mod sketch_coincident_round_reported_4497_tests;
+// The reporter's design of cloud report #1790: the second Extrude stays on
+// its cap when the first changes between one side and two (mitcad#4560).
+mod extrude_sides_reported_4560_tests;
+// The reporter's design of cloud report #1819: Tangent of a line and an
+// ellipse in place of helper lines (mitcad#4623).
+mod sketch_ellipse_line_tangent_reported_4623_tests;
+// The reporter's designs of GitHub mitcad/Mitcad#1603: dragging keeps the
+// cuts of their own components only cached, explicit or Local Bodies
+// (mitcad#4588).
+mod explicit_cut_drag_reported_4588_tests;
+// The reporter's design of cloud report #1880: Auto Constrain holds every
+// Fit Point Spline tangent and a held handle does not drag (mitcad#4728).
+mod sketch_held_handles_reported_4728_tests;
+// The reporter's design of cloud report #2080: a root cut from a linked
+// design's sketch cuts the root's body at the root's own context (mitcad#5413).
+mod linked_sketch_cut_reported_5413_tests;

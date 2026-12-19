@@ -19,10 +19,11 @@ application's preference `cloud/service`).
 | `identity` | The installed app as an identity (mitcad-cloud#36, the service's `docs/app-identity.md`): an Ed25519 key made here (`ring`), the bot check solved (ALTCHA's proof of work), registration and key sign-in by signed challenges (`session` signs a new one when the token expires), notices of replies, the one-time web link |
 | `community` | The community (mitcad#2335): the gallery's categories and licences, the search over the current publications (text, category, tags (mitcad#2386, every one must match, at most five), pages by cursor), Explore over projects (`GET /projects`: published ones, drafts too only when asked, mitcad-cloud#54), a publication's page and pictures, public and without a sign-in unless signed in with an account; the fork of a publication, or of a draft as a project, into the user's own space (an account only; `reuse` answers an earlier one) |
 | `community_parts` | Insert from Community (mitcad#2360): a publication, or a draft, fetched into this computer's cache of Community parts by a reused fork and a plain download, with its record (`community-part.json`: where it came from, its licence, attribution and design versions) and `ATTRIBUTION.txt` beside its designs; taken from the cache again while its designs are at the same versions |
+| `community_open` | Open from the Community (mitcad#2978, mitcad#2983): a publication's MitCad files fetched into the same cache with or without an account and without a fork (the service's `open` download, mitcad-cloud#100: a short-lived address of its own whose zip is a project folder), the zip's paths, links and sizes checked before anything is written, the record's `fork` empty |
 | `spaces` | The account's spaces with its plan and their storage, and reorganizing in them (mitcad#2336, the Start page's groups): a folder made, a project or folder renamed, moved (several at once, the first refusal said), made private or public, deleted into the service's trash and restored from it (mitcad#2386); Download a Copy as a plain local folder; a project's or a design's tags and a project's description (mitcad#2387, mitcad-cloud#55) |
 | `publish` | Publishing a project (mitcad#2363, mitcad#2387): the pictures and the 3D view (the designs' `.glb` files joined into one by `mitcad_gltf::join_glb`) uploaded as blobs, then the publication; a project's public page with its state (draft or published) and its designs' tags |
 | `libraries` | The Community library (mitcad#2776, the service's mitcad-cloud#89): the curated tree of groups and its search by name and synonyms, the catalogue by group and words, a library's versions with their review states, its curated placement, what a new version changes against the last approved one, a library of one's own sent as a version in review through a working copy of its project, and a version fetched into the library cache as the same commit on every computer (`mitcad_vcs::library::LibraryCache::keep_snapshot`) |
-| `api` | The JSON commands (`core/model-api/src/commands.md`, "MitCad Cloud") |
+| `api` | The JSON commands (`core/model-api/src/reference/documents.md`, "MitCad Cloud") |
 | `fake` | The in-process stand-in for the service, for tests only (the feature `fake-server`; `mitcad-cli cloud test-server` for the UI tests) |
 
 **The app's version on every request** (mitcad#2354; the service's
@@ -75,9 +76,13 @@ deleted too), a delete refused while someone else edits in it, a personal
 space's folder without grants or Restricted, the Manager role and the
 space a move needs, Download a Copy, Move to MitCad Cloud as a project per
 folder). The stand-in answers as the service v0.7 does (mitcad#2386,
-commands.md "MitCad Cloud: tags in the gallery, the trash and the service
-v0.7"); it still takes a new public project without a licence, which the
-service refuses (`licence_required`). `src/tests/publish.rs` also covers the project card's
+reference/documents.md "MitCad Cloud: tags in the gallery and the trash"); it still takes a new public project without a licence, which the
+service refuses (`licence_required`). Each test's files go to a folder of
+its own under `build/test-scratch/cloud` (`scratch()` in `src/tests.rs`),
+removed by its guard when the test ends, also when it fails; a test's
+start removes its name's folders older than a day, left by a killed run.
+`MITCAD_KEEP_TEST_SCRATCH=1` keeps a failed test's folder for debugging
+(mitcad#5025, `src/tests/scratch_folders.rs`). `src/tests/publish.rs` also covers the project card's
 details (mitcad#2387): a project's description set, listed, cleared and
 too long, a design's tags set by an Editor and refused on a folder and on
 another file, Publish… starting with the project's description, a draft
@@ -134,7 +139,13 @@ component and the answer in the activity, sent again and approved with a
 renamed group, the placement offered back, the next version's changes,
 and the version fetched as the commit a design pins); the stand-in's
 scenario `libraries` and its controls `/fake/library-review` and
-`/fake/libraries`. The client follows the library endpoints of the
+`/fake/libraries`; the scenario `library-versions` (mitcad#4192) has the
+library approved at two versions, for a newer version of a library got
+once. A component's preview carries its picture's hash as its `ETag` and
+answers `If-None-Match` with it by `304`, as the service does; the control
+`/fake/library-previews` (`library`) renders the current version's pictures
+again without a new version (160 x 120, a new `ETag`), for Update in Insert
+from Library fetching a changed picture (mitcad#4684). The client follows the library endpoints of the
 service's mitcad-cloud#89 (the review states, `/community-groups`,
 `/libraries/{ref}/placement`), which `api/openapi.yaml` gets when it is
 next updated from the service.

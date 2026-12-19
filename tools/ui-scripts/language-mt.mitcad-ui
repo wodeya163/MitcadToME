@@ -3,7 +3,7 @@
 # Layouts: Docked and Floating
 expect-ever '^Language: mt [(]--language[)]$' 30
 wait-idle
-expect-ribbon-labels Bidu Solidu Wiċċ 'Partijiet tal-folji' Assemblaġġ Ibni 'Stampar 3D' Lejżer CNC Immaniġġja
+expect-ribbon-labels Bidu Solidu Wiċċ Malja 'Partijiet tal-folji' Assemblaġġ Ibni 'Stampar 3D' Lejżer CNC Immaniġġja
 
 command tools.search
 focus-widget commandSearchInput
@@ -14,13 +14,14 @@ key Return
 expect-log '^Command search chose view.fit$'
 wait-idle
 
+# macOS uses the localized Settings window, other platforms use Preferences.
 command tools.preferences
-focus-dialog '^Preferenzi$'
+focus-dialog '^(Preferenzi|Issettjar)$'
 qt-choice preferencesLanguage 'Malti'
 expect-widget-property preferencesLanguage currentText 'Malti'
 expect-widget-whole preferencesLanguage
 key ${MITCAD_TEST_PREFERENCES_DONE}
-expect-dialog-gone '^Preferenzi$'
+expect-dialog-gone '^(Preferenzi|Issettjar)$'
 focus-main
 
 model-command-refused '{"cmd":"rename_feature","uid":"F999","name":"Renamed"}'

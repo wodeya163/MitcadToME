@@ -947,9 +947,14 @@ StartPage::StartPage(OcctViewer* viewer, Host host) : QWidget(viewer), m_viewer(
   // The view's background around the rounded backdrop (paintEvent) follows
   // the view's when it turns light or dark.
   connect(viewer, &OcctViewer::backgroundToneChanged, this, qOverload<>(&QWidget::update));
-  // It paints every pixel of itself, opaque (paintEvent): nothing of the
-  // view under it needs to be drawn first.
-  setAttribute(Qt::WA_OpaquePaintEvent);
+  // It paints every pixel of itself (paintEvent), but it does not tell Qt
+  // so (no Qt::WA_OpaquePaintEvent, mitcad#4349): in the Floating layout it
+  // covers the whole window, and a window whose opaque widgets cover all of
+  // it and which holds the view's texture is cleared as a whole when it is
+  // repainted as a whole (native Wayland's title bar buttons ask for that on
+  // hover) while its opaque widgets are not painted again: the page went
+  // blank over the view. Not opaque, it is painted again with the window
+  // (PaintWatch::opaqueCover).
   m_compact = QSettings().value(kCompactKey, false).toBool();
   m_row = start::loadRow();
   m_view = start::loadView();
@@ -1440,9 +1445,17 @@ void StartPage::showPage() {
     }
   }
   qInfo().noquote() << QStringLiteral("Start page shown");
+  logGeometry();
+  setFocus(Qt::OtherFocusReason);
+  logPlaces();
+}
+
+void StartPage::logGeometry() const {
   // Where it is in the window, over which view, at which scale
   // (mitcad#2975): a page that does not show at a fractional display scale
-  // is told from one that is not where the view is.
+  // is told from one that is not where the view is. At launch the page
+  // shows before the window is laid out, over a view still at its first
+  // small size; place() logs it again once it follows the view.
   if (const QWidget* top = window()) {
     const QPoint at = mapTo(top, QPoint(0, 0));
     const QPoint viewAt = m_viewer->mapTo(top, QPoint(0, 0));
@@ -1460,8 +1473,6 @@ void StartPage::showPage() {
                              .arg(top->height())
                              .arg(devicePixelRatioF());
   }
-  setFocus(Qt::OtherFocusReason);
-  logPlaces();
 }
 
 void StartPage::hidePage() {
@@ -1527,6 +1538,9 @@ void StartPage::place() {
   }
   if (geometry() != m_viewer->rect()) {
     setGeometry(m_viewer->rect());
+    if (!isHidden()) {
+      logGeometry();
+    }
   }
 }
 

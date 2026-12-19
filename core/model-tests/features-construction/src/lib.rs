@@ -28,3 +28,15 @@ mod frame_move_tests;
 // Point Offset from Plane or Face and Points from Coordinates, and the
 // Flex items and 3D sketch routes through them (mitcad#3953).
 mod point_offset_tests;
+// Point at Body Center of Mass: a construction point at one body's volume
+// centroid (mitcad#4148).
+mod body_center_4148_tests;
+// A primitive standing on a face of another component's body by its
+// links (mitcad#4306).
+mod primitive_links_4306_tests;
+// Free Move by values: parameters and expressions kept in Move/Copy's
+// and Move Face's Free Move (mitcad#4583).
+mod free_values_4583_tests;
+// Free Move's Pivot: the middle, a component's origin or a picked point
+// (mitcad#4926).
+mod free_pivot_4926_tests;

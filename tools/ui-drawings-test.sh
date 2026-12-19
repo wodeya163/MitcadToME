@@ -721,8 +721,9 @@ grep -q "Drawing closed" <(tail -n +$((UI_MARK + 1)) "$UI_LOG") && ui_fail "Esc 
 ui_mark
 settled "Drawing annotation 4"
 ui_step "right-click the note"             ui_click_logged "Drawing annotation 4" 3
-# Hide takes it off the sheet, kept (mitcad#2620).
-ui_expect_new "Context menu: Edit Text… | Hide | Delete" "the note's menu"
+# Hide takes it off the sheet, kept (mitcad#2620); Re-attach… gives it
+# another pick (mitcad#4574).
+ui_expect_new "Context menu: Edit Text… | Re-attach… | Hide | Delete" "the note's menu"
 ui_step "choose Edit Text…"                ui_menu_choose "Edit Text…"
 ui_expect_new "Note dialog opened: Note 4" "the note's text in its dialog"
 ui_focus_dialog '^Note$'
@@ -741,10 +742,17 @@ ui_focus_main
 ui_mark
 ui_step "Esc"                              ui_key Escape
 ui_step "right-click the projected view's top edge" shifted_click "Drawing view 2" 0 19.5 3
-ui_expect_new "Context menu: Edit Line… | Projected View | Section View | Detail View | Break | Rotate 90° Left | Rotate 90° Right | Hidden Edges | Tangent Edges | Shaded | Center Marks | Hide View | Delete View" "the view's menu"
+ui_expect_new "Context menu: Edit Line… | Projected View | Auxiliary View | Section View | Detail View | Break | Rotate 90° Left | Rotate 90° Right | Hidden Edges | Tangent Edges | Shaded | Center Marks | Hide View | Delete View" "the view's menu"
 ui_step "choose Shaded"                    ui_menu_choose "Shaded"
 ui_expect_new '"shaded":true' "the view shaded"
 no_refusal
+# A shaded view's menu offers Edges after Shaded (mitcad#4621); an
+# unshaded one's, above, does not.
+ui_expect_new "Drawing sheet drawn: 4 views" "the shaded view drawn"
+ui_mark
+ui_step "right-click the shaded view's top edge" shifted_click "Drawing view 2" 0 19.5 3
+ui_expect_new "| Hidden Edges | Tangent Edges | Shaded | Edges | Center Marks | Hide View | Delete View" "the shaded view's menu offers Edges"
+ui_step "Esc"                              ui_key Escape
 ui_mark
 ui_step "undo (Ctrl+Z)"                    ui_key ctrl+z
 ui_expect_new "Drawing sheet drawn: 4 views" "not shaded again"
@@ -784,7 +792,9 @@ ui_step "where the table goes"             sheet_click 25 85
 ui_expect_new '"type":"hole_table"' "a hole table asked for"
 ui_expect_new "5 = A1 20 15 Ø10 THRU" "the hole tagged A1 and listed from the view's corner"
 ui_expect_new "Drawing annotation 5 selected" "the table selected, its panel shown"
-ui_expect_new "Drawing panel drawingTableTags at" "its settings in the panel"
+# Tags is in the panel; in the narrow panel it may be below the fold (the
+# fields scroll: Column Order spans the panel under its label, mitcad#4758).
+ui_expect_new "Drawing panel drawingTableTags " "its settings in the panel"
 no_refusal
 
 echo "--- Another sheet shown: the tool's picks stay behind; an earlier sheet deleted (mitcad#759)"
@@ -881,7 +891,7 @@ ui_mark
 ui_step "Close Drawing"                    ui_click_logged "Drawing Close Drawing"
 ui_expect_new "Drawing closed" "the 3D view again"
 # Solid and Build back, Solid shown, as before the drawing (mitcad#1008).
-ui_expect_new "Ribbon tabs: START, SOLID, SURFACE, SHEET PARTS, ASSEMBLY, BUILD, MAKE_PRINT, MAKE_LASER, MAKE_CNC, MANAGE (shown SOLID)" "the model's tabs back, the one it was opened from shown"
+ui_expect_new "Ribbon tabs: START, SOLID, SURFACE, MESH, SHEET PARTS, ASSEMBLY, BUILD, MAKE_PRINT, MAKE_LASER, MAKE_CNC, MANAGE (shown SOLID)" "the model's tabs back, the one it was opened from shown"
 ui_mark
 ui_step "edit Extrude1 (double-click)"     ui_double_click_logged "Timeline Extrude1"
 ui_expect_new " with Extrude" "editing Extrude1"
@@ -916,7 +926,7 @@ ui_expect_new "Suppressed Extrude2" "the hole suppressed"
 # Opened from the Build tab, the drawing closes back to it (mitcad#1008).
 ui_mark
 ui_step "the Build tab"                    ui_click_tab "BUILD"
-ui_expect_new "Ribbon BUILD/PROFILE at" "the Build tab shown"
+ui_expect_new "Ribbon BUILD/PLACE at" "the Build tab shown"
 ui_mark
 ui_step "open Drawing1 (double-click)"     ui_double_click_logged "Browser Root/Drawings/Drawing1"
 ui_expect_new "Drawing opened: D1 Drawing1, sheet 1 of 1" "the drawing opened again"
@@ -933,7 +943,7 @@ echo "--- Saved and opened again"
 ui_mark
 ui_step "back to the model (Close Drawing)" ui_click_logged "Drawing Close Drawing"
 ui_expect_new "Drawing closed" "closed"
-ui_expect_new "Ribbon tabs: START, SOLID, SURFACE, SHEET PARTS, ASSEMBLY, BUILD, MAKE_PRINT, MAKE_LASER, MAKE_CNC, MANAGE (shown BUILD)" "back on the Build tab it was opened from"
+ui_expect_new "Ribbon tabs: START, SOLID, SURFACE, MESH, SHEET PARTS, ASSEMBLY, BUILD, MAKE_PRINT, MAKE_LASER, MAKE_CNC, MANAGE (shown BUILD)" "back on the Build tab it was opened from"
 ui_focus_main
 ui_step "save (Ctrl+S)"                    ui_key ctrl+s
 ui_expect_log "Saved $FILE" "saved"
@@ -1019,7 +1029,9 @@ ui_focus_main
 ui_expect_new '"cmd":"add_drawing_revision"' "a revision asked for"
 ui_expect_new "Drawing revisions: A First release" "the drawing's revision table has it"
 ui_expect_new "REV=A" "the title block shows the latest revision"
-ui_expect_new "Drawing panel drawingRevision_A at" "the sheet's panel lists it"
+# Its row in sight or below the Drawing settings the panel scrolls past
+# (mitcad#4359 added Extension Line Gap): listed either way.
+ui_expect_new "Drawing panel drawingRevision_A " "the sheet's panel lists it"
 no_refusal
 ui_mark
 ui_step "Export…"                          ui_click_logged "Drawing Export"
@@ -1256,7 +1268,7 @@ ui_step "Close Drawing"                    ui_click_logged "Drawing Close Drawin
 ui_expect_new "Drawing closed" "the 3D view again"
 # The model's tabs and the cards back (mitcad#1008), the Browser's in place
 # of the Drawings card (mitcad#1990).
-ui_expect_new "Ribbon tabs: START, SOLID, SURFACE, SHEET PARTS, ASSEMBLY, BUILD, MAKE_PRINT, MAKE_LASER, MAKE_CNC, MANAGE (shown SOLID)" "Solid and Build back"
+ui_expect_new "Ribbon tabs: START, SOLID, SURFACE, MESH, SHEET PARTS, ASSEMBLY, BUILD, MAKE_PRINT, MAKE_LASER, MAKE_CNC, MANAGE (shown SOLID)" "Solid and Build back"
 floating_cards with timelineDock
 floating_cards with browserDock
 floating_cards without drawingsDock

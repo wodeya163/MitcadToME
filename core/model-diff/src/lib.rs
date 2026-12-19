@@ -886,6 +886,8 @@ struct Feature {
     visible: Option<bool>,
     /// How large a construction plane or axis is drawn (mitcad#1748).
     display_size: Option<f64>,
+    /// Drawn at a size on the screen (Keep Screen Size, mitcad#4634).
+    screen_size: bool,
     /// Its definition in the file form without `type`: parameters by name
     /// (through `rename`), B-rep data by SHA-256 and size.
     def: Value,
@@ -928,6 +930,7 @@ fn features(state: &DocState, rename: &dyn Fn(String) -> String) -> Vec<Feature>
                 component: entry.component,
                 visible: state.feature_visibility.get(&entry.uid).copied(),
                 display_size: state.datum_display_sizes.get(&entry.uid).copied(),
+                screen_size: state.datum_screen_sizes.contains(&entry.uid),
                 def: value,
             }
         })
@@ -1021,6 +1024,13 @@ fn feature_changes(a: &Side, b: &Side, xs: &[Feature], ys: &[Feature]) -> Vec<Fe
                         "display_size",
                         json!(x.display_size),
                         json!(y.display_size),
+                    ));
+                }
+                if x.screen_size != y.screen_size {
+                    fields.push(field_change(
+                        "screen_size",
+                        json!(x.screen_size),
+                        json!(y.screen_size),
                     ));
                 }
                 let mut sketch = None;
@@ -1558,7 +1568,9 @@ fn body_changes(a: &DocState, b: &DocState) -> Vec<ItemChange> {
                                    "material_expr": attributes.material_expr,
                                    "visible_when": attributes.visible_when,
                                    "face_appearance_exprs": attributes.face_appearance_exprs,
-                                   "transparent": attributes.transparent});
+                                   "transparent": attributes.transparent,
+                                   // A grain direction (mitcad#4366).
+                                   "grain": attributes.grain.map(|grain| grain.0)});
                 (uid, name, value)
             })
             .collect()

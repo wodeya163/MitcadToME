@@ -9,15 +9,22 @@ on, found from the build itself rather than from a list kept by hand:
   folder's paths left out, so that checkouts share the fingerprints);
 - the files and folders of the source tree its command names (a cli
   test's JSON script, a cmake -P script, a design);
+- the files and folders it declares it reads (ctest's REQUIRED_FILES):
+  repo.translations names app/translations/languages.txt and reads the
+  catalogues beside it, so it declares that folder (mitcad#4815). Unlike a
+  file the command names, a declared one still counts for the targets
+  whose folder holds it;
 - for each executable its command names (the test program, mitcad-cli
   as -DCLI=..., ...), the CMake targets it is built from, through their
   dependencies (CMake's file API, codemodel-v2): each target's folder
   (every file under it, less the folders of other CMake directories and
   of Rust crates, and less the files that tests name: a cli test's JSON
   counts only for its test), its listed sources, and for a crate that
-  Corrosion builds (cargo-build_<crate>) the crate's Rust closure; with
-  them the build files (BUILD_FILES), the compiler and the build's
-  options;
+  Corrosion builds (cargo-build_<crate>) the crate's Rust closure, and
+  for a target that links a Rust library by its file (RUST_LINKED: the
+  bridge, with mold, has no dependency on the cargo build) that library's
+  Rust closure; with them the build files (BUILD_FILES, excluding UI
+  test registrations), the compiler and the build's options;
 - for a crate's tests (core/cargo-tests.cmake run <package>, the fixture
   build, the doctests' cargo test --doc -p ...) the Rust closure of each
   package: the folders of the workspace crates it depends on (with dev-
@@ -32,16 +39,29 @@ A test whose command is none of these (an unknown program), or one in
 WHOLE_TREE, depends on the whole tree; so does every test when the file
 API's reply is missing (a build configured before check-all asked for it).
 Markdown documents count for no test except through an include_str! (the
-MCP server embeds commands.md).
+MCP server embeds the API reference's topic files).
 
   ctest-fingerprints.py plan --source DIR --build DIR --passed DIR
       [--mode auto|all] [--exclude REGEX] [--force NAME]... [--forced-only]
-      [--explain NAME]...
+      [--extra-slow leave|add|only] [--explain NAME]...
     prints a line per test: name, run or skip, fingerprint, reason. A test
     runs when its fingerprint is not among those it passed with
     (<passed>/<name>), unless it is in FULL_ONLY (long and seldom
     affected: only with --mode all). Forced tests (named in check-all's
-    --only) always run; with --forced-only no other test is listed.
+    --only) always run; with --forced-only no other test is listed. A test
+    labelled extra-slow (EXTRA_SLOW, mitcad#5264) is skipped in every mode
+    ("extra-slow (changed)" when its fingerprint would have run it) unless
+    --extra-slow add (then it is planned as any other test) or only (then
+    only the extra-slow tests run, whatever changed).
+      [--categories LIST --categories-file FILE [--changes DIFF]]
+    with --categories (mitcad#4909) a test whose category
+    (tools/test-categories.tsv; a test not in it is in "bundle") is not in
+    LIST is skipped ("category <name>"), in every mode, unless named in
+    --only or unless its own files changed (DIFF: git diff -U0 of the
+    checked tree against the branch it is checked for): the files its
+    command and REQUIRED_FILES name, or the lines of its registration (a
+    changed line that names it, or its add_test call). Such a test runs
+    ("category <name>, own files changed").
   ctest-fingerprints.py record --plan FILE --log FILE --passed DIR
     keeps the fingerprint of each test the ctest log shows passed.
 """
@@ -56,14 +76,43 @@ import sys
 
 # Tests that check the whole tree (every source file's licence header).
 WHOLE_TREE = {"repo.spdx"}
+# Files no folder walk counts (a script's files beside it, a target's folder,
+# the whole tree): the test categories (mitcad#4909), so that moving a test
+# between categories does not run it again; a test that names the file
+# (REQUIRED_FILES: the tests that check it) still counts it. As the Rust
+# twin, tools/testrun/src/fingerprint.rs, NO_INPUT.
+NO_INPUT = {"tools/test-categories.tsv"}
 # Tests that run only in the full check (--mode all, check-all --full):
 # long, and seldom what a change breaks.
-FULL_ONLY = {"app.appimage", "core.doctests_release"}
+FULL_ONLY = {"app.appimage", "core.doctests_release",
+             # The whole .sldprt corpus read in twelve shards: containers, XT
+             # bodies, feature histories, mates (mitcad#2929, mitcad#2930).
+             *(f"sldprt.corpus_reads.{i}" for i in range(1, 13))}
+# The ctest label of the tests that run only on request (mitcad#5264): never
+# in a check of its own accord, not even the full one; check-all
+# --extra-slow adds them, --only-extra-slow runs only them.
+EXTRA_SLOW = "extra-slow"
 # What every C++ build depends on beyond its targets' folders.
 BUILD_FILES = ["CMakeLists.txt", "CMakePresets.json", "cmake", "triplets", "vcpkg.json",
                "third_party", "rust-toolchain.toml"]
 # What every Rust build depends on beyond its crates.
 RUST_FILES = ["rust-toolchain.toml", "core/Cargo.toml", "core/.cargo"]
+# The CMake targets that link a Rust library, by the library's crate. With
+# mold the bridge links the library by its file (MITCAD_RUST_LINK_ONLY,
+# core/CMakeLists.txt), so no target of the bridge's closure depends on
+# cargo-build_mitcad_ffi; every program with the bridge (mitcad-cli, the
+# application, test_core_bridge, ...) is still built from the crate's
+# closure (mitcad#4428).
+RUST_LINKED = {"mitcad_bridge": "mitcad_ffi"}
+# The test categories (mitcad#4909): where a test runs. "bundle" is every
+# check's (the default of a test not in the file), "twice-daily" the
+# category the two carrying bundle checks a day run with the rest; the
+# file's other words declare numbered groups (<stem>.<number>): "family"
+# (numbered parts of one test, which change category only as a whole, by
+# a "<stem>.*" line) or "distinct" (distinct tests that only share a stem).
+CATEGORIES = ("bundle", "twice-daily")
+GROUP_KINDS = ("family", "distinct")
+NUMBERED = re.compile(r"^(.+)\.(\d+)$")
 INTERPRETERS = re.compile(r"^(bash|sh|python[0-9.]*)(\.exe)?$")
 INCLUDE = re.compile(rb'include_(?:str|bytes)!\s*\(\s*"([^"]+)"')
 OPTIONS = re.compile(r"^(MITCAD_[A-Z0-9_]+:BOOL|CMAKE_BUILD_TYPE:STRING)=")
@@ -73,8 +122,15 @@ def md5(data):
     return hashlib.md5(data).hexdigest()
 
 
+def posix(path):
+    """A relative path with forward slashes, on every platform (as the
+    Rust twin in tools/testrun writes them)."""
+    return path.replace(os.sep, "/") if os.sep != "/" else path
+
+
 class Tree:
-    """The source tree's files and their digests, by path relative to it."""
+    """The source tree's files and their digests, by path relative to it
+    (forward slashes)."""
 
     def __init__(self, source, build):
         self.source = os.path.realpath(source)
@@ -96,7 +152,7 @@ class Tree:
         if path == self.source:
             return "."
         if path.startswith(self.source + os.sep):
-            return os.path.relpath(path, self.source)
+            return posix(os.path.relpath(path, self.source))
         return None
 
     def abs(self, rel):
@@ -133,10 +189,10 @@ class Tree:
             return []
         found = []
         for current, dirs, names in os.walk(path):
-            crel = os.path.relpath(current, self.source)
+            crel = posix(os.path.relpath(current, self.source))
             keep = []
             for d in dirs:
-                drel = os.path.normpath(os.path.join(crel, d))
+                drel = posix(os.path.normpath(os.path.join(crel, d)))
                 if flat or self.skipped_dir(drel, rel):
                     continue
                 if not nested and (drel in self.cmake_dirs or drel in self.crate_dirs or
@@ -145,7 +201,9 @@ class Tree:
                 keep.append(d)
             dirs[:] = keep
             for n in names:
-                frel = os.path.normpath(os.path.join(crel, n))
+                frel = posix(os.path.normpath(os.path.join(crel, n)))
+                if frel in NO_INPUT:
+                    continue
                 if not docs and n.endswith(".md"):
                     continue
                 if not test_files and frel in self.test_files:
@@ -160,18 +218,20 @@ class Tree:
 class Cargo:
     """The workspace's crates and their resolved dependencies."""
 
-    def __init__(self, tree):
+    def __init__(self, tree, meta=None):
+        """meta: this `cargo metadata` output instead of running cargo."""
         self.tree = tree
         self.ok = False
         self.memo = {}
         manifest = tree.abs("core/Cargo.toml")
-        try:
-            out = subprocess.run(["cargo", "metadata", "--offline", "--locked", "--format-version", "1",
-                                  "--manifest-path", manifest],
-                                 capture_output=True, check=True, timeout=300).stdout
-            meta = json.loads(out)
-        except (OSError, subprocess.SubprocessError, ValueError):
-            return
+        if meta is None:
+            try:
+                out = subprocess.run(["cargo", "metadata", "--offline", "--locked", "--format-version", "1",
+                                      "--manifest-path", manifest],
+                                     capture_output=True, check=True, timeout=300).stdout
+                meta = json.loads(out)
+            except (OSError, subprocess.SubprocessError, ValueError):
+                return
         self.packages = {p["id"]: p for p in meta["packages"]}
         self.nodes = {n["id"]: n for n in (meta.get("resolve") or {}).get("nodes", [])}
         self.by_name = {}
@@ -275,10 +335,10 @@ class CMake:
             return
         dirs = [d["source"] for d in config["directories"]]
         for d in dirs:
-            tree.cmake_dirs.add(os.path.normpath(d))
+            tree.cmake_dirs.add(posix(os.path.normpath(d)))
         for ref in config["targets"]:
             t = self.load(reply, ref["jsonFile"])
-            t["dir"] = os.path.normpath(dirs[ref["directoryIndex"]])
+            t["dir"] = posix(os.path.normpath(dirs[ref["directoryIndex"]]))
             self.targets[t["id"]] = t
             for a in t.get("artifacts", []):
                 path = a["path"] if os.path.isabs(a["path"]) else os.path.join(build, a["path"])
@@ -311,9 +371,15 @@ class CMake:
 
     def dir_lines(self, rel):
         if ("dir", rel) not in self.memo:
-            files = (self.tree.files(f) for f in BUILD_FILES) if rel == "." else [
-                self.tree.files(rel, nested=False, test_files=False)]
-            self.memo[("dir", rel)] = self.tree.lines(f for group in files for f in group)
+            if rel == ".":
+                # Self-registering UI tests do not build any target. On the
+                # registering platform their own CTest commands and properties
+                # already contribute to their fingerprints.
+                files = (f for path in BUILD_FILES for f in self.tree.files(path)
+                         if not f.startswith("cmake/ui-tests/"))
+            else:
+                files = self.tree.files(rel, nested=False, test_files=False)
+            self.memo[("dir", rel)] = self.tree.lines(files)
         return self.memo[("dir", rel)]
 
     def target_lines(self, tid, cargo):
@@ -333,11 +399,11 @@ class CMake:
                 if rel:
                     lines.add(f"{rel} {self.tree.digest(rel)}")
             m = re.match(r"^_?cargo-build_(.+)$", t["name"])
-            if m:
-                crate = cargo.closure(m.group(1), dev=False)
-                lines.update(crate if crate is not None else ["unknown crate " + m.group(1)])
-        for f in BUILD_FILES:
-            lines.update(self.tree.lines(self.tree.files(f)))
+            linked = m.group(1) if m else RUST_LINKED.get(t["name"])
+            if linked:
+                crate = cargo.closure(linked, dev=False)
+                lines.update(crate if crate is not None else ["unknown crate " + linked])
+        lines.update(self.dir_lines("."))
         self.memo[tid] = sorted(lines)
         return self.memo[tid]
 
@@ -352,6 +418,14 @@ def test_strings(test):
     env = properties(test).get("ENVIRONMENT", [])
     words += [e.split("=", 1)[1] for e in env if "=" in e]
     return words
+
+
+def read_paths(test):
+    """The files and folders the test declares it reads (REQUIRED_FILES):
+    the folder of the data its command names, when it reads more of that
+    folder than the named file (mitcad#4815)."""
+    value = properties(test).get("REQUIRED_FILES", [])
+    return [v for v in value.split(";") if v] if isinstance(value, str) else list(value)
 
 
 def path_value(word):
@@ -380,14 +454,9 @@ def normalized(test, tree):
     return text.replace(tree.build, "<build>").replace(tree.source, "<source>")
 
 
-def plan(args):
-    tree = Tree(args.source, args.build)
-    listing = subprocess.run(["ctest", "--test-dir", args.build, "--show-only=json-v1"],
-                             capture_output=True, check=True).stdout
-    tests = json.loads(listing)["tests"]
-    exclude = re.compile(args.exclude) if args.exclude else None
-    cmake = CMake(tree, args.build)
-    cargo = Cargo(tree)
+def fingerprint_lines(tests, tree, cmake, cargo):
+    """A function giving what a test's fingerprint is made of (its lines,
+    with its fixtures'), for the tests of ctest's listing."""
     # The files tests name.
     for test in tests:
         for word in test_strings(test):
@@ -423,7 +492,7 @@ def plan(args):
         interpreter = bool(command) and INTERPRETERS.match(os.path.basename(command[0]))
         if interpreter and name not in WHOLE_TREE:
             known = True
-        for word in test_strings(test):
+        for word in test_strings(test) + read_paths(test):
             value = path_value(word)
             if not os.path.isabs(value):
                 continue
@@ -464,38 +533,233 @@ def plan(args):
                     lines += [f"fixture {fixture} {setup} {md5(chr(10).join(with_fixtures(setup, seen)).encode())}"]
         return sorted(set(lines))
 
+    return lambda name: with_fixtures(name, {name}) if name in own else None
+
+
+class Categories:
+    """tools/test-categories.tsv (mitcad#4909): a line per test or family,
+    "<name or stem.*> TAB <category or group kind> TAB <since> TAB <reason>";
+    # comments. names: {name: category}, families: {stem: category} of the
+    "<stem>.*" lines, groups: {stem: "family" | "distinct"}; problems: the
+    lines that say nothing valid, one text each."""
+
+    def __init__(self, text=""):
+        self.names, self.families, self.groups, self.problems = {}, {}, {}, []
+        for number, line in enumerate(text.splitlines(), 1):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            fields = line.split("\t")
+            name, word = fields[0].strip(), (fields[1].strip() if len(fields) > 1 else "")
+            stem = name[:-2] if name.endswith(".*") else None
+            if word in GROUP_KINDS and stem:
+                self.groups[stem] = word
+            elif word in CATEGORIES and stem:
+                self.families[stem] = word
+            elif word in CATEGORIES and name and "*" not in name:
+                self.names[name] = word
+            else:
+                self.problems.append(f"line {number}: {line.strip()}")
+        for stem in self.families:
+            if self.groups.get(stem) != "family":
+                self.problems.append(f"{stem}.* has a category but is not declared a family")
+        for name in self.names:
+            m = NUMBERED.match(name)
+            if m and self.groups.get(m.group(1)) == "family":
+                self.problems.append(f"{name} is a part of the family {m.group(1)}.*, which moves only as a whole")
+
+    @classmethod
+    def read(cls, path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return cls(f.read())
+        except OSError:
+            return cls()
+
+    def of(self, name):
+        """The test's category: its own line, else its family's, else bundle.
+        A part of a family follows the family alone."""
+        m = NUMBERED.match(name)
+        if m and self.groups.get(m.group(1)) == "family":
+            return self.families.get(m.group(1), "bundle")
+        return self.names.get(name, "bundle")
+
+
+def read_changes(path):
+    """{path: [(first, last) new-side line ranges, ...], ...} and the changed
+    lines' texts by path, from `git diff -U0` output: what the checked tree
+    changes."""
+    ranges, texts = {}, {}
+    current = None
+    hunk = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return ranges, texts
+    old = None
+    for line in lines:
+        if line.startswith("--- "):
+            old = line[6:] if line.startswith("--- a/") else None
+            continue
+        if line.startswith("+++ "):
+            current = line[6:] if line.startswith("+++ b/") else old
+            if current:
+                ranges.setdefault(current, [])
+                texts.setdefault(current, [])
+            continue
+        if current is None:
+            continue
+        m = hunk.match(line)
+        if m:
+            first = int(m.group(1))
+            count = 1 if m.group(2) is None else int(m.group(2))
+            ranges[current].append((first, first + max(count, 1) - 1))
+        elif line.startswith(("+", "-")):
+            texts[current].append(line[1:])
+    return ranges, texts
+
+
+def registration(test, graph, tree):
+    """[(file, line), ...] of the test's registration: its add_test call (the
+    backtrace's own node) and the calls that led there (the node's parents:
+    a function or macro's call site), each file relative to the source tree."""
+    out, seen = [], set()
+    try:
+        index = test["backtrace"]
+        while index is not None and index not in seen:
+            seen.add(index)
+            node = graph["nodes"][index]
+            path = graph["files"][node["file"]]
+            rel = tree.rel(path if os.path.isabs(path) else tree.abs(path))
+            if rel:
+                out.append((rel, node.get("line", 0)))
+            index = node.get("parent")
+    except (KeyError, IndexError, TypeError):
+        pass
+    return out
+
+
+def own_changed(test, graph, tree, changes):
+    """Whether the checked tree changes the test's own files: what its
+    command and REQUIRED_FILES name (a folder: anything under it), or its
+    registration (a changed line naming it, or the line of its add_test call
+    or of a call that led there)."""
+    ranges, texts = changes
+    if not ranges:
+        return False
+    for word in test_strings(test) + read_paths(test):
+        value = path_value(word)
+        if not os.path.isabs(value):
+            continue
+        rel = tree.rel(os.path.realpath(value))
+        if not rel or rel == ".":
+            continue
+        if any(p == rel or p.startswith(rel + "/") for p in ranges):
+            return True
+    named = re.compile(r"(?<![\w.-])" + re.escape(test["name"]) + r"(?![\w.-])")
+    for path, line in registration(test, graph, tree):
+        if path not in ranges:
+            continue
+        if any(first <= line <= last for first, last in ranges[path]):
+            return True
+        if any(named.search(text) for text in texts.get(path, [])):
+            return True
+    return False
+
+
+def plan(args):
+    tree = Tree(args.source, args.build)
+    listing = subprocess.run(["ctest", "--test-dir", args.build, "--show-only=json-v1"],
+                             capture_output=True, check=True).stdout
+    shown = json.loads(listing)
+    tests = shown["tests"]
+    categories = wanted = None
+    changes = ({}, {})
+    # Callers that build their own arguments (gate scripts mapping what a
+    # change touches) may leave the newer options out.
+    if getattr(args, "categories", None):
+        path = getattr(args, "categories_file", None)
+        categories = Categories.read(path) if path else Categories()
+        wanted = {c for c in args.categories.split(",") if c}
+        if getattr(args, "changes", None):
+            changes = read_changes(args.changes)
+    graph = shown.get("backtraceGraph", {})
+    exclude = re.compile(args.exclude) if args.exclude else None
+    cmake = CMake(tree, args.build)
+    cargo = Cargo(tree)
+    lines_of = fingerprint_lines(tests, tree, cmake, cargo)
     for name in args.explain or []:
-        if name in own:
-            sys.stderr.write(f"== {name}\n" + "".join(x + "\n" for x in with_fixtures(name, {name})))
+        lines = lines_of(name)
+        if lines is not None:
+            sys.stderr.write(f"== {name}\n" + "".join(x + "\n" for x in lines))
     forced = set(args.force or [])
     out = []
     for test in tests:
         name = test["name"]
         if exclude and exclude.search(name):
             continue
-        fingerprint = md5("\n".join(with_fixtures(name, {name})).encode())
-        if name in forced:
-            action, reason = "run", "named"
-        elif args.forced_only:
-            continue
-        elif args.mode == "all":
-            action, reason = "run", "all"
-        elif name in FULL_ONLY:
-            action, reason = "skip", "full check only"
-        else:
-            passed = set()
+        fingerprint = md5("\n".join(lines_of(name)).encode())
+
+        def passed_with(name=name):
             try:
                 with open(os.path.join(args.passed, name), encoding="utf-8") as f:
-                    passed = {line.strip() for line in f}
+                    return {line.strip() for line in f}
             except OSError:
-                pass
-            if fingerprint in passed:
-                action, reason = "skip", "passed with these sources"
-            else:
-                action, reason = "run", "changed"
+                return set()
+
+        category = categories.of(name) if categories is not None else "bundle"
+        own = (wanted is not None and category not in wanted
+               and own_changed(test, graph, tree, changes))
+        decided = decision(name, extra_slow(test), fingerprint, passed_with, forced=name in forced,
+                           forced_only=args.forced_only, mode=args.mode,
+                           extra=getattr(args, "extra_slow", "leave"),
+                           category=category, categories=wanted, own=own)
+        if decided is None:
+            continue
+        action, reason = decided
         out.append(f"{name}\t{action}\t{fingerprint}\t{reason}")
     sys.stdout.write("".join(line + "\n" for line in out))
     return 0
+
+
+def extra_slow(test):
+    """Whether the test of ctest's listing carries the EXTRA_SLOW label."""
+    labels = properties(test).get("LABELS", [])
+    if isinstance(labels, str):
+        labels = labels.split(";")
+    return EXTRA_SLOW in labels
+
+
+def decision(name, slow, fingerprint, passed_with, *, forced=False, forced_only=False, mode="auto",
+             extra="leave", category="bundle", categories=None, own=False):
+    """A test's line of the plan: (action, reason), or None when it is not
+    listed. passed_with() gives the fingerprints the test passed with. An
+    extra-slow test (slow) is skipped unless extra is "add" (planned as any
+    other) or "only" (it runs whatever changed, and the other tests are
+    skipped); a test named in --only (forced) runs in every case. With
+    categories (--categories, mitcad#4909) a test of another category is
+    skipped before the mode is asked, so that --ctest all runs exactly the
+    categories given, unless its own files changed (own): then it runs; the
+    extra-slow skip stays last."""
+    if forced:
+        return "run", "named"
+    if forced_only:
+        return None
+    if extra == "only":
+        return ("run", "extra-slow, asked") if slow else ("skip", "not extra-slow (--only-extra-slow)")
+    if categories is not None and category not in categories:
+        planned = ("run", f"category {category}, own files changed") if own else ("skip", f"category {category}")
+    elif mode == "all":
+        planned = ("run", "all")
+    elif name in FULL_ONLY:
+        planned = ("skip", "full check only")
+    elif fingerprint in passed_with():
+        planned = ("skip", "passed with these sources")
+    else:
+        planned = ("run", "changed")
+    if slow and extra != "add":
+        return "skip", f"extra-slow ({planned[1]})"
+    return planned
 
 
 def record(args):
@@ -538,12 +802,24 @@ def main():
     p.add_argument("--exclude")
     p.add_argument("--force", action="append")
     p.add_argument("--forced-only", action="store_true")
+    p.add_argument("--extra-slow", choices=("leave", "add", "only"), default="leave",
+                   help=f"the tests labelled {EXTRA_SLOW}: left out (default), added, or only they")
     p.add_argument("--explain", action="append", help="print what a test's fingerprint is made of")
+    p.add_argument("--categories", help="the test categories that run, comma-separated (mitcad#4909): "
+                   + ", ".join(CATEGORIES))
+    p.add_argument("--categories-file", help="the categories file (tools/test-categories.tsv of the branch "
+                   "the tree is checked for)")
+    p.add_argument("--changes", help="git diff -U0 of the tree against that branch: a test of another "
+                   "category whose own files it changes runs")
     r = sub.add_parser("record")
     r.add_argument("--plan", required=True)
     r.add_argument("--log", required=True)
     r.add_argument("--passed", required=True)
     args = parser.parse_args()
+    if args.action == "plan" and args.categories:
+        unknown = [c for c in args.categories.split(",") if c not in CATEGORIES]
+        if unknown:
+            parser.error(f"--categories: unknown {', '.join(unknown)} (known: {', '.join(CATEGORIES)})")
     return plan(args) if args.action == "plan" else record(args)
 
 

@@ -21,7 +21,17 @@
 //!    only one; a tie is an error that lists the candidates.
 //! 3. An edge name that finds no edge finds its two faces each by rule 2
 //!    and takes the edges between them: one with `#k`, all without. Of
-//!    tied faces only those that meet the other face count.
+//!    tied faces only those that meet the other face count. Where several
+//!    edges remain, geometry settles the tie for a reference that reads
+//!    only a circular edge's centre and axis (a joint origin): arcs of one
+//!    and the same circle give it one frame, and the first is taken
+//!    ([`find_edge_on_one_circle`], mitcad#4490), without the warning of
+//!    rule 5, as the reference still means that circle (mitcad#4547). A
+//!    feature's edge whose name found it on an earlier evaluation keeps
+//!    where its middle was then ([`EvalContext::edge_on`], mitcad#4547):
+//!    a tie is settled by the candidate whose middle is nearest to it
+//!    ([`find_edge_near`]). Any other tie, and one where the nearest are
+//!    equally near, is an error that lists the candidates.
 //! 4. A vertex finds its faces each by rule 2.
 //! 5. The stored name stays as it is; the feature warns that it found the
 //!    face, edge or vertex under another name.
@@ -39,6 +49,14 @@
 //! the body but meeting nowhere, finds the edge between another piece of
 //! the same split and that face where exactly one such edge exists
 //! ([`piece_edge`], mitcad#3768, mitcad#3771).
+//!
+//! Where the split that made pieces of a face is made no more, so that its
+//! pieces are one face again (the face named without the last piece
+//! number), the edges a feature lists between two or more of those pieces
+//! and one other face are found as that face's one edge with the other
+//! face ([`joined_piece_edges`], mitcad#5129). A single piece's edge stays
+//! lost (mitcad#1794): the whole face's edge may run on along pieces the
+//! reference did not mean.
 //!
 //! An edge name that finds nothing by these rules still fails; its error
 //! lists a few existing edges that share one of its faces as suggestions
@@ -296,6 +314,86 @@ fn whole_again(faces: &[Vec<FaceName>], reference: &FaceName) -> Option<FaceName
         found += 1;
     }
     (found == 1).then_some(whole)
+}
+
+/// The face a piece of a split face (`…#k`) is part of again where that
+/// split is made no more (mitcad#5129): the name without its last piece
+/// number, when exactly one face of the body has it and no face is a piece
+/// of it. None otherwise, or for a name that is no piece.
+fn joined_again(faces: &[Vec<FaceName>], piece: &FaceName) -> Option<FaceName> {
+    let (_, outer) = piece.split.split_last()?;
+    let mut joined = piece.clone();
+    joined.split = outer.to_vec();
+    let mut found = 0usize;
+    for name in faces.iter().flatten() {
+        if !name.matches(&joined) {
+            continue;
+        }
+        if name.split.len() > joined.split.len() {
+            // Still in pieces.
+            return None;
+        }
+        found += 1;
+    }
+    (found == 1).then_some(joined)
+}
+
+/// The edge names of one feature's list that are found as the edge of a
+/// face whose pieces are one face again (mitcad#5129): a name between a
+/// piece of a split face that is no longer on the body and another face
+/// that is, where [`joined_again`] finds the face the piece is part of
+/// again and that face meets the other face in one edge (with the name's
+/// `#k`), is found as that edge, when the list names at least two pieces
+/// of that face meeting the same face. Port patch 5107 made an edge whole
+/// where OCCT left a vertex on it at a rounding's end, and the end face it
+/// bounded, in two pieces before, is one face again: a rounding that
+/// listed both pieces' edges with a side rounds that edge, which is both
+/// of them. A single piece is not taken (mitcad#1794: the whole face's edge
+/// may run on along pieces the reference did not mean), nor a piece of a
+/// modelled thread (its own rule, [`thread_edge`]).
+fn joined_piece_edges<K: Kernel>(
+    kernel: &K,
+    shape: &K::Shape,
+    edges: &[EdgeName],
+) -> Vec<(EdgeName, EdgeName)> {
+    let on_shape = |face: &FaceName| kernel.count_faces(shape, face).is_ok_and(|n| n > 0);
+    let mut listed: Option<Vec<Vec<FaceName>>> = None;
+    // Each name found so, with the piece it names.
+    let mut joined: Vec<(EdgeName, EdgeName, FaceName)> = Vec::new();
+    for edge in edges {
+        if kernel.count_edges(shape, edge) > 0 {
+            continue;
+        }
+        let [a, b] = edge.faces();
+        for (piece, other) in [(a, b), (b, a)] {
+            if piece.split.is_empty()
+                || thread_piece(piece)
+                || !matches!(kernel.count_faces(shape, piece), Ok(0))
+                || !on_shape(other)
+            {
+                continue;
+            }
+            let listed = listed.get_or_insert_with(|| face_names(kernel, shape));
+            let Some(face) = joined_again(listed, piece) else {
+                continue;
+            };
+            let mut found = EdgeName::new(face, other.clone());
+            found.index = edge.index;
+            if kernel.count_edges(shape, &found) == 1 {
+                joined.push((edge.clone(), found, piece.clone()));
+                break;
+            }
+        }
+    }
+    joined
+        .iter()
+        .filter(|(_, found, piece)| {
+            joined
+                .iter()
+                .any(|(_, other, sibling)| other == found && sibling != piece)
+        })
+        .map(|(edge, found, _)| (edge.clone(), found.clone()))
+        .collect()
 }
 
 /// The names of the shape's faces, each face's together; none when the
@@ -621,6 +719,191 @@ pub(crate) fn find_edge<K: Kernel>(
     shape: &K::Shape,
     edge: &EdgeName,
 ) -> Result<Option<EdgeName>, Lost> {
+    find_edge_near(kernel, shape, edge, None)
+}
+
+/// [`find_edge`] for a reference whose name found its edge on an earlier
+/// evaluation with the edge's middle at `near` (mitcad#4547,
+/// [`edge_middle`]; None without such a place: an older design, a name
+/// never found): where the name finds several edges equally like it, the
+/// one whose middle is nearest to `near` is taken, as the edge the
+/// reference meant is the one that stayed in place (a fillet on one of the
+/// two arcs a shortened face's end now cuts a circle into, mitcad#4490). A
+/// tie stays ambiguous where the nearest are equally near ([`SAME_PLACE`])
+/// or a candidate's middle is unknown.
+pub(crate) fn find_edge_near<K: Kernel>(
+    kernel: &K,
+    shape: &K::Shape,
+    edge: &EdgeName,
+    near: Option<[f64; 3]>,
+) -> Result<Option<EdgeName>, Lost> {
+    let found = find_edge_by(kernel, shape, edge, |tied| {
+        near.and_then(|at| nearest(kernel, shape, tied, at))
+    })?;
+    Ok(found.map(|(found, _)| found))
+}
+
+/// [`find_edge`] for a reference that reads only the circle of a circular
+/// edge, its centre and axis (a joint origin's frame, `joints::origin_frame`;
+/// mitcad#4490): where the name finds several edges equally like it, all of
+/// them arcs of one and the same circle (the circle a sketch change cut
+/// into pieces at other points), geometry settles the tie, as each gives
+/// that reference the same centre and axis; the first is taken, and the
+/// flag says that a tie was so settled (the reference then means the
+/// circle as before, and needs no warning, mitcad#4547). A tie of edges on
+/// different curves, or of straight edges (whose middles differ), stays
+/// ambiguous.
+pub(crate) fn find_edge_on_one_circle<K: Kernel>(
+    kernel: &K,
+    shape: &K::Shape,
+    edge: &EdgeName,
+) -> Result<Option<(EdgeName, bool)>, Lost> {
+    find_edge_by(kernel, shape, edge, |tied| {
+        on_one_circle(kernel, shape, tied).then(|| tied[0].clone())
+    })
+}
+
+/// How much nearer (mm) to a remembered place the middle of one of tied
+/// edges must be than every other's to be taken (mitcad#4547): closer
+/// than that, they are equally near and the tie stays a question.
+const SAME_PLACE: f64 = 1e-6;
+
+/// Of the tied edges `tied`, the one whose middle is nearest to `at`, when
+/// it is nearer than every other by more than [`SAME_PLACE`] and every
+/// middle is known; else None.
+fn nearest<K: Kernel>(
+    kernel: &K,
+    shape: &K::Shape,
+    tied: &[EdgeName],
+    at: [f64; 3],
+) -> Option<EdgeName> {
+    use mitcad_vec3::{norm, sub};
+    let mut distances = Vec::with_capacity(tied.len());
+    for edge in tied {
+        distances.push((norm(sub(edge_middle(kernel, shape, edge)?, at)), edge));
+    }
+    distances.sort_by(|a, b| a.0.total_cmp(&b.0));
+    match distances.as_slice() {
+        [(first, edge), (second, _), ..] if second - first > SAME_PLACE => Some((*edge).clone()),
+        _ => None,
+    }
+}
+
+/// The middle of the one edge `edge` names on the shape (mitcad#4547):
+/// half way along a line or an arc, from the edge's curve; for another
+/// curve the kernel's point half way along the edge. None where the name
+/// finds no edge or several, or the kernel cannot tell.
+pub(crate) fn edge_middle<K: Kernel>(
+    kernel: &K,
+    shape: &K::Shape,
+    edge: &EdgeName,
+) -> Option<[f64; 3]> {
+    use crate::datum::{CurveGeometry, PathParameter};
+    use mitcad_vec3::{add, cross, dot, norm, scale, sub, unit};
+    if kernel.count_edges(shape, edge) != 1 {
+        return None;
+    }
+    let middle = match kernel.edge_geometry(shape, edge).ok()? {
+        CurveGeometry::Line { start, end } => Some(scale(add(start, end), 0.5)),
+        CurveGeometry::Circle {
+            center,
+            normal,
+            radius,
+            start,
+            end,
+        } => {
+            // Counter-clockwise about the normal from start to end, the
+            // whole circle where they meet.
+            let normal = unit(normal)?;
+            let u = sub(start, center);
+            if norm(u) <= 0.0 || radius <= 0.0 {
+                return None;
+            }
+            let v = cross(normal, u);
+            let to = sub(end, center);
+            let mut sweep = dot(to, v).atan2(dot(to, u));
+            if sweep <= 1e-12 {
+                sweep += std::f64::consts::TAU;
+            }
+            let half = sweep / 2.0;
+            Some(add(center, add(scale(u, half.cos()), scale(v, half.sin()))))
+        }
+        CurveGeometry::Other { .. } => kernel
+            .path_point(
+                shape,
+                std::slice::from_ref(edge),
+                PathParameter::Fraction(0.5),
+            )
+            .ok()
+            .map(|p| p.point),
+    }?;
+    middle.iter().all(|c| c.is_finite()).then_some(middle)
+}
+
+/// Whether a sketch change may rename a face of `edge` (mitcad#4547): one
+/// of its faces, or a name in a face's key, is named by sketch curves (a
+/// side face by its segment, an end face by its region). Only such edges'
+/// places are kept for [`find_edge_near`].
+pub(crate) fn may_be_renamed(edge: &EdgeName) -> bool {
+    fn face_named_by_sketch(face: &FaceName) -> bool {
+        match &face.key {
+            Some(RoleKey::Segment(_) | RoleKey::Region(_)) => true,
+            Some(RoleKey::Edge(edge)) => edge.faces().iter().any(face_named_by_sketch),
+            Some(RoleKey::Vertex(vertex)) => vertex.faces().iter().any(face_named_by_sketch),
+            Some(RoleKey::Face(inner)) => face_named_by_sketch(inner),
+            Some(RoleKey::Index(_)) | None => false,
+        }
+    }
+    edge.faces().iter().any(face_named_by_sketch)
+}
+
+/// How far apart (mm) two circles' centres and radii may be, and how far
+/// their unit normals may lean (the sine of the angle), to be one circle.
+const SAME_CIRCLE: f64 = 1e-6;
+
+/// Whether every edge of `edges` (at least one) is an arc of one and the
+/// same circle: the same centre, radius and axis (either way along it).
+fn on_one_circle<K: Kernel>(kernel: &K, shape: &K::Shape, edges: &[EdgeName]) -> bool {
+    use crate::datum::CurveGeometry;
+    use mitcad_vec3::{cross, norm, sub, unit};
+    let mut first: Option<([f64; 3], [f64; 3], f64)> = None;
+    for edge in edges {
+        let Ok(CurveGeometry::Circle {
+            center,
+            normal,
+            radius,
+            ..
+        }) = kernel.edge_geometry(shape, edge)
+        else {
+            return false;
+        };
+        let Some(normal) = unit(normal) else {
+            return false;
+        };
+        match first {
+            None => first = Some((center, normal, radius)),
+            Some((c, n, r)) => {
+                if norm(sub(center, c)) > SAME_CIRCLE
+                    || (radius - r).abs() > SAME_CIRCLE
+                    || norm(cross(normal, n)) > SAME_CIRCLE
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    first.is_some()
+}
+
+/// Rule 3 with `tie_break`, which may settle a tie of several edges (in
+/// name order) by geometry; a tie it leaves is ambiguous. The edge found
+/// comes with whether `tie_break` chose it.
+fn find_edge_by<K: Kernel>(
+    kernel: &K,
+    shape: &K::Shape,
+    edge: &EdgeName,
+    tie_break: impl FnOnce(&[EdgeName]) -> Option<EdgeName>,
+) -> Result<Option<(EdgeName, bool)>, Lost> {
     if kernel.count_edges(shape, edge) > 0 {
         return Ok(None);
     }
@@ -647,10 +930,12 @@ pub(crate) fn find_edge<K: Kernel>(
         // renumbered (mitcad#3768, mitcad#3771).
         [] => thread_edge(&mut faces, edge, [&a, &b])
             .or_else(|| piece_edge(&mut faces, edge, [&a, &b]))
-            .map(Some)
+            .map(|found| Some((found, false)))
             .ok_or(Lost::Gone),
-        [one] => Ok(Some(one.clone())),
-        several => Err(ambiguous(edge, &texts(several))),
+        [one] => Ok(Some((one.clone(), false))),
+        several => tie_break(several)
+            .map(|chosen| Some((chosen, true)))
+            .ok_or_else(|| ambiguous(edge, &texts(several))),
     }
 }
 
@@ -1015,15 +1300,32 @@ impl<K: Kernel> EvalContext<'_, K> {
 
     /// The name the kernel gets for an edge of the body (rules 1, 3 and 5);
     /// an edge that is gone is explained as before, with the edges it may
-    /// have meant as suggestions (mitcad#1187).
+    /// have meant as suggestions (mitcad#1187). A name that finds its one
+    /// edge, which a sketch change may rename, keeps where the edge's
+    /// middle is (`EvalContext::edge_places`, mitcad#4547); a later
+    /// evaluation whose name ties between edges takes the one nearest to
+    /// that place (`find_edge_near`).
     pub fn edge_on(
         &mut self,
         body: BodyUid,
         shape: &K::Shape,
         edge: &EdgeName,
     ) -> Result<EdgeName, String> {
-        let found = match find_edge(self.kernel, shape, edge) {
-            Ok(None) => edge.clone(),
+        let near = self
+            .env
+            .edge_places
+            .get(&self.uid)
+            .and_then(|places| places.get(edge))
+            .copied();
+        let found = match find_edge_near(self.kernel, shape, edge, near) {
+            Ok(None) => {
+                if may_be_renamed(edge)
+                    && let Some(at) = edge_middle(self.kernel, shape, edge)
+                {
+                    self.edge_places.push((edge.clone(), at));
+                }
+                edge.clone()
+            }
             Ok(Some(found)) => {
                 let maker =
                     renamed_maker(edge.faces(), found.faces()).unwrap_or(edge.faces()[0].feature);
@@ -1052,16 +1354,27 @@ impl<K: Kernel> EvalContext<'_, K> {
         with_edge_suggestions(self.kernel, shape, body, edge, message)
     }
 
-    /// [`EvalContext::edge_on`] for each edge.
+    /// [`EvalContext::edge_on`] for each edge; the edges the list names
+    /// between pieces of a face that is one face again are found as that
+    /// face's edge ([`joined_piece_edges`], mitcad#5129), without a
+    /// warning: the list still means the same edge, all of it. Such a name
+    /// gives the same edge as its sibling's.
     pub fn edges_on(
         &mut self,
         body: BodyUid,
         shape: &K::Shape,
         edges: &[EdgeName],
     ) -> Result<Vec<EdgeName>, String> {
+        let joined = joined_piece_edges(self.kernel, shape, edges);
         edges
             .iter()
-            .map(|edge| self.edge_on(body, shape, edge))
+            .map(|edge| match joined.iter().find(|(name, _)| name == edge) {
+                Some((_, found)) => {
+                    self.found_edges.push(edge.clone());
+                    Ok(found.clone())
+                }
+                None => self.edge_on(body, shape, edge),
+            })
             .collect()
     }
 
@@ -1123,7 +1436,36 @@ pub(crate) fn edge_for<R: super::geom_ref::Resolver>(
     shape: &<R::Kernel as Kernel>::Shape,
     edge: &EdgeName,
 ) -> Result<EdgeName, String> {
-    match find_edge(r.kernel(), shape, edge) {
+    let found = find_edge(r.kernel(), shape, edge);
+    edge_found(r, edge, found)
+}
+
+/// [`edge_for`] for a reference that reads only a circular edge's centre
+/// and axis ([`find_edge_on_one_circle`], mitcad#4490): a tie of arcs of
+/// one circle takes the first without a warning (mitcad#4547): every arc
+/// gives the reference the circle it meant, so nothing changed for it and
+/// there is nothing to fix (Auto Fix would only write one arc of the tie,
+/// chosen by name order). A renamed edge found alone warns as everywhere
+/// (rule 5).
+pub(crate) fn edge_of_circle_for<R: super::geom_ref::Resolver>(
+    r: &mut R,
+    shape: &<R::Kernel as Kernel>::Shape,
+    edge: &EdgeName,
+) -> Result<EdgeName, String> {
+    match find_edge_on_one_circle(r.kernel(), shape, edge) {
+        Ok(Some((found, true))) => Ok(found),
+        found => edge_found(r, edge, found.map(|f| f.map(|(found, _)| found))),
+    }
+}
+
+/// What a resolver takes for `edge` found as `found` by rule 3: a name that
+/// is gone goes to the kernel as it is; a renamed one warns.
+fn edge_found<R: super::geom_ref::Resolver>(
+    r: &mut R,
+    edge: &EdgeName,
+    found: Result<Option<EdgeName>, Lost>,
+) -> Result<EdgeName, String> {
+    match found {
         Ok(None) | Err(Lost::Gone) => Ok(edge.clone()),
         Ok(Some(found)) => {
             let maker =
@@ -1440,6 +1782,61 @@ mod tests {
         );
         // The edges the pieces have do not move.
         assert_eq!(found_edge(&shape, &between(&island, letter)), Ok(None));
+    }
+
+    /// The edges `names` of one feature's list found as the edge of a face
+    /// whose pieces are one face again ([`joined_piece_edges`]), by text.
+    fn joined_edges(shape: &MockShape, names: &[&str]) -> Vec<(String, String)> {
+        let edges: Vec<EdgeName> = names.iter().map(|n| n.parse().unwrap()).collect();
+        joined_piece_edges(&MockKernel::default(), shape, &edges)
+            .into_iter()
+            .map(|(edge, found)| (edge.to_string(), found.to_string()))
+            .collect()
+    }
+
+    /// The reported case of mitcad#5129: a rounding listed the edges of an
+    /// end face's piece `#0`, split in two (`#0#0`, `#0#1`) where OCCT left
+    /// a vertex on an edge at another rounding's end, with a side. Port
+    /// patch 5107 makes that edge whole, the piece is one face `#0` again,
+    /// and both names find its one edge with the side. One piece's name
+    /// alone finds nothing (mitcad#1794), nor do the names while the piece
+    /// is still split or where the face meets the side twice.
+    #[test]
+    fn edges_of_pieces_of_a_face_that_is_one_face_again_find_its_edge() {
+        let end = "F2:end(r{c21[c24,c22],c22[c21,c23],c23[c22,c24],c24[c23,c21]})";
+        let side = "F2:side(c21[c24,c22])";
+        let piece = |split: &str| format!("{end}{split}");
+        let (p0, p1) = (piece("#0"), piece("#1"));
+        let (p00, p01) = (piece("#0#0"), piece("#0#1"));
+        let names = [between(&p00, side), between(&p01, side)];
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let joined = body(&[&p0, &p1, side], &[(&p0, side), (&p1, side)]);
+        let whole = between(&p0, side);
+        assert_eq!(
+            joined_edges(&joined, &names),
+            vec![
+                (names[0].to_owned(), whole.clone()),
+                (names[1].to_owned(), whole.clone())
+            ]
+        );
+        assert_eq!(
+            joined_again(&[vec![face(&p0)], vec![face(&p1)]], &face(&p01)),
+            Some(face(&p0))
+        );
+        // One piece's edge alone: the face's edge may run on along pieces
+        // the reference did not mean.
+        assert!(joined_edges(&joined, &names[1..]).is_empty());
+        // Still split (the pieces renumbered): the piece rules decide.
+        let p02 = piece("#0#2");
+        let split = body(&[&p00, &p02, side], &[(&p00, side), (&p02, side)]);
+        assert!(joined_edges(&split, &names).is_empty());
+        assert_eq!(joined_again(&[vec![face(&p00)]], &face(&p01)), None);
+        // The face meets the side twice: which edge is not told.
+        let twice = body(&[&p0, side], &[(&p0, side), (&p0, side)]);
+        assert!(joined_edges(&twice, &names).is_empty());
+        // A name that finds its edge is left as it is.
+        let kept = body(&[&p00, &p01, side], &[(&p00, side), (&p01, side)]);
+        assert!(joined_edges(&kept, &names).is_empty());
     }
 
     /// Where several pieces of the face meet the other face, the piece

@@ -44,3 +44,33 @@ mod composite_curve_3866_tests;
 // path, a Sweep's rails and in Intersect; the join tolerance's two sides,
 // a crossing and ends too close to tell (mitcad#3904).
 mod composite_curve_consumers_3904_tests;
+// Blend Curve from open edges of surface bodies (mitcad#4096).
+mod blend_curve_free_edges_4096_tests;
+// Curve on Face edited like a spline, its ends held Coincident, Tangent or
+// Curvature at other curves (mitcad#4145).
+mod curve_on_face_ends_4145_tests;
+// Curve Through Points: a spline or a straight path with corner radii
+// through construction points, without a sketch (mitcad#4130).
+mod curve_through_points_4130_tests;
+// Curve on Face's ends at curves and points of another component, linked
+// through the occurrence they were picked at (mitcad#4183).
+mod curve_on_face_linked_ends_4183_tests;
+// Project and the Sketch tab's Blend Curve take open edges of surface
+// bodies (mitcad#4138).
+mod project_free_edge_4138_tests;
+// Blend Curve from the ends of curve features: a Helix Curve's start, a
+// moved one's, a growing one's pieces (mitcad#4332).
+mod blend_curve_feature_ends_4332_tests;
+// Curve on Face's preview reports where its held ends lie, for the panel's
+// markers of the first and the last point (mitcad#4413).
+mod curve_on_face_held_ends_4413_tests;
+// Curve on Face across several faces meeting at edges, one curve
+// (mitcad#4640).
+mod curve_on_faces_4640_tests;
+// A Curve on Face over several faces carried through Copy, Move to
+// Component, Save as Component, Reparent, Replace Component and Reorient
+// Design (mitcad#4725).
+mod curve_on_faces_carried_4725_tests;
+// Projected Curve: sketch curves projected onto faces or bodies along the
+// sketch's normal or a picked direction, one way or both (mitcad#4962).
+mod projected_curve_4962_tests;

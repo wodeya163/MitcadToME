@@ -76,9 +76,28 @@ fn vec3(description: &str) -> Value {
            "description": format!("{description}: [x, y, z] in mm")})
 }
 
+/// A joint's origin: [`line_origin`] with the optional direction of an
+/// origin on a point (`OriginInput::direction`, mitcad#3185 and
+/// mitcad#5360). The slide's line refuses one (`check_slide_direction`),
+/// so only a joint's own origins take it.
+fn origin(description: &str) -> Value {
+    let mut origin = line_origin(description);
+    origin["properties"]["direction"] = json!({
+        "type": "object",
+        "description": "Only for an origin on a point (a vertex, a sketch point, the origin point or a construction or fixed point): its z axis points along this geometry of the same component, a reference, so the frame turns when that geometry turns. The x axis is then the default for that z; frame_override applies after it",
+        "properties": {
+            "geometry": {"type": ["string", "object"], "description": "Geometry with an axis, named as an origin's geometry is: a straight edge (from its start to its end), a circular edge, a sketch line, an origin, construction or fixed axis, or a cylindrical, conical or toroidal face; a plane, a point or a body is refused"},
+            "reverse": flag(false, "The z axis points the other way")
+        },
+        "required": ["geometry"],
+        "additionalProperties": false
+    });
+    origin
+}
+
 /// A joint origin: geometry of an occurrence, with an optional frame
 /// override.
-fn origin(description: &str) -> Value {
+fn line_origin(description: &str) -> Value {
     json!({
         "type": "object",
         "description": description,
@@ -134,6 +153,13 @@ fn link_side(description: &str) -> Value {
     })
 }
 
+/// A study key's flexible occurrence (mitcad#4955).
+fn key_occurrence() -> Value {
+    text(
+        "A joint of a flexible occurrence's component: that occurrence (uid or name), which the key moves alone; left out: the design's own joint",
+    )
+}
+
 /// A key of a motion study.
 fn key() -> Value {
     json!({
@@ -141,6 +167,7 @@ fn key() -> Value {
         "properties": {
             "joint": joint(),
             "motion": motion("The joint's motion"),
+            "occurrence": key_occurrence(),
             "points": {"type": "array", "items": {"type": "array", "minItems": 2, "maxItems": 2, "prefixItems": [{"type": "number"}, {"type": ["number", "string"]}]},
                        "description": "[step, value] points: the value (mm or radians, or an expression) at that step"}
         },
@@ -168,6 +195,8 @@ pub(super) fn spec(name: &str) -> Option<Value> {
                 "slide_axis": slide_axis(),
                 "a": origin("The first origin (the occurrence that moves)"),
                 "b": origin("The second origin"),
+                "x_offset": value_input("An offset along the joint's x axis as angle turns it"),
+                "y_offset": value_input("An offset along the joint's y axis as angle turns it"),
                 "offset": value_input("An offset along the joint's z axis"),
                 "angle": value_input("An angle about the joint's z axis"),
                 "flip": flag(false, "Flips the joint's z axis"),
@@ -197,7 +226,7 @@ pub(super) fn spec(name: &str) -> Option<Value> {
                 "position": position(),
                 "name": text("Its name"),
                 "component": component(),
-                "slide_direction": origin("A slider's line: a straight edge, a sketch line or an axis whose direction the slide_axis is turned along"),
+                "slide_direction": line_origin("A slider's line: a straight edge, a sketch line or an axis whose direction the slide_axis is turned along"),
                 "slide_reverse": flag(false, "Slides the other way along slide_direction")
             },
             "required": ["kind", "a", "b"],
@@ -206,7 +235,7 @@ pub(super) fn spec(name: &str) -> Option<Value> {
         "add_rigid_group" => json!({
             "description": "Adds a rigid group: occurrences that move as one. Result: uid, name.",
             "properties": {
-                "occurrences": ids("The occurrences (uids or names, or paths from the group's component): those placed in it, or parts of one Flexible placement in it"),
+                "occurrences": ids("Two or more occurrences (uids or names, or paths from the group's component), each listed once: those placed in it, parts of its Flexible placements (a path through them), or both: members at different levels make a group across levels, joined per level and the levels held to each other"),
                 "name": text("Its name"),
                 "component": component()
             },
@@ -338,11 +367,12 @@ pub(super) fn spec(name: &str) -> Option<Value> {
             "examples": [{"cmd": "delete_motion_study", "name": "Swing"}]
         }),
         "set_study_key" => json!({
-            "description": "Keys a joint's motion at a step of a study (Add Key). Result: joint, motion, step, value.",
+            "description": "Keys a joint's motion at a step of a study (Add Key). Result: joint, motion, step, value; occurrence for a flexible occurrence's key.",
             "properties": {
                 "study": study(),
                 "joint": joint(),
                 "motion": motion("The joint's motion"),
+                "occurrence": key_occurrence(),
                 "step": {"type": "number", "description": "The step"},
                 "value": value_input("The value; where the joint is when left out")
             },
@@ -355,6 +385,7 @@ pub(super) fn spec(name: &str) -> Option<Value> {
                 "study": study(),
                 "joint": joint(),
                 "motion": motion("The joint's motion"),
+                "occurrence": key_occurrence(),
                 "step": {"type": "number", "description": "The step; every key of the motion when left out"}
             },
             "required": ["study", "joint", "motion"],
@@ -372,7 +403,7 @@ pub(super) fn spec(name: &str) -> Option<Value> {
         "add_contact_set" => json!({
             "description": "Adds a contact set: occurrences whose bodies stop each other's motion. Result: name.",
             "properties": {
-                "name": text("Its name, unique; default the next Contact Set <n>"),
+                "name": text("Its name, unique; default the next Contact<n> (Contact1, Contact2, ...)"),
                 "occurrences": ids("Its occurrences (paths of uids or names)"),
                 "suppressed": flag(false, "Suppressed")
             },

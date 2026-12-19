@@ -29,3 +29,17 @@ mod texture_map_tests;
 mod property_forms_tests;
 // A texture's tint that multiplies its base colour image (mitcad#3712).
 mod texture_tint_3712_tests;
+// A texture's images set one by one, a displacement map with its amount
+// (mitcad#4093).
+mod texture_maps_4093_tests;
+// Texture sets fetched for library appearances, embedded in the design
+// (mitcad#4092).
+mod library_textures_4092_tests;
+// The appearances query with ids: only those (mitcad#4367).
+mod appearances_ids_4367_tests;
+// Optimize Design: the unused resources listed with their sizes and
+// removed in one undo step (mitcad#5143).
+mod unused_resources_5143_tests;
+// One use finder for library looks' sets in the save and Optimize Design
+// (mitcad#5156).
+mod library_texture_uses_5156_tests;

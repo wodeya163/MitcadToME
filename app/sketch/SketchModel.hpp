@@ -2,10 +2,11 @@
 #pragma once
 
 // The sketch being edited as the model's `sketch` query describes it
-// (core/model-api/src/commands.md, "Sketch commands (S1)"): solved points
+// (core/model-api/src/reference/sketch-geometry.md, "Sketch commands (S1)"): solved points
 // and curves, constraints, dimensions and status, in sketch coordinates.
 
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <QHash>
@@ -15,6 +16,7 @@
 #include <QString>
 #include <QStringList>
 
+#include "IdIndex.hpp"
 #include "SketchGeometry.hpp"
 #include "SketchSurface.hpp"
 #include "mitcad/geometry/profile.hpp"
@@ -153,6 +155,9 @@ struct TextData {
   QStringList frame;   // the frame's corner points (a text in a frame)
   QString path;        // the curve a text runs along
   bool above = true;
+  // Which height of the text is on its path (mitcad#5231): the path's
+  // valign, else baseline (above) or top.
+  QString pathValign = QStringLiteral("baseline");
   bool fit = false;
   bool flipX = false;
   bool flipY = false;
@@ -174,9 +179,18 @@ struct TextData {
   // panel shows it: the parameter's name, or the expression of the
   // sketch's own one; empty when it follows none.
   QString value;
+  // Its numbers that follow parameters (mitcad#4328, the model's `numbers`),
+  // as Edit Text and Edit QR Code show them: a parameter's name or the
+  // expression of the sketch's own one; empty for a number of its own.
+  // `height` is a QR code's module size, x and y its corner.
+  QString heightExpression;
+  QString xExpression;
+  QString yExpression;
+  QString angleExpression;
+  QString spacingExpression;
 };
 
-// A pattern of the sketch (commands.md, `sketch.circular_pattern`).
+// A pattern of the sketch (reference/sketch-geometry.md, `sketch.circular_pattern`).
 struct PatternData {
   QString id;   // k7
   QString type; // circular, rectangular
@@ -211,7 +225,7 @@ struct PatternData {
   QString gap2;
 };
 
-// An instance of a design's sketch block (mitcad#2110; commands.md,
+// An instance of a design's sketch block (mitcad#2110; reference/sketch-geometry.md,
 // "Sketch blocks"): the `sketch` query's `blocks`.
 struct BlockInstanceData {
   QString id;        // k9
@@ -226,7 +240,7 @@ struct BlockInstanceData {
   int lost = 0;         // constraints an edit of the block took the geometry of
 };
 
-// An offset of the sketch (commands.md, `sketch.offset`).
+// An offset of the sketch (reference/sketch-geometry.md, `sketch.offset`).
 struct OffsetData {
   QString id; // k9
   QStringList curves; // its source chain
@@ -240,6 +254,25 @@ struct OffsetData {
   // share one distance (Symmetric).
   QString pair;
   bool symmetric = false;
+};
+
+// A linked Convert to Curve (the `sketch` query's `curve_fits`,
+// mitcad#4153): its splines follow their original pieces; Edit Convert to
+// Curve opens with its settings.
+struct CurveFitData {
+  QString id;           // k9
+  QStringList sources;  // the original pieces in path order
+  QStringList splines;  // its splines in path order
+  bool closed = false;
+  bool autoTolerance = true; // Tolerance: Auto
+  double tolerance = 0.0;    // mm, when not Auto
+  int maxControlPoints = 0;  // 0: Auto
+  bool keepCorners = false;
+  double cornerAngle = 30.0; // degrees
+  QString start = QStringLiteral("position"); // the end conditions
+  QString end = QStringLiteral("position");
+  bool outOfDate = false;
+  QString reason; // why it is out of date, in words
 };
 
 // An equation curve's formulas (the `sketch` query's `equations`,
@@ -346,6 +379,12 @@ public:
   // The edges every lost projection could follow instead, in the order of
   // the projections (mitcad#1794): Project Again's list of them.
   std::vector<SuccessorData> successors() const;
+  // The earlier sketches whose curves it projects, linked (a whole sketch
+  // picked gives a projection per curve), each once with the occurrence
+  // path it is projected through (empty in the sketch's own component), in
+  // the order of the projections: what Project Sketch Again brings up to
+  // date (mitcad#4678).
+  std::vector<std::pair<QString, QString>> projectedSketches() const;
   int dof = 0;
   std::vector<PointData> points;
   std::vector<CurveData> curves;
@@ -354,6 +393,8 @@ public:
   std::vector<TextData> texts;
   std::vector<PatternData> patterns;
   std::vector<OffsetData> offsets;
+  // Linked Convert to Curve records (mitcad#4153).
+  std::vector<CurveFitData> curveFits;
   // Equation curves' formulas (mitcad#2237).
   std::vector<EquationData> equations;
   // Instances of the design's sketch blocks (mitcad#2110).
@@ -416,8 +457,11 @@ public:
   };
   std::vector<StepData> steps;
 
-  const PointData* point(const QString& id) const;
-  const CurveData* curve(const QString& id) const;
+  // Defined here, not in SketchModel.cpp (mitcad#4966): code built into
+  // targets without SketchModel.cpp (SymbolFilter.cpp in test_app) looks
+  // entities up too.
+  const PointData* point(const QString& id) const { return findById(points, m_pointIndex, id); }
+  const CurveData* curve(const QString& id) const { return findById(curves, m_curveIndex, id); }
   const TextData* text(const QString& id) const;
   // The text a pick of this sketch stands for (mitcad#1369): a text's
   // outline (a pick named by the text's id), or a region its contours
@@ -435,6 +479,10 @@ public:
   const OffsetData* otherSideOf(const OffsetData& offset) const;
   // The formulas of an equation curve (mitcad#2237); null for another.
   const EquationData* equationOf(const QString& curve) const;
+  // The linked Convert to Curve whose spline `curve` is (mitcad#4153); null
+  // for another curve. The first one out of date, null when none is.
+  const CurveFitData* curveFitOf(const QString& curve) const;
+  const CurveFitData* outOfDateFit() const;
   // A curve of the face's outline the sketch got when it was made
   // (mitcad#2197), and whether it is chosen to bound profiles (Profile
   // Boundary, mitcad#2551).
@@ -481,6 +529,28 @@ public:
   static QString handleId(const QString& curve, const QString& point, bool after);
   std::optional<HandlePick> handle(const QString& id) const;
   bool isHandle(const QString& id) const { return handle(id).has_value(); }
+  // A Control Point Spline's control polygon segment as a pick
+  // (mitcad#4706): the span from a control point to the next, `c7:p3-p4`,
+  // a line from `a` to `b` that the segment constraints and dimensions
+  // hold. segment() is where its points are; none for another id, points
+  // that are not consecutive control points of the spline, or a curve
+  // that is no Control Point Spline.
+  struct SegmentPick {
+    QString curve;
+    QString a;
+    QString b;
+    V2 from;
+    V2 to;
+  };
+  static QString segmentId(const QString& curve, const QString& a, const QString& b);
+  std::optional<SegmentPick> segment(const QString& id) const;
+  bool isSegment(const QString& id) const { return segment(id).has_value(); }
+  // The segments of a Control Point Spline, in order. A spline's `points`
+  // are its `control` list as the model has it (the sketch query writes no
+  // start, end or other point fields for one), so the segments follow the
+  // control order also after Insert Point and its Undo (mitcad#4836,
+  // tools/ui-sketch-polygon-segments-test.sh).
+  std::vector<SegmentPick> segmentsOf(const CurveData& curve) const;
   // A fixed point at the sketch origin, which stands for the origin.
   QString originPoint() const;
   // The sketch's axes and origin as picks (mitcad#500). The line that
@@ -531,6 +601,12 @@ public:
   std::optional<V2> anchorAt(const QString& id) const;
   const ConstraintData* equalSpacingOf(const QString& entity) const;
   const DimensionData* spacingDimension(const QString& constraint) const;
+
+private:
+  // Where each id of `points` and `curves` is, for point() and curve()
+  // (IdIndex.hpp, mitcad#4966); reset by load().
+  mutable IdIndex m_pointIndex;
+  mutable IdIndex m_curveIndex;
 };
 
 // The ids that stand for the sketch's origin and axes in the picking tools
@@ -595,6 +671,14 @@ std::optional<V2> freeTextPosition(const TextData& text);
 // the typed place (mm) when it is finite and not the text's own `at`, for a
 // text without a frame or a path; none otherwise.
 std::optional<V2> changedTextPosition(const TextData& text, double x, double y);
+// Whether `typed` is a plain number as a value field takes it (mitcad#4328):
+// a number with an optional sign and unit ("12", "-3,5 mm", "30 deg"), or
+// nothing typed. Anything else is a formula the model keeps.
+bool plainNumberText(const QString& typed);
+// Whether those panels send their Position as the typed expressions
+// (mitcad#4328): for a text without a frame or a path whose place follows a
+// parameter, or with a formula typed into Position X or Y.
+bool positionAsExpressions(const TextData& text, const QString& typedX, const QString& typedY);
 
 // The sketch point of a 3D frame point and back.
 V2 toSketch(const geometry::Frame& frame, const gp_Pnt& point);

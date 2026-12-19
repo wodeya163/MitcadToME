@@ -13,7 +13,8 @@
 //! - Units are values (`mm`, `cm`, `m`, `um`, `µm`, `in`, `inch`, `ft`,
 //!   `yd`, `km`, `mil`, `nm`, `deg`, `rad`, `°`, and `"` and `'` for inches
 //!   and feet); `nm` becomes `0.000001 mm`.
-//! - A decimal comma outside parentheses (`2,5 mm`), and mixed numbers
+//! - A decimal comma outside parentheses (`2,5 mm`, also with no digit
+//!   before it: `,8` is `.8`, as SolidCraft reads it), and mixed numbers
 //!   (`2 1/8`) are numbers; inside a function's parentheses a comma
 //!   separates arguments, as `;` does: Mitcad's printing uses `;`.
 //! - `pi`/`PI` is `PI`. Functions: the same names where Mitcad has the
@@ -22,6 +23,16 @@
 //!   `sign(x)` (the signum; Mitcad's `sign` is 0 or 1) are written with
 //!   `if`.
 //! - Parameter names are written through a rename (names Mitcad reserves).
+//! - The formula marker, one `=` at the start (`=width / 2`), is dropped
+//!   before anything is read (SolidCraft's `without_formula_marker`,
+//!   mitcad#4365); a `=` anywhere else is an error, as in SolidCraft.
+
+/// `s` without SolidCraft's formula marker: one `=` at its start, after
+/// leading white space (`crates/doc/src/expr.rs`, `without_formula_marker`).
+/// Only the first `=` is the marker: `==w` keeps one, which is an error.
+fn without_formula_marker(s: &str) -> &str {
+    s.trim_start().strip_prefix('=').unwrap_or(s)
+}
 
 /// A token.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,20 +44,30 @@ enum Tok {
 }
 
 fn lex(s: &str) -> Result<Vec<Tok>, String> {
-    let cs: Vec<char> = s.chars().collect();
+    let cs: Vec<char> = without_formula_marker(s).chars().collect();
     let mut i = 0;
     let mut out = Vec::new();
     let mut depth = 0usize;
     let digit = |k: usize| cs.get(k).is_some_and(|c| c.is_ascii_digit());
     while let Some(&c) = cs.get(i) {
+        // A number that starts with its decimal comma (`,8`, as `.8`;
+        // mitcad#5088): outside parentheses, where a comma separates
+        // nothing, and not right after a value, where it would continue it.
+        let leading_comma = c == ','
+            && depth == 0
+            && digit(i + 1)
+            && !matches!(out.last(), Some(Tok::Num(_) | Tok::Id(_) | Tok::Op(')')));
         if c.is_whitespace() {
             i += 1;
-        } else if c.is_ascii_digit() || c == '.' {
+        } else if c.is_ascii_digit() || c == '.' || leading_comma {
             let st = i;
+            if leading_comma {
+                i += 1;
+            }
             while cs.get(i).is_some_and(|c| c.is_ascii_digit() || *c == '.') {
                 i += 1;
             }
-            let has_point = cs[st..i].contains(&'.');
+            let has_point = leading_comma || cs[st..i].contains(&'.');
             if depth == 0
                 && !has_point
                 && i > 0
@@ -545,5 +566,51 @@ mod tests {
         assert_eq!(literal("-3", 1.0), Some(-3.0));
         assert!((literal("90 deg", 1.0).unwrap() - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
         assert_eq!(literal("width", 1.0), None);
+    }
+
+    /// SolidCraft's formula marker (mitcad#4365): one `=` at the start is
+    /// dropped; the reading is the one without it.
+    #[test]
+    fn the_formula_marker_is_dropped() {
+        let same = |s: &str| translate(s, &|n| n.to_owned());
+        assert_eq!(same("=w / 2"), same("w / 2"));
+        assert_eq!(t("=w / 2"), "w / 2");
+        assert_eq!(t("  = width"), "width");
+        assert_eq!(
+            same("=tube_od - (.6 * 2) mm"),
+            same("tube_od - (.6 * 2) mm")
+        );
+        assert!(same("=tube_od - (.6 * 2) mm").is_ok());
+        assert_eq!(literal("=5 mm", 1.0), Some(5.0));
+        assert_eq!(literal(" =-3", 1.0), Some(-3.0));
+        assert_eq!(references("=2*width"), ["width"]);
+        // Only once and only at the start.
+        for bad in ["==w", "w = 3", "2 * =w", "=", "= "] {
+            assert!(same(bad).is_err(), "{bad}: {:?}", same(bad));
+        }
+        assert_eq!(same("==w").unwrap_err(), "unexpected `=`");
+        assert!(references("==w").is_empty());
+        assert_eq!(literal("==5", 1.0), None);
+    }
+
+    /// A number written with its decimal comma first (mitcad#5088: a
+    /// design's dimensions `,8` and `,2m`, which SolidCraft solved as 0.8
+    /// and 200 mm) reads as with a point; a comma inside a function's
+    /// parentheses still separates its arguments, and one after a value
+    /// is still an error.
+    #[test]
+    fn a_number_may_start_with_its_decimal_comma() {
+        let same = |s: &str| translate(s, &|n| n.to_owned());
+        assert_eq!(same(",8"), same(".8"));
+        assert_eq!(same(",2m"), same(".2m"));
+        assert_eq!(same("w - ,5 mm"), same("w - .5 mm"));
+        assert_eq!(literal(",8", 1.0), Some(0.8));
+        assert_eq!(literal(",2m", 1.0), Some(200.0));
+        assert_eq!(literal("-,25", 1.0), Some(-0.25));
+        assert_eq!(t("max(1,2)"), "max(1; 2)");
+        assert_eq!(t("max(1, 2)"), "max(1; 2)");
+        for bad in ["2 ,5", "w ,5", ",", ", 8", "(1) ,5"] {
+            assert!(same(bad).is_err(), "{bad}: {:?}", same(bad));
+        }
     }
 }

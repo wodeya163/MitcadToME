@@ -48,6 +48,10 @@ pub const SKETCH_CONSTRAINT: &str = "60403D47-0C49-49B0-BDE8-1679608164A2";
 /// [`SKETCH_CONSTRAINT`], mitcad#1177): it keeps each character's
 /// placement before its sketch reference.
 pub const TEXT_PATH_CONSTRAINT: &str = "9D30FCDC-EA07-4141-93E2-918B1A59E962";
+/// The tangency relation (a subclass of [`SKETCH_CONSTRAINT`], mitcad#4377):
+/// three bytes before its sketch reference say at which ends its curves
+/// touch and whether their directions agree there.
+pub const TANGENCY_CONSTRAINT: &str = "24DB790E-3DCD-4336-AFA3-6F119EF2239B";
 /// Base class of all sketch dimensions.
 pub const SKETCH_DIMENSION: &str = "855F0A64-6286-4FFC-B918-BC394F600107";
 pub const LINEAR_DIMENSION: &str = "8C780195-72C0-4A56-A911-E43AB14357F2";
@@ -336,7 +340,19 @@ pub const ITEM_CLASSES: &[(&str, &str)] = &[
     ("483D584F-29AA-46DA-ABA2-F139B0ED8100", "RefoldFeature"),
     // Scales of bodies (mitcad#3935).
     (SCALE, "ScaleFeature"),
+    // Replaced faces (mitcad#4376).
+    (REPLACE_FACE, "ReplaceFaceFeature"),
 ];
+
+/// A replace face (class version 1; mitcad#4376): after its root part `u8
+/// tangent chain` (1 adds the faces tangent to the replaced ones), `u32 n |
+/// n refs` to the input slots ([`BODY_INPUT`]) of its replacement (role 9:
+/// faces or a body; role 33: a construction plane), `u32 m | m refs` to the
+/// slots of the faces it replaces (role 16), a null GUID and the item's
+/// inputs: each slot followed by its members *(the reference models'
+/// replacements by a face of another body and by a surface, with the
+/// tangent chain on and off)*.
+pub const REPLACE_FACE: &str = "8BD31492-18F4-45C9-8512-D720CCFC2450";
 
 /// A scale of bodies (class version 3; mitcad#3935): after its root part
 /// `f64 factor` (0 when it scales along the axes), a reference to its

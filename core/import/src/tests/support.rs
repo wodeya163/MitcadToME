@@ -146,7 +146,11 @@ pub(super) struct TestKernel {
     /// How many of them were asked for.
     pub(super) slow_calls: std::cell::Cell<usize>,
     /// Whether extrusions against the sketch's normal differ from those
-    /// along it (a marker in their history; the mock kernel's are alike).
+    /// along it (a marker in their history; the mock kernel's are alike),
+    /// and partial revolves turned one way about their axis line from those
+    /// turned the other (their axis direction in their history, mitcad#4648:
+    /// the model turns a negative angle about the reversed axis, and the
+    /// mock's revolves of one angle are alike whichever way they turn).
     pub(super) directed: bool,
     /// Whether a shape moved without copying (`transform_shape` without an
     /// instance) measures as the shape it was, its centre moved by the
@@ -162,7 +166,31 @@ pub(super) struct TestKernel {
     /// How many times points were classified (probing regions against the
     /// history, mitcad#181); the kernel does not classify them.
     pub(super) probes: Arc<std::sync::atomic::AtomicUsize>,
+    /// Faces (by the start of their names) whose normal (with
+    /// `face_listing`) points along -x instead of +x: a face lying on
+    /// another one and facing the other way, as the split faces of a
+    /// split's two pieces (mitcad#4383).
+    pub(super) facing_back: Vec<String>,
+    /// Whether every solid measures as a block of [`BORES_BLOCK`] (volume,
+    /// area) with the bores of its holes cut out (each hole's diameter and
+    /// depth, a mark in the hole tool's history), so that holes of another
+    /// diameter measure apart by their bores (mitcad#4835: a tapped hole's
+    /// bores widened by 4 µm).
+    pub(super) bores: bool,
+    /// Whether the slow extrusions ([`SlowExtrusions`]) fail once their
+    /// time has run, where nothing stopped them, as a rounding the kernel
+    /// fails on after seconds (mitcad#4880).
+    pub(super) slow_fails: bool,
+    /// The volume (mm³) and area (mm²) of every solid with `bores` before
+    /// its holes, in place of [`BORES_BLOCK`]: a large body, on which a
+    /// tapped hole's widening is below the measures' noise relative to the
+    /// body (mitcad#4898).
+    pub(super) bores_block: Option<(f64, f64)>,
 }
+
+/// The volume (mm³) and area (mm²) of every solid of a [`TestKernel`]
+/// with `bores` before its holes: a 40 x 20 x 10 mm block's.
+pub(super) const BORES_BLOCK: (f64, f64) = (8000.0, 2800.0);
 
 /// Extrusions of `regions` (along the sketch's normal only, with `along`)
 /// take `seconds`, checking for a request to stop as `slow_call`.
@@ -266,6 +294,33 @@ pub(super) fn wall_clock() {
     mitcad_model::monitor::wall_pace_for_tests();
 }
 
+/// `value` (a report, or a part of one, as JSON) without the times the
+/// import measured, at any depth: an item's `seconds` (mitcad#4796), its
+/// definitions' part of it, `evaluated_seconds` (mitcad#5048), a
+/// referenced document's `seconds`, and any later `…_seconds`. Two imports
+/// that build the same differ in them by a hundredth of a second now and
+/// then (mitcad#5060); everything else the report says stays to compare.
+pub(super) fn unmeasured(mut value: Value) -> Value {
+    fn strip(value: &mut Value) {
+        match value {
+            Value::Object(fields) => {
+                fields.retain(|key, _| key != "seconds" && !key.ends_with("_seconds"));
+                fields.values_mut().for_each(strip);
+            }
+            Value::Array(values) => values.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    strip(&mut value);
+    value
+}
+
+/// The whole report as its JSON gives it, without the measured times
+/// ([`unmeasured`]).
+pub(super) fn unmeasured_report(report: &DesignReport) -> Value {
+    unmeasured(serde_json::to_value(report).unwrap())
+}
+
 /// Feature numbers left out: `F12` becomes `F`.
 pub(super) fn without_uids(text: &str) -> String {
     let mut out = String::new();
@@ -322,6 +377,14 @@ impl Kernel for TestKernel {
         self.mock.extrude(spec)
     }
 
+    fn clean_sliver_faces(
+        &self,
+        body: &MockShape,
+        tolerance: f64,
+    ) -> Result<Option<mitcad_model::kernel::SliverCleaned<MockShape>>, KernelError> {
+        self.mock.clean_sliver_faces(body, tolerance)
+    }
+
     fn extrude_feature(
         &self,
         spec: &ExtrudeFeatureSpec<'_, MockShape>,
@@ -347,6 +410,10 @@ impl Kernel for TestKernel {
             } else if slow_call_for(&self.mock, slow.seconds) {
                 self.stopped
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            } else if self.slow_fails {
+                return Err(KernelError::failed(
+                    "extrude: the profile's faces could not be built",
+                ));
             }
         }
         let mut shape = self.mock.extrude_feature(spec)?;
@@ -383,6 +450,7 @@ impl Kernel for TestKernel {
         sets: &[FilletSet<'_>],
         rolling: bool,
     ) -> Result<MockShape, KernelError> {
+        self.hook("fillet");
         let mut shape = self.mock.fillet(feature, body, sets, rolling)?;
         if self.skew_fillets {
             shape.history.push('~');
@@ -512,6 +580,22 @@ impl Kernel for TestKernel {
                 return Ok(m);
             }
         }
+        if self.bores {
+            // The block less each `[bore <diameter> <depth>]` (mitcad#4835).
+            let (mut volume, mut area) = self.bores_block.unwrap_or(BORES_BLOCK);
+            for mark in shape.history.split("[bore ").skip(1) {
+                let mut numbers = mark.split([' ', ']']).filter_map(|n| n.parse::<f64>().ok());
+                if let (Some(d), Some(depth)) = (numbers.next(), numbers.next()) {
+                    volume -= std::f64::consts::PI / 4.0 * d * d * depth;
+                    area += std::f64::consts::PI * d * depth;
+                }
+            }
+            return Ok(MassProperties {
+                volume,
+                area,
+                center: [0.0; 3],
+            });
+        }
         let f = self.fingerprint(shape);
         if self.alike && !f.contains("moved(") {
             // (Less than a prism of either rectangle adds.)
@@ -573,6 +657,20 @@ impl Kernel for TestKernel {
         Ok(shape)
     }
 
+    // Replace face carrying its tangent chain (mitcad#4429): as above, a
+    // history of its own.
+    fn replace_faces_carrying_tangent(
+        &self,
+        feature: FeatureUid,
+        body: &MockShape,
+        faces: &[mitcad_model::FaceName],
+        target: &mitcad_model::ToolInput<'_, MockShape>,
+    ) -> Result<MockShape, KernelError> {
+        let mut shape = self.replace_faces(feature, body, faces, target, false)?;
+        shape.history = shape.history.replacen("replace(", "replace_carried(", 1);
+        Ok(shape)
+    }
+
     fn shell(
         &self,
         feature: FeatureUid,
@@ -606,6 +704,15 @@ impl Kernel for TestKernel {
         surfaces: &[mitcad_model::GuideSurface<'_, MockShape>],
     ) -> Result<MockShape, KernelError> {
         self.mock.surface_sweep(spec, surfaces)
+    }
+
+    // Surface extrusions along sketch curves (mitcad#4429).
+    fn extrude_sheet(
+        &self,
+        spec: &ExtrudeFeatureSpec<'_, MockShape>,
+        chains: &[Vec<mitcad_model::PathCurve>],
+    ) -> Result<MockShape, KernelError> {
+        self.mock.extrude_sheet(spec, chains)
     }
 
     // With edge_points, a point per edge between its faces' points (see
@@ -655,7 +762,37 @@ impl Kernel for TestKernel {
         &self,
         spec: &mitcad_model::HoleSpec<'_, MockShape>,
     ) -> Result<MockShape, KernelError> {
-        self.mock.hole_tool(spec)
+        let mut tool = self.mock.hole_tool(spec)?;
+        // Each hole's bore, for `bores` (mitcad#4835).
+        if self.bores {
+            let depth = match &spec.end {
+                mitcad_model::HoleEnd::Distance(d) => *d,
+                _ => 0.0,
+            };
+            for _ in spec.positions {
+                tool.history
+                    .push_str(&format!("[bore {:.6} {depth:.6}]", spec.diameter));
+            }
+        }
+        Ok(tool)
+    }
+
+    // The mock's revolve (mitcad#3975: the two-sided revolve's test).
+    fn revolve(
+        &self,
+        spec: &mitcad_model::RevolveSpec<'_, MockShape>,
+    ) -> Result<MockShape, KernelError> {
+        let mut shape = self.mock.revolve(spec)?;
+        let full = spec.target.is_none()
+            && spec.angle1 + spec.angle2.unwrap_or(0.0) >= std::f64::consts::TAU - 1e-9;
+        if self.directed && !full {
+            // (`+ 0.0`: a reversed zero prints as 0.)
+            let d = spec.axis.direction.map(|v| v + 0.0);
+            shape
+                .history
+                .push_str(&format!("(about {} {} {})", d[0], d[1], d[2]));
+        }
+        Ok(shape)
     }
 
     // The edges the test gives curves (`mock.edge_curves`); the others
@@ -700,6 +837,22 @@ impl Kernel for TestKernel {
             .offset_faces(feature, body, faces, distance, tangent_chain)
     }
 
+    // Offset face carrying its tangent chain (mitcad#4531): as above.
+    fn offset_faces_carrying_tangent(
+        &self,
+        feature: FeatureUid,
+        body: &MockShape,
+        faces: &[mitcad_model::FaceName],
+        distance: f64,
+    ) -> Result<MockShape, KernelError> {
+        self.hook("offset_faces");
+        if !self.face_listing {
+            return Err(KernelError::Unsupported("offset faces"));
+        }
+        self.mock
+            .offset_faces_carrying_tangent(feature, body, faces, distance)
+    }
+
     fn move_faces(
         &self,
         feature: FeatureUid,
@@ -739,9 +892,14 @@ impl Kernel for TestKernel {
         if !self.face_listing || !shape.faces.contains(face) {
             return Err(KernelError::Unsupported("face normals"));
         }
+        let name = face.to_string();
+        let back = self
+            .facing_back
+            .iter()
+            .any(|p| name.starts_with(p.as_str()));
         Ok(mitcad_model::datum::SurfacePoint {
             point: face_point(face),
-            normal: [1.0, 0.0, 0.0],
+            normal: [if back { -1.0 } else { 1.0 }, 0.0, 0.0],
         })
     }
 
@@ -828,6 +986,10 @@ impl Kernel for TestKernel {
             began: Arc::clone(&self.began),
             stopped: Arc::clone(&self.stopped),
             probes: Arc::clone(&self.probes),
+            facing_back: self.facing_back.clone(),
+            bores: self.bores,
+            slow_fails: self.slow_fails,
+            bores_block: self.bores_block,
         })
     }
 
@@ -1282,6 +1444,18 @@ pub(super) fn slow_profile_import(
     slow: SlowExtrusions,
     item_seconds: f64,
 ) -> (DesignReport, Value, usize, f64) {
+    slow_profile_import_failing(known, right, slow, item_seconds, false)
+}
+
+/// [`slow_profile_import`], the slow extrusions failing once their time has
+/// run where `fails` ([`TestKernel::slow_fails`], mitcad#4880).
+pub(super) fn slow_profile_import_failing(
+    known: bool,
+    right: (&str, f64, bool),
+    slow: SlowExtrusions,
+    item_seconds: f64,
+    fails: bool,
+) -> (DesignReport, Value, usize, f64) {
     let items = vec![
         two_rectangles(0),
         extrude(1, 0, "NewBodyFeatureOperation", "d2"),
@@ -1315,6 +1489,7 @@ pub(super) fn slow_profile_import(
     };
     let mut doc = Document::new(TestKernel {
         slow: Some(slow),
+        slow_fails: fails,
         ..kernel()
     });
     let started = std::time::Instant::now();

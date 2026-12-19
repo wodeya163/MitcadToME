@@ -30,8 +30,8 @@
 //!   their issue's status and the replies.
 //!
 //! Limit: a report with its attachments takes up to
-//! [`Policy::max_report_bytes`] (200 MB), not counted in the user's
-//! storage.
+//! [`Policy::max_report_bytes`] (the service's default 200 MiB), not
+//! counted in the user's storage.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -45,10 +45,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::error::{CloudError, ErrorClass, Result};
-use crate::http::{Api, Service};
+use crate::http::{Api, Service, feedback_policy_without_account};
 
-/// The largest report with its attachments when the service does not say.
-pub const MAX_REPORT_BYTES: u64 = 200_000_000;
+/// The largest report with its attachments when the service does not say:
+/// the service's own default, 200 MiB
+/// (mitcad#5149; 200 decimal MB before, below what the service takes).
+pub const MAX_REPORT_BYTES: u64 = 200 << 20;
 /// The most attachments of a report when the service does not say.
 pub const MAX_ATTACHMENTS: usize = 50;
 /// One chunk of a resumable upload.
@@ -132,9 +134,9 @@ fn default_max() -> u64 {
     MAX_REPORT_BYTES
 }
 
-/// The feedback policy that holds for the signed-in user (the service's
-/// `/feedback/policy`): an organisation's member gets its preselection and
-/// may be forced to send private reports only.
+/// The policy from `/feedback/policy`: Community without a token,
+/// or the caller's policy with a token. An organisation may force its
+/// members' reports to be private.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Policy {
     #[serde(default)]
@@ -1049,7 +1051,7 @@ pub fn retry(api: &Api, outbox: &Path, control: Option<&Control>) -> Result<Retr
     }
 }
 
-/// The JSON commands of feedback (`feedback_*`, commands.md "MitCad Cloud:
+/// The JSON commands of feedback (`feedback_*`, reference/documents.md "MitCad Cloud:
 /// feedback").
 pub(crate) fn command(name: &str, command: &Value, control: Option<&Control>) -> Result<Value> {
     use crate::session;
@@ -1066,7 +1068,12 @@ pub(crate) fn command(name: &str, command: &Value, control: Option<&Control>) ->
     match name {
         "feedback_policy" => {
             let service = service()?;
-            let policy = match session::with_api(&service, Api::feedback_policy) {
+            let result = if command["without_account"].as_bool() == Some(true) {
+                feedback_policy_without_account(&service)
+            } else {
+                session::with_api(&service, Api::feedback_policy)
+            };
+            let policy = match result {
                 Ok(policy) => policy,
                 // A service without a policy of its own: the preselection
                 // of a Community user.
@@ -1232,6 +1239,21 @@ mod unit {
             .insert("design".to_owned(), Visibility::Public);
         assert_eq!(policy.visibility(Section::Design), Visibility::Private);
         assert_eq!(policy.effective().defaults["design"], Visibility::Private);
+    }
+
+    #[test]
+    fn the_default_limit_is_the_services_own() {
+        // MitCad Cloud's `feedback.max_report_bytes` defaults to 200 MiB;
+        // a policy without the field, or one never read (without an
+        // account), takes the same (mitcad#5149).
+        assert_eq!(MAX_REPORT_BYTES, 209_715_200);
+        let empty: Policy = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(empty.max_report_bytes, 209_715_200);
+        let zero = Policy {
+            max_report_bytes: 0,
+            ..Policy::default()
+        };
+        assert_eq!(zero.effective().max_report_bytes, 209_715_200);
     }
 
     #[test]

@@ -70,6 +70,8 @@
 #include "report/ReportCenter.hpp"
 #include "tutorials/TutorialChoice.hpp"
 
+#include "platform/PresentDiagnostics.hpp"
+
 #ifdef MITCAD_MACOS_NATIVE_UI
 #include "platform/NativeMacWindow.hpp"
 #endif
@@ -451,6 +453,8 @@ void MainWindow::updateStartPage(const QString& tab) {
     if (m_paintWatch != nullptr) {
       m_paintWatch->arm(QStringLiteral("after the Start page was left"));
     }
+    // And what the screen shows then (Windows, mitcad#2874).
+    mitcad::present::checkScreen(this, QStringLiteral("after the Start page was left"));
   }
 #ifdef MITCAD_MACOS_NATIVE_UI
   if (m_nativeWindow) {
@@ -605,9 +609,55 @@ void MainWindow::restoreStartDockSizes() {
   }
 }
 
+void MainWindow::ribbonTabShown(const QString& tab) {
+  qDebug().noquote() << QStringLiteral("Ribbon tab shown: %1").arg(tab);
+  // The Render workspace (mitcad#2013) with the Render tab, and the Start
+  // page over the view with the Start tab (mitcad#1258): the one that
+  // closes gives the view and the panels back before the other opens.
+  if (tab == QLatin1String("RENDER")) {
+    updateStartPage(tab);
+    updateRenderWorkspace(tab);
+  } else {
+    updateRenderWorkspace(tab);
+    updateStartPage(tab);
+  }
+  updateSelectionCreate(); // none on the Make tab (mitcad#1178)
+  updateMakeCard();
+  updateMakeMarkers();
+}
+
+void MainWindow::keepStartPageInStep() {
+  if (m_ribbon == nullptr) {
+    return;
+  }
+  const QString tab = m_ribbon->currentTab();
+  if (tab.isEmpty() || (tab == kStartTab) == startPageShown()) {
+    return;
+  }
+  // The tab bar showed the tab asked for already, so no change of it
+  // reached updateStartPage (mitcad#5067: New Design and Ctrl+N on the page
+  // did nothing that could be seen): what the window shows for that tab,
+  // as its change would have brought it.
+  qInfo().noquote() << QStringLiteral("Start page out of step with the tab bar (%1 shown): brought in step").arg(tab);
+  ribbonTabShown(tab);
+}
+
+void MainWindow::showStartTab() {
+  if (m_ribbon == nullptr) {
+    return;
+  }
+  m_ribbon->showTab(kStartTab);
+  keepStartPageInStep();
+}
+
 void MainWindow::leaveStartPage() {
   if (startPageShown() && m_ribbon != nullptr) {
     m_ribbon->showTab(QStringLiteral("SOLID"));
+    if (startPageShown() && m_ribbon->currentTab() == kStartTab) {
+      // No SOLID in the bar (hidden in the tabs' menu): the first model tab.
+      m_ribbon->showWorkspaceTab();
+    }
+    keepStartPageInStep();
   }
 }
 
@@ -618,6 +668,7 @@ void MainWindow::leaveStartPageForDesign(const QString& by) {
   qDebug().noquote() << QStringLiteral("Start page left by %1").arg(by);
   if (m_ribbon->hasWorkspaceSelector()) {
     m_ribbon->showWorkspaceTab();
+    keepStartPageInStep();
   } else {
     leaveStartPage();
   }
@@ -649,7 +700,7 @@ bool MainWindow::closeToStartPage() {
     return false;
   }
   if (m_ribbon != nullptr && !startPageShown()) {
-    m_ribbon->showTab(kStartTab);
+    showStartTab();
   }
   m_noDesign = true;
   updateWindowTitle();
@@ -713,7 +764,7 @@ bool MainWindow::showStartAddCard(const QString& groupKey) {
     return false;
   }
   if (!startPageShown()) {
-    m_ribbon->showTab(kStartTab);
+    showStartTab();
   }
   return true;
 }
@@ -728,7 +779,7 @@ bool MainWindow::showStartCommunity(const QString& from) {
     return false;
   }
   if (!startPageShown()) {
-    m_ribbon->showTab(kStartTab);
+    showStartTab();
   }
   return true;
 }
@@ -794,7 +845,7 @@ bool MainWindow::showStartPublishCard(const QString& design, bool untitled, cons
     return false;
   }
   if (!startPageShown()) {
-    m_ribbon->showTab(kStartTab);
+    showStartTab();
   }
   return true;
 }
@@ -836,7 +887,7 @@ bool MainWindow::showStartMoveCard(const QString& root) {
     return false;
   }
   if (!startPageShown()) {
-    m_ribbon->showTab(kStartTab);
+    showStartTab();
   }
   return true;
 }
@@ -852,7 +903,7 @@ void MainWindow::showStartPageAtLaunch(const QString& skip) {
   // Shown at every launch (owner 23.11.2026): the page's Show start page at
   // launch is gone; a kept "off" (start/showAtLaunch) is not read.
   qInfo().noquote() << QStringLiteral("Start page at launch: shown");
-  m_ribbon->showTab(kStartTab);
+  showStartTab();
   // Preferences' Start action runs over it once the window shows
   // (runStartActionAtLaunch, mitcad#3546); whatever it cannot do leaves the
   // page.

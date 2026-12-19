@@ -638,3 +638,191 @@ fn a_boundary_point_is_saved_only_when_given() {
     assert_eq!(text["at"], json!([17.5, 0.0]), "{text}");
     assert_eq!(serde_json::from_value::<BoundaryRef>(text).unwrap(), placed);
 }
+
+/// [`beside_partial_flange`] with the partial flange's bend reliefs as
+/// Tears (mitcad#4415, the slots of mitcad#4052): at each end of the flange
+/// a slot [`crate::features::sheet::TEAR_CLEARANCE`] wide reaches that much
+/// behind the flange's port line, beside the bend's end, so each stretch
+/// of the bottom ends the clearance short of the flange.
+fn beside_tear_slots(from: f64, to: f64) -> SheetState {
+    let c = crate::features::sheet::TEAR_CLEARANCE;
+    let bottom = CurvePieceRef {
+        curve: beside_curve(1),
+        piece: 0,
+    };
+    let cut = |slot| CurvePieceRef {
+        curve: SheetCurveId::Generated {
+            feature: uid("F5"),
+            slot,
+        },
+        piece: 0,
+    };
+    let side = |slot| CurvePieceRef {
+        curve: beside_curve(slot),
+        piece: 0,
+    };
+    let (port, back) = (3.0, 3.0 + c);
+    let edges = vec![
+        trimmed(bottom.clone(), [0.0, 0.0], [from - c, 0.0]),
+        trimmed(cut(20), [from - c, 0.0], [from - c, back]),
+        trimmed(cut(23), [from - c, back], [from, back]),
+        trimmed(cut(22), [from, back], [from, port]),
+        trimmed(cut(13), [from, port], [to, port]),
+        trimmed(cut(30), [to, port], [to, back]),
+        trimmed(cut(33), [to, back], [to + c, back]),
+        trimmed(cut(32), [to + c, back], [to + c, 0.0]),
+        trimmed(bottom, [to + c, 0.0], [100.0, 0.0]),
+        trimmed(side(2), [100.0, 0.0], [100.0, 50.0]),
+        trimmed(side(3), [100.0, 50.0], [0.0, 50.0]),
+        trimmed(side(4), [0.0, 50.0], [0.0, 0.0]),
+    ];
+    let mut state = panel_beside_bend();
+    state.joins.clear();
+    state.charts[0].regions = vec![MaterialRegion {
+        loops: vec![MaterialLoop { edges }],
+    }];
+    state
+}
+
+/// A pick on either stretch beside a flange whose bend reliefs are Tears
+/// (mitcad#4415) names that stretch, and the reference resolves to it,
+/// not to the slot's sides the clearance apart beside it; a stretch picked
+/// while the reliefs were Round keeps resolving after the switch to Tear;
+/// the piece number alone is still refused in words.
+#[test]
+fn a_pick_beside_tear_reliefs_names_its_stretch() {
+    let c = crate::features::sheet::TEAR_CLEARANCE;
+    let state = beside_tear_slots(35.0, 75.0);
+    for (at, ends) in [
+        ([10.0, 0.0, 0.5], ([0.0, 0.0], [35.0 - c, 0.0])),
+        ([90.0, 0.0, 0.5], ([75.0 + c, 0.0], [100.0, 0.0])),
+    ] {
+        let answer = reference(&state, 1.0, Some(BOTTOM_WALL), None, Some(at)).unwrap();
+        assert_eq!(answer["pieces"], json!(2), "{answer}");
+        assert_eq!(answer["straight"], json!(true), "{answer}");
+        let picked = named(&answer);
+        assert_eq!(picked.piece, Some(0), "{answer}");
+        assert!(picked.at.is_some(), "{answer}");
+        assert_eq!(resolved(&state, &picked), Ok(ends), "{answer}");
+        // An edit that loads it without a point picked keeps it.
+        let kept =
+            reference_kept(&state, 1.0, Some(BOTTOM_WALL), None, None, Some(&picked)).unwrap();
+        assert_eq!(named(&kept), picked, "{kept}");
+    }
+    // Picked beside the Round reliefs (the stretches 1 mm shorter), then
+    // the reliefs made Tears.
+    for (at, ends) in [
+        ([10.0, 0.0, 0.5], ([0.0, 0.0], [35.0 - c, 0.0])),
+        ([90.0, 0.0, 0.5], ([75.0 + c, 0.0], [100.0, 0.0])),
+    ] {
+        let round = beside_partial_flange(0.0, 34.0, 76.0);
+        let stored = named(&reference(&round, 1.0, Some(BOTTOM_WALL), None, Some(at)).unwrap());
+        assert_eq!(resolved(&state, &stored), Ok(ends));
+    }
+    let bare = BoundaryRef {
+        panel: beside_panel(),
+        curve: beside_curve(1),
+        piece: Some(0),
+        range: None,
+        at: None,
+    };
+    let error = resolved(&state, &bare).unwrap_err();
+    assert!(error.contains("several separate pieces"), "{error}");
+}
+
+/// A panel of F3 beside [`panel_beside_bend`]'s, `slot`, its chart the
+/// square `x0..x0 + 10` by `0..10` on `frame`; its sides `10 slot + 1`
+/// (bottom) to `10 slot + 4` (left) run counter-clockwise.
+fn square_panel(slot: u32, frame: SketchFrame, x0: f64) -> SheetPatch {
+    let corners = [[x0, 0.0], [x0 + 10.0, 0.0], [x0 + 10.0, 10.0], [x0, 10.0]];
+    let region = MaterialRegion::from_legacy(&SheetRegion {
+        loops: vec![SheetLoop {
+            segments: (0..4)
+                .map(|i| SheetSegment {
+                    id: beside_curve(10 * slot + i as u32 + 1),
+                    geometry: crate::profile::SegmentGeometry::Line {
+                        start: corners[i],
+                        end: corners[(i + 1) % 4],
+                    },
+                })
+                .collect(),
+        }],
+    })
+    .unwrap();
+    SheetPatch {
+        domain: SheetDomainRef::Panel(PanelId {
+            feature: uid("F3"),
+            slot,
+        }),
+        regions: vec![region],
+        embedding: SheetEmbedding::Plane {
+            front_frame: frame,
+            front_to_back_sign: MaterialParity::Positive,
+        },
+    }
+}
+
+/// The kernel joins the coplanar caps of panels that meet at a seam into
+/// one face named after one of them (mitcad#4051: a flat sheet of several
+/// panels, its whole front one face): the edge between a panel's wall and
+/// that face is the wall's boundary, straight, whichever panel names the
+/// face. A wall on a panel in another plane is not.
+#[test]
+fn a_wall_on_a_joined_cap_of_coplanar_panels_is_its_panels_boundary() {
+    let mut state = panel_beside_bend();
+    let flat = SketchFrame {
+        origin: [0.0, 0.0, 0.0],
+        x_axis: [1.0, 0.0, 0.0],
+        y_axis: [0.0, 1.0, 0.0],
+    };
+    // Panel 1 beside panel 0 in its plane; panel 2 standing up at x = 30.
+    state.charts.push(square_panel(1, flat, 10.0));
+    state.charts.push(square_panel(
+        2,
+        SketchFrame {
+            origin: [30.0, 0.0, 0.0],
+            x_axis: [0.0, 1.0, 0.0],
+            y_axis: [0.0, 0.0, 1.0],
+        },
+        0.0,
+    ));
+    let panel = |slot| {
+        SheetDomainRef::Panel(PanelId {
+            feature: uid("F3"),
+            slot,
+        })
+    };
+    // Panel 1's bottom (curve 11), under the cap named after panel 0, on
+    // the front and on the back, either way round, with the point picked.
+    for edge in [
+        "E{F3:sheet_front(0)|F3:sheet_side1(F3:sheet_curve(11))}",
+        "E{F3:sheet_side1(F3:sheet_curve(11))|F3:sheet_back(0)}",
+    ] {
+        for at in [None, Some([15.0, 0.0, 0.0])] {
+            let answer = reference(&state, 1.0, None, Some(edge), at).unwrap();
+            assert_eq!(
+                serde_json::from_value::<SheetDomainRef>(answer["domain"].clone()).unwrap(),
+                panel(1),
+                "{answer}"
+            );
+            assert_eq!(
+                answer["boundary"]["curve"],
+                json!(beside_curve(11)),
+                "{answer}"
+            );
+            assert_eq!(answer["boundary"]["panel"]["slot"], json!(1), "{answer}");
+            assert_eq!(answer["straight"], json!(true), "{answer}");
+        }
+    }
+    // Panel 2 stands in another plane: its wall's edge with panel 0's cap
+    // names no boundary.
+    let answer = reference(
+        &state,
+        1.0,
+        None,
+        Some("E{F3:sheet_front(0)|F3:sheet_side2(F3:sheet_curve(21))}"),
+        None,
+    )
+    .unwrap();
+    assert!(answer.get("boundary").is_none(), "{answer}");
+}

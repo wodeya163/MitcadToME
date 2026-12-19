@@ -92,11 +92,18 @@ GltfResult writeGltf(const CommandContext& context, const QString& path, const G
     meshing.linearDeflection = options.linearDeflection;
     meshing.angularDeflection = options.angularDeflection;
     meshing.designFolder = options.designFolder;
+    meshing.followIsolate = options.followIsolate;
     std::vector<PageBody> bodies = pageBodies(context, meshing, result.warnings);
     if (!options.bodies.isEmpty()) {
       const QSet<QString> chosen(options.bodies.cbegin(), options.bodies.cend());
       std::vector<PageBody> kept;
       for (PageBody& body : bodies) {
+        // Of a body with occurrences picked, their placements alone
+        // (mitcad#4107).
+        const auto picked = options.occurrences.constFind(body.uid);
+        if (picked != options.occurrences.constEnd() && !picked->contains(body.occurrence)) {
+          continue;
+        }
         if (chosen.contains(body.uid)) {
           kept.push_back(std::move(body));
         }

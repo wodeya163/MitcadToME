@@ -717,6 +717,10 @@ fn relocate_links(
                 for (body, link) in &mut curve.links {
                     follow(link, &BTreeSet::from([body.feature]), own);
                 }
+                // Its ends at what other components hold (mitcad#4183).
+                for (datum, link) in &mut curve.datum_links {
+                    follow(link, &BTreeSet::from([*datum]), own);
+                }
             }
             FeatureDef::SplitBody(split) => {
                 for (body, link) in &mut split.tool_links {
@@ -785,7 +789,14 @@ fn relocate_links(
                     follow(link, &BTreeSet::from([*datum]), own);
                 }
             }
-            _ => {}
+            // A primitive on another component's face (mitcad#4306).
+            def => {
+                if let Some(links) = def.primitive_links_mut() {
+                    for (body, link) in links {
+                        follow(link, &BTreeSet::from([body.feature]), own);
+                    }
+                }
+            }
         }
         // Sketch profiles of other components (mitcad#3553, mitcad#3585):
         // a moved sketch is seen at the destination, and a moved feature
@@ -793,6 +804,12 @@ fn relocate_links(
         for slot in def.profile_slots_mut() {
             if let Some(link) = slot.link {
                 follow(link, &BTreeSet::from([*slot.sketch]), own);
+            }
+        }
+        // The curves of other components a path runs along (mitcad#5438).
+        if let Some(links) = def.path_links_mut() {
+            for (feature, link) in links {
+                follow(link, &BTreeSet::from([*feature]), own);
             }
         }
         if def != entry.def {

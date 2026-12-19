@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::feedback::control;
 use super::{cmd, ok, scratch, sign_in};
-use crate::fake::{FakeService, seeded_libraries};
+use crate::fake::{FakeService, seeded_libraries, seeded_library_versions};
 
 fn names(answer: &Value, field: &str) -> Vec<String> {
     answer["items"]
@@ -238,7 +238,7 @@ fn blob_reads(fake: &FakeService) -> usize {
 #[test]
 fn a_version_fetched_before_comes_from_the_cache() {
     let fake = FakeService::start(seeded_libraries());
-    let cache = scratch("library-fetch-cache").join("libraries");
+    let cache = scratch("library-fetch-cache").within("libraries");
     let fetch = |version: Option<&str>| {
         let mut command = json!({"cmd": "community_library_fetch", "service": fake.address,
                                  "library": "example-bolts", "cache": cache.to_string_lossy()});
@@ -315,4 +315,111 @@ fn a_catalogue_component_names_its_preview() {
         .send()
         .expect("no preview");
     assert_eq!(none.status().as_u16(), 404);
+}
+
+/// A preview's ETag (mitcad#4684): asked with it, the service answers 304
+/// until it renders the library's pictures again; then the same address
+/// sends the new picture with a new ETag, and that one gets 304.
+#[test]
+fn a_preview_is_sent_again_only_when_it_changed() {
+    let fake = FakeService::start(seeded_libraries());
+    let url = format!(
+        "{}/api/v1/libraries/example-bolts/components/hex-bolt/preview",
+        fake.address
+    );
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = reqwest::blocking::Client::new();
+    let get = |etag: Option<&str>| {
+        let mut request = client.get(&url);
+        if let Some(etag) = etag {
+            request = request.header("If-None-Match", etag);
+        }
+        let answer = request.send().expect("preview");
+        let status = answer.status().as_u16();
+        let tag = answer
+            .headers()
+            .get("etag")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        (status, tag, answer.bytes().expect("body").to_vec())
+    };
+    let (status, first, picture) = get(None);
+    assert_eq!(status, 200);
+    assert!(
+        first.starts_with('"') && first.ends_with('"') && first.len() > 2,
+        "a quoted ETag: {first}"
+    );
+    let (status, tag, body) = get(Some(&first));
+    assert_eq!(status, 304, "unchanged");
+    assert_eq!(tag, first);
+    assert!(body.is_empty(), "a 304 has no picture");
+    assert_eq!(
+        get(Some("\"other\"")).0,
+        200,
+        "another ETag gets the picture"
+    );
+
+    let rendered = control(
+        &fake,
+        "library-previews",
+        &json!({"library": "example-bolts"}),
+    );
+    assert_eq!(rendered["previews"], 1, "{rendered}");
+    let (status, second, changed) = get(Some(&first));
+    assert_eq!(status, 200, "rendered again");
+    assert_ne!(second, first);
+    assert_ne!(changed, picture);
+    assert!(changed.starts_with(b"\x89PNG\r\n\x1a\n"), "a PNG picture");
+    assert_eq!(get(Some(&second)).0, 304, "the new picture unchanged");
+    let missing = control(&fake, "library-previews", &json!({"library": "nothing"}));
+    assert_eq!(missing["code"], "not_found", "{missing}");
+}
+
+/// A library got once and a newer version approved since (mitcad#4192):
+/// library_info lists both, newest first; the catalogue's component and
+/// the one-library catalogue name the newer one; getting it keeps a
+/// commit of its own beside the first, which stays as it was.
+#[test]
+fn a_newer_version_is_got_beside_the_kept_one() {
+    let fake = FakeService::start(seeded_library_versions());
+    let cache = scratch("library-versions-cache").within("libraries");
+    let fetch = |version: Option<&str>| {
+        let mut command = json!({"cmd": "community_library_fetch", "service": fake.address,
+                                 "library": "example-bolts", "cache": cache.to_string_lossy()});
+        if let Some(version) = version {
+            command["version"] = json!(version);
+        }
+        ok(command)
+    };
+    let first = fetch(Some("1.0.0"));
+    assert_eq!(first["cached"], false, "{first}");
+    assert_eq!(first["version"], "1.0.0");
+    let info =
+        ok(json!({"cmd": "library_info", "service": fake.address, "library": "example-bolts"}));
+    let versions: Vec<&str> = info["library"]["versions"]
+        .as_array()
+        .expect("versions")
+        .iter()
+        .map(|v| v["version"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(versions, ["1.1.0", "1.0.0"], "{info}");
+    assert_eq!(info["approved"], "1.1.0", "{info}");
+    let catalogue = ok(json!({"cmd": "library_components", "service": fake.address,
+                              "library": "example-bolts"}));
+    assert_eq!(names(&catalogue, "key"), ["hex-bolt"], "{catalogue}");
+    assert_eq!(
+        catalogue["items"][0]["library"]["version"], "1.1.0",
+        "{catalogue}"
+    );
+    // The current version: the newer one, downloaded as a commit of its own.
+    let newer = fetch(None);
+    assert_eq!(newer["cached"], false, "{newer}");
+    assert_eq!(newer["version"], "1.1.0");
+    assert_eq!(newer["url"], first["url"]);
+    assert_ne!(newer["rev"], first["rev"]);
+    // The first kept as it was: got again from the cache, the same commit.
+    let again = fetch(Some("1.0.0"));
+    assert_eq!(again["cached"], true, "{again}");
+    assert_eq!(again["rev"], first["rev"]);
 }

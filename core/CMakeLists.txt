@@ -191,7 +191,19 @@ corrosion_add_cxxbridge(mitcad_bridge CRATE mitcad_ffi_bridges_sources FILES
   # Symmetry Check: faces by their mirror images in a plane (mitcad#3867).
   kernel/symmetry_check.rs
   # Vertex chamfers: corners of a solid cut off (mitcad#3943).
-  kernel/vertex_chamfer.rs)
+  kernel/vertex_chamfer.rs
+  # Sketches on general cones and cylinders (mitcad#4290).
+  kernel/face_rulings.rs
+  # Replace face carrying its tangent chain (mitcad#4429).
+  kernel/replace_carried.rs
+  # Offset of faces carrying its tangent chain (mitcad#4531).
+  kernel/offset_carried.rs
+  # Knurls (mitcad#4614).
+  kernel/knurl.rs
+  # Faces narrower than a tolerance taken out of stored bodies (mitcad#4822).
+  kernel/sliver_faces.rs
+  # Wrap Body: bodies bent round an axis (mitcad#5024).
+  kernel/wrap_body.rs)
 target_sources(mitcad_bridge PRIVATE
   cpp/bridge/boolean.cpp
   cpp/bridge/boolean.hpp
@@ -476,6 +488,30 @@ target_sources(mitcad_bridge PRIVATE
 target_sources(mitcad_bridge PRIVATE
   cpp/bridge/vertex_chamfer.cpp
   cpp/bridge/vertex_chamfer.hpp)
+# Sketches on general cones and cylinders (mitcad#4290).
+target_sources(mitcad_bridge PRIVATE
+  cpp/bridge/face_rulings.cpp
+  cpp/bridge/face_rulings.hpp)
+# Replace face carrying its tangent chain (mitcad#4429).
+target_sources(mitcad_bridge PRIVATE
+  cpp/bridge/replace_carried.cpp
+  cpp/bridge/replace_carried.hpp)
+# Offset of faces carrying its tangent chain (mitcad#4531).
+target_sources(mitcad_bridge PRIVATE
+  cpp/bridge/offset_carried.cpp
+  cpp/bridge/offset_carried.hpp)
+# Knurls (mitcad#4614).
+target_sources(mitcad_bridge PRIVATE
+  cpp/bridge/knurl.cpp
+  cpp/bridge/knurl.hpp)
+# Faces narrower than a tolerance taken out of stored bodies (mitcad#4822).
+target_sources(mitcad_bridge PRIVATE
+  cpp/bridge/sliver_faces.cpp
+  cpp/bridge/sliver_faces.hpp)
+# Wrap Body: bodies bent round an axis (mitcad#5024).
+target_sources(mitcad_bridge PRIVATE
+  cpp/bridge/wrap_body.cpp
+  cpp/bridge/wrap_body.hpp)
 target_include_directories(mitcad_bridge PUBLIC cpp)
 # What corrosion_add_cxxbridge links for a CRATE that Corrosion imported
 # (mitcad#792): the bridge with the Rust library, both ways.
@@ -824,11 +860,13 @@ if(BUILD_TESTING)
   # The crates split from the replay (mitcad#785): the .solidcraft import
   # on the reader's test designs with the mock kernel; the replay's core
   # (its unit tests; the replay's own tests are core.import's) and its
-  # families: sheet metal (its unit tests); joints and primitives have none
-  # and no test binary (`test = false`, mitcad#831).
+  # families: sheet metal (its unit tests), joints (the rules that need no
+  # replay, mitcad#4985); primitives has none and no test binary
+  # (`test = false`, mitcad#831).
   mitcad_cargo_test(core.import-solidcraft mitcad-import-solidcraft)
   mitcad_cargo_test(core.import-replay mitcad-import-replay)
   mitcad_cargo_test(core.import-sheet mitcad-import-sheet)
+  mitcad_cargo_test(core.import-joints mitcad-import-joints)
   # The appearances family (mitcad#791).
   mitcad_cargo_test(core.import-appearances mitcad-import-appearances)
   # The imports' crates split from mitcad-import (mitcad#775): what they
@@ -898,8 +936,15 @@ if(BUILD_TESTING)
   # corpus test reads MITCAD_IPT_CORPUS and skips without it.
   mitcad_cargo_test(core.ipt mitcad-ipt RELEASE)
 
-  # MCP stdio framing and discovery, with a mock document backend (mitcad#124).
+  # MCP stdio framing and discovery, with a mock document backend (mitcad#124);
+  # also model_import's private file of inline bytes and its live plan,
+  # which the bridges call (mitcad#4433).
   mitcad_cargo_test(core.mcp mitcad-mcp)
+  # The bridges' crate (mitcad-ffi-bridges, core/ffi) has no ctest here and
+  # no test binary (mitcad#4433, core/ffi/Cargo.toml): its programs link
+  # only with the C++ bridge, the geometry library and OCCT, which the
+  # crates' test builds do not wait for. Its logic with unit tests lives in
+  # the crates below it, tested above.
 
   # The USDZ writer and its checking reader (mitcad#123; no OCCT).
   mitcad_cargo_test(core.usdz mitcad-usdz)
@@ -991,6 +1036,56 @@ if(BUILD_TESTING)
   # the 3D models' paths.
   mitcad_cargo_test(core.pcb mitcad-pcb)
 
+  # The XT reader (mitcad#2929; no OCCT): the base schema, embedded schema
+  # differences, damaged data, its test bodies converted to the neutral
+  # model. The .sldprt/.sldasm reader on files of its writer in both
+  # containers; its corpus test reads MITCAD_SLDPRT_CORPUS and skips
+  # without it.
+  mitcad_cargo_test(core.xt mitcad-xt)
+  # The reading times of the three slow parts of many exact intersections
+  # (core/sldprt/tests/read/reading_time.rs, mitcad#4516, mitcad#4610), a
+  # ctest each, so that each part's time stands on its own line in a
+  # check's log (mitcad#4693); the 10x targets against the times before
+  # mitcad#4516 are about 38 s, 42 s and 3.8 s. The rest in core.sldprt.rest.
+  mitcad_cargo_test(core.sldprt mitcad-sldprt RELEASE PARTS
+    reading_time_1 reading_time::a_part_of_many_exact_intersections_reads_in_time
+    reading_time_2 reading_time::a_second_part_of_many_exact_intersections_reads_in_time
+    reading_time_3 reading_time::a_third_part_of_many_exact_intersections_reads_in_time)
+  # A part not found is ctest's skip, so that a check's record says skipped
+  # rather than passed in a second (mitcad#4693).
+  set_tests_properties(core.sldprt.reading_time_1 core.sldprt.reading_time_2
+    core.sldprt.reading_time_3 PROPERTIES SKIP_REGULAR_EXPRESSION "reading time: skipped")
+  # The whole corpus under MITCAD_SLDPRT_CORPUS (mitcad#2929, mitcad#2930;
+  # core/sldprt/tests/read/: corpus.rs, every container and XT body;
+  # history_corpus.rs, every part's feature history; mates_corpus.rs,
+  # every assembly's mates): ignored tests that core.sldprt leaves out,
+  # far longer than its time limit, so only the full check runs them
+  # (FULL_ONLY in tools/ctest-fingerprints.py); each skips without the
+  # corpus. In twelve shards side by side (MITCAD_SLDPRT_SHARD, every
+  # twelfth file each; the mates, 2 s, whole in the first): read in one
+  # test, the reader's 30 min and the histories' 23 min one after the
+  # other set the length of the release's whole ctest step.
+  set(sldprt_read_shards 12)
+  foreach(sldprt_read RANGE 1 ${sldprt_read_shards})
+    add_test(NAME sldprt.corpus_reads.${sldprt_read}
+      COMMAND "${CMAKE_COMMAND}" "-DLIST=${CMAKE_CURRENT_BINARY_DIR}/cargo-test/tests-release.tsv"
+              "-DTEST_NAME=sldprt.corpus_reads.${sldprt_read}"
+              -P "${CMAKE_CURRENT_SOURCE_DIR}/cargo-tests.cmake" -- run mitcad-sldprt corpus --ignored
+              --nocapture)
+    set_tests_properties(sldprt.corpus_reads.${sldprt_read} PROPERTIES FIXTURES_REQUIRED cargo_tests_release
+      ENVIRONMENT "MITCAD_SLDPRT_SHARD=${sldprt_read}/${sldprt_read_shards}"
+      SKIP_REGULAR_EXPRESSION "MITCAD_SLDPRT_CORPUS not set" TIMEOUT 1800)
+  endforeach()
+  # The .sldasm import's mates as joints (mitcad#2930) without a kernel:
+  # their constraints, the joints their free motions make, the frames and
+  # the sides found by their names; moved from the bridges' crate, which
+  # has no test binary (mitcad#4444).
+  mitcad_cargo_test(core.import-sldprt mitcad-import-sldprt)
+  # The plain 2D geometry below the sketch (mitcad#4730; no OCCT): curves,
+  # intersections, conics, Extend to Meet's meeting points, offsets and
+  # corner fillets, with the unit tests that moved with them.
+  mitcad_cargo_test(core.geom2d mitcad-geom2d)
+
   # The fixtures that build the test binaries, and the documentation tests
   # (cargo with the fixture's packages, so that it builds nothing again).
   foreach(profile debug release)
@@ -1020,6 +1115,20 @@ if(BUILD_TESTING)
       list(APPEND cargo_build_environment "CARGO_INCREMENTAL=${incremental}")
     endif()
     list(APPEND cargo_build_environment ${MITCAD_RUST_CACHE_ENVIRONMENT})
+    # Linux: the crates' examples and programs that cargo test --no-run
+    # builds here are on the dev profile, not the test profile, so the
+    # top-level "unpacked" split (CMakeLists.txt) still made each incremental
+    # session hard-link their .dwo files into examples/ under a new name,
+    # hundreds to over a thousand a day in a check folder (mitcad#4907, after
+    # mitcad#4765 turned the split off for the test profile). This folder
+    # (core/cargo-test) builds the dev profile without the split; the
+    # library build (Corrosion) keeps "unpacked". The doctests share the
+    # folder and get the same setting, so they reuse the build's units.
+    # Windows (rustc accepts only "packed") and macOS are unchanged.
+    if(UNIX AND NOT APPLE)
+      list(FILTER cargo_build_environment EXCLUDE REGEX "^CARGO_PROFILE_DEV_SPLIT_DEBUGINFO=")
+      list(APPEND cargo_build_environment "CARGO_PROFILE_DEV_SPLIT_DEBUGINFO=off")
+    endif()
     add_test(NAME core.cargo_build${suffix}
       COMMAND "${CMAKE_COMMAND}" "-DCARGO=${Rust_CARGO_CACHED}" "-DMANIFEST=${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml"
               "-DLIST=${CMAKE_CURRENT_BINARY_DIR}/cargo-test/tests-${profile}.tsv"

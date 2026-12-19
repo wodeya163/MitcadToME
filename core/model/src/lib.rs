@@ -142,6 +142,9 @@ pub use sweeps::GuideSurface;
 // Progress and cancellation of recomputes (P7).
 pub use mitcad_model_base::monitor;
 pub use monitor::{Cancelled, Progress, RecomputeMonitor};
+// Kernel calls given up by a Cancel or the time limit (mitcad#1917,
+// mitcad#4444).
+pub use mitcad_model_base::abandon;
 // Deterministic result versions and the result store (P7d).
 use mitcad_model_base::internal::fingerprint;
 pub mod store;
@@ -229,6 +232,8 @@ pub use surface_modelling::{
     BlendEnd, BlendSpec, BodyEdges, BoundaryCurve, BoundaryCurves, BoundarySpec, ExtendMode,
     Fairing, OpeningEdges, RuledCorners, RuledMode, RuledSpec, TrimSpec, TrimTool,
 };
+// A network's outer curve meets a face (mitcad#4571).
+pub use surface_modelling::CurveFace;
 // Plastic part features and plastic rules (mitcad#459).
 pub use features::plastic::PlasticValues;
 pub use kernel::RimBandSpec;
@@ -478,7 +483,9 @@ pub use document::{MAX_SECTIONS, MeshSectionRequest, MeshSections, SectionTarget
 // (mitcad#2131).
 pub mod assembly_cut;
 // Linked parts of a design (mitcad#2130).
-pub use document::{LinkPartNode, LinkPartRow, LinkPartsInput, LinkPartsSet, LinkPartsTree};
+pub use document::{
+    LinkPartNode, LinkPartReads, LinkPartRow, LinkPartsInput, LinkPartsSet, LinkPartsTree,
+};
 // Groups of user parameters, nested by path (mitcad#2180).
 pub mod parameter_groups;
 // Selection sets: named links to bodies, occurrences and features
@@ -599,6 +606,12 @@ pub use document::{ContourRequest, ContoursMade, TerrainRequest, TerrainVolume};
 pub use document::{FieldProblem, FormEditor, PropertyForm, PropertyFormField};
 // How the design shows lengths (mitcad#3252).
 pub use document::LengthDisplay;
+// Drawings write lengths as fractions too, and a dimension may show its own
+// display and alternate units (mitcad#5022).
+pub use document::{
+    DEFAULT_FRACTION_PRECISION, DIMENSION_UNITS, DimensionDisplay, FRACTION_PRECISIONS,
+    check_fraction_precision, fractional_length_text,
+};
 // Save as Single Body (mitcad#3421).
 pub use document::{SavedSingleBody, SingleBodyPlan};
 // Which features hide a shown sketch when they start to use it: the
@@ -633,3 +646,36 @@ pub use document::{BodyTimeline, ClonedBody};
 // What the component that holds a joint's picks allows: a linked holder,
 // Flexible placements between it and the active component (mitcad#4005).
 pub use document::{FlexRoute, HolderReach, linked_owner};
+// Copy and Paste of bodies between designs (mitcad#4094).
+pub use document::{CopiedBodies, CopiedBody, PastedBodies};
+// Mount setup of any component (mitcad#4345).
+pub use document::{
+    MOUNT_FACE, MOUNT_HOLE, MOUNT_TOLERANCE, MountFace, MountHole, MountSetupDone, MountSetupInput,
+    NEEDS_SOLID, same_hole_diameter,
+};
+// A slot's centre among a body's edges (mitcad#4533).
+pub use document::slot_centre;
+// A shaft mounted into a hole (mitcad#4605).
+pub use document::{MountShaft, SHAFT_FACE, ShaftHole};
+// A mount frame at the marker below a component, as `frames_under` lists
+// them (Build's Mount Component reads them, mitcad#4345).
+pub use document::FrameAt;
+// Thread libraries of one's own in My library and This project
+// (mitcad#4520).
+pub mod thread_library;
+pub use document::{
+    DuplicateSource, SizeFields, ThreadCopy, ThreadLibraryWrite, ThreadUpdate, export_thread_list,
+};
+// Project Sketch Again: what it did with a whole sketch's projection
+// (mitcad#4678).
+pub use document::SketchAgain;
+// Move to User Parameters of any model parameter (mitcad#4788).
+pub use document::MovedParameter;
+// Why a copy that shares the components below it copies one of them
+// (mitcad#4979).
+pub use document::SharingBlocker;
+// A project's design policy and the user's own design presets
+// (mitcad#4973).
+pub mod project_policy;
+// Optimize Design: unused resources and their removal (mitcad#5143).
+pub use document::{RemovedResources, ResourceKind, ResourceRef, UnusedResource};

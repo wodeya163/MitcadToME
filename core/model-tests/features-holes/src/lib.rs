@@ -39,3 +39,15 @@ mod thread_undercut_tests;
 mod optics_fine_thread_tests;
 // M36x1 in the ISO metric table and large fine-pitch custom threads (mitcad#3908).
 mod large_fine_thread_tests;
+// Blind rivet nut holes and the grip of a tube's wall (mitcad#4346).
+mod rivet_nut_hole_tests;
+// A custom thread's basis, designation and class (mitcad#4503).
+mod custom_thread_basis_tests;
+// Thread libraries of one's own in My library and This project
+// (mitcad#4520).
+mod thread_library_tests;
+// Holes on every point of their sketch, and the placement sketch of holes
+// clicked on one face (mitcad#4777).
+mod hole_placement_sketch_4777_tests;
+// A hole's number of holes in the `feature` query (mitcad#4873).
+mod hole_count_4873_tests;

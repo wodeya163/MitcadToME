@@ -27,3 +27,18 @@ mod taper_edges_tests;
 // Taper Edges of Thin Extrude of body geometry or sketch curves, and with
 // a profile offset (mitcad#4001).
 mod taper_edges_thin_tests;
+// A 3D sketch's loop in a plane of its own extruded along that plane's
+// normal (mitcad#4223).
+mod spatial_loop_plane_4223_tests;
+// A crash inside the kernel's profile offset is the feature's error
+// (mitcad#4364).
+mod profile_offset_crash_4364_tests;
+// The later features keep their faces when an Extrude or a Revolve changes
+// between one side and two (mitcad#4560).
+mod cap_sides_4560_tests;
+// A saved explicit cut scope reads only what it names: a cut of its own
+// component keeps its result when other parts move (mitcad#4588).
+mod explicit_scope_cache_4588_tests;
+// Body edges as the profile of Extrude and Revolve, solid from closed
+// planar loops, surface otherwise (mitcad#5020).
+mod profile_edges_5020_tests;

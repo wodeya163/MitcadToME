@@ -9,6 +9,9 @@
 #include <utility>
 #include <vector>
 
+#include <QAbstractButton>
+#include <QAbstractSlider>
+#include <QAbstractSpinBox>
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
@@ -28,6 +31,7 @@
 #include <QHideEvent>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMargins>
 #include <QMenu>
 #include <QMouseEvent>
@@ -99,6 +103,10 @@ const QString kSheetParts = QStringLiteral("SHEET PARTS");
 // joints, constraints, motion and Explode, on a tab of their own after
 // SHEET PARTS (on SOLID until then).
 const QString kAssembly = QStringLiteral("ASSEMBLY");
+// MESH (mitcad#5250, GitHub #1711): every mesh tool on a tab of its own
+// after SURFACE (the Solid tab's Modify › Mesh menu and Insert before; the
+// menu stays there as second places).
+const QString kMesh = QStringLiteral("MESH");
 const QString kManage = QStringLiteral("MANAGE");
 // The tabs' data: the index of their page.
 constexpr int kSolidPage = 0;
@@ -121,6 +129,7 @@ constexpr int kRenderPage = 10;
 constexpr int kMakeLaserPage = 11;
 constexpr int kMakeCncPage = 12;
 constexpr int kAssemblyPage = 13;
+constexpr int kMeshPage = 14;
 // The tabs of a mode (a sketch, a drawing, the Render workspace): their
 // names in the accent colour.
 bool isModeTab(int page) {
@@ -165,6 +174,8 @@ const QString& tabName(int page) {
     return kManage;
   case kAssemblyPage:
     return kAssembly;
+  case kMeshPage:
+    return kMesh;
   case kRenderPage:
     return kRender;
   default:
@@ -199,6 +210,9 @@ int modelPage(const QString& tab) {
   }
   if (tab == kAssembly) {
     return kAssemblyPage;
+  }
+  if (tab == kMesh) {
+    return kMeshPage;
   }
   return kSolidPage;
 }
@@ -1730,6 +1744,19 @@ const char* const kPinGroupProperty = "mitcadPinGroup";
 // pins) in the default's order.
 const char* const kButtonKeyProperty = "mitcadButtonKey";
 const char* const kButtonGroupProperty = "mitcadButtonGroup";
+// The gap beside a button kept apart (mitcad#4622, Ribbon::spaceApart).
+const char* const kApartGapName = "ribbonApartGap";
+
+// The command of a row's button: its own (`ribbon_<id>`) or a pin's; empty
+// for a split button or a submenu.
+QString rowButtonCommand(const QWidget* button) {
+  const QString pinned = button->property(kPinIdProperty).toString();
+  if (!pinned.isEmpty()) {
+    return pinned;
+  }
+  const QString name = button->objectName();
+  return name.startsWith(QLatin1String("ribbon_")) ? name.mid(7) : QString();
+}
 const char* const kRowOwnKeysProperty = "mitcadRowOwnKeys";
 // The column of the ⋮ buttons at the right of a group menu's rows.
 constexpr int kRowDotsWidth = 22;
@@ -2005,6 +2032,9 @@ namespace {
     QT_TRANSLATE_NOOP("RibbonName", "Cut Sheet"), QT_TRANSLATE_NOOP("RibbonName", "Manage"),
     // The Assemble group's tab (mitcad#2690).
     QT_TRANSLATE_NOOP("RibbonName", "Assembly"),
+    // The Mesh tab's own groups (mitcad#5250; the tab's name is the Solid
+    // tab's Mesh menu's, below).
+    QT_TRANSLATE_NOOP("RibbonName", "Repair"), QT_TRANSLATE_NOOP("RibbonName", "Convert"),
     // Groups.
     QT_TRANSLATE_NOOP("RibbonName", "Create"), QT_TRANSLATE_NOOP("RibbonName", "Modify"),
     QT_TRANSLATE_NOOP("RibbonName", "Sheet Parts"), QT_TRANSLATE_NOOP("RibbonName", "Surface"),
@@ -2012,7 +2042,7 @@ namespace {
     QT_TRANSLATE_NOOP("RibbonName", "Inspect"), QT_TRANSLATE_NOOP("RibbonName", "Insert"),
     QT_TRANSLATE_NOOP("RibbonName", "Render"), QT_TRANSLATE_NOOP("RibbonName", "Select"),
     QT_TRANSLATE_NOOP("RibbonName", "Constraints"), QT_TRANSLATE_NOOP("RibbonName", "Finish Sketch"),
-    QT_TRANSLATE_NOOP("RibbonName", "Profile"), QT_TRANSLATE_NOOP("RibbonName", "Timber"),
+    QT_TRANSLATE_NOOP("RibbonName", "Place"), QT_TRANSLATE_NOOP("RibbonName", "Timber"),
     QT_TRANSLATE_NOOP("RibbonName", "Connect"), QT_TRANSLATE_NOOP("RibbonName", "Output"),
     QT_TRANSLATE_NOOP("RibbonName", "Close Drawing"), QT_TRANSLATE_NOOP("RibbonName", "Geometry"),
     QT_TRANSLATE_NOOP("RibbonName", "Dimensions"), QT_TRANSLATE_NOOP("RibbonName", "Text"),
@@ -2050,9 +2080,11 @@ namespace {
 
 // Subgroups shown by another name than their key, which stays in the
 // layout and the user's layer (a "/" would split a place's path): the
-// sketch's References is Project / Include (mitcad#1975).
+// sketch's References is Project / Intersect (mitcad#1975, its caption
+// since mitcad#4055: its commands project and intersect, none brings 3D
+// geometry in as it is).
 const std::pair<const char*, const char*> kSubgroupCaptions[] = {
-    {"References", QT_TRANSLATE_NOOP("RibbonName", "Project / Include")}};
+    {"References", QT_TRANSLATE_NOOP("RibbonName", "Project / Intersect")}};
 
 // Tabs shown by another name than their key: the Make workspace's tabs
 // (the owner, 18.11.2026) are keyed MAKE_PRINT, MAKE_LASER and MAKE_CNC,
@@ -2391,7 +2423,7 @@ Ribbon::Ribbon(CommandRegistry& registry, Presentation presentation, QWidget* pa
 
 QStringList Ribbon::groups(const QString& tab) {
   // The tab's groups in the layout (mitcad#1951, app/resources/layout/
-  // default.json): SOLID's CREATE ... SELECT, BUILD's PROFILE ... OUTPUT, a
+  // default.json): SOLID's CREATE ... SELECT, BUILD's PLACE ... OUTPUT, a
   // drawing's CLOSE DRAWING ... EXPORT, MAKE's MATERIALS ... LASER; none for
   // START (mitcad#1258: the Start page is its content).
   QStringList keys;
@@ -2535,6 +2567,8 @@ void Ribbon::createPages() {
   m_pages->addWidget(createPage(kMakeCnc));
   // ASSEMBLY (mitcad#2690), after SHEET PARTS in the bar.
   m_pages->addWidget(createPage(kAssembly));
+  // MESH (mitcad#5250), after SURFACE in the bar.
+  m_pages->addWidget(createPage(kMesh));
 }
 
 void Ribbon::rebuild() {
@@ -2599,13 +2633,13 @@ void Ribbon::rebuild() {
 }
 
 QStringList Ribbon::modelTabOrder() const {
-  // START, SOLID, SURFACE and SHEET PARTS (mitcad#1975), ASSEMBLY
-  // (mitcad#2690), BUILD (mitcad#375), MAKE_PRINT, MAKE_LASER and MAKE_CNC
-  // (mitcad#1049, the owner 18.11.2026) and MANAGE (mitcad#1975) in the
-  // layout's order; SKETCH comes after them while sketching, a drawing's
-  // tab alone.
-  static const QStringList model = {kStart,     kSolid,     kSurface, kSheetParts, kAssembly,
-                                    kBuild,     kMakePrint, kMakeLaser, kMakeCnc,  kManage};
+  // START, SOLID, SURFACE, MESH (mitcad#5250) and SHEET PARTS
+  // (mitcad#1975), ASSEMBLY (mitcad#2690), BUILD (mitcad#375), MAKE_PRINT,
+  // MAKE_LASER and MAKE_CNC (mitcad#1049, the owner 18.11.2026) and MANAGE
+  // (mitcad#1975) in the layout's order; SKETCH comes after them while
+  // sketching, a drawing's tab alone.
+  static const QStringList model = {kStart,      kSolid,    kSurface,   kMesh,      kSheetParts, kAssembly,
+                                    kBuild,      kMakePrint, kMakeLaser, kMakeCnc,  kManage};
   // Those the user hid (mitcad#1975) are left out; Start never is.
   QStringList hidden = CommandLayoutStore::instance().userLayer().hiddenTabs;
   hidden.removeAll(kStart);
@@ -2650,6 +2684,7 @@ void Ribbon::addModelTabs() {
              : page == kSurfacePage    ? tr("Surface: surfaces made, trimmed, stitched and thickened")
              : page == kSheetPartsPage ? tr("Sheet Parts: sheet metal, board and laser-cut sheet, their folds, joints and flat patterns")
              : page == kAssemblyPage   ? tr("Assembly: components, joints, constraints, motion and exploded views")
+             : page == kMeshPage       ? tr("Mesh: mesh bodies inserted, repaired, changed and converted to solids and surfaces")
              : page == kManagePage     ? tr("Manage: the design's parameters, configurations, materials and rules")
                                        : tr("Solid modeling"));
     inserted.append(key);
@@ -2667,7 +2702,7 @@ void Ribbon::addModelTabs() {
 }
 
 QStringList Ribbon::hideableTabs() {
-  return {kSolid, kSurface, kSheetParts, kAssembly, kBuild, kMakePrint, kMakeLaser, kMakeCnc, kManage};
+  return {kSolid, kSurface, kMesh, kSheetParts, kAssembly, kBuild, kMakePrint, kMakeLaser, kMakeCnc, kManage};
 }
 
 void Ribbon::setTabContent(const QString& tab, QWidget* leading, QWidget* trailing) {
@@ -3024,7 +3059,7 @@ void Ribbon::addToolbarEntries(QMenu* menu, const QString& tab) {
   });
 }
 
-void Ribbon::showTabsMenu(const QString& tab, const QPoint& global) {
+void Ribbon::showTabsMenu(const QString& tab, const QPoint& global, bool fromPanel) {
   auto* menu = new QMenu(this);
   menu->setObjectName(QStringLiteral("ribbonTabsMenu"));
   connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
@@ -3056,7 +3091,119 @@ void Ribbon::showTabsMenu(const QString& tab, const QPoint& global) {
   addToolbarEntries(menu, tab);
   qDebug().noquote() << QStringLiteral("Ribbon tabs menu %1: %2").arg(tab, menuEntries(menu));
   qDebug().noquote() << QStringLiteral("Ribbon tabs menu shown: %1").arg(shown.join(QStringLiteral(", ")));
+  if (fromPanel) {
+    // The Docked layout's panels after the tabs' entries (mitcad#5007), so
+    // that they stay reachable from the toolbar panel; their actions are
+    // the docks' own (toggleViewAction), the menu that lists them goes
+    // with this one.
+    if (QMenu* panels = m_panelMenu ? m_panelMenu() : nullptr) {
+      connect(menu, &QObject::destroyed, panels, &QObject::deleteLater);
+      bool any = false;
+      for (QAction* action : panels->actions()) {
+        if (!any && (action->isSeparator() || !action->isVisible())) {
+          continue;
+        }
+        if (!any) {
+          menu->addSeparator();
+          any = true;
+        }
+        menu->addAction(action);
+      }
+    }
+    qDebug().noquote() << QStringLiteral("Ribbon panel menu %1: %2").arg(tab, menuEntries(menu));
+  }
   menu->popup(global);
+}
+
+void Ribbon::contextMenuEvent(QContextMenuEvent* event) {
+  // An empty part of the toolbar panel (mitcad#5007, GitHub #1652): the
+  // tab row's free room, the page around and between the group cards, a
+  // card's room around its buttons. The controls with a menu of their own
+  // took the event before it came here (the tabs, the buttons, the group
+  // names, the search field); the others (the workspace selector, the +)
+  // pass it on to the window as before.
+  if (!isEmptyPart(event->pos())) {
+    event->ignore();
+    return;
+  }
+  const QString shown = currentTab();
+  qDebug().noquote() << QStringLiteral("Ribbon empty part right-clicked at %1,%2")
+                            .arg(mapTo(window(), event->pos()).x())
+                            .arg(mapTo(window(), event->pos()).y());
+  showTabsMenu(shown.isEmpty() ? kSolid : shown, event->globalPos(), true);
+  event->accept();
+}
+
+bool Ribbon::isEmptyPart(const QPoint& at) const {
+  if (!rect().contains(at) || (!mask().isEmpty() && !mask().contains(at))) {
+    return false;
+  }
+  // The window's own widgets in the toolbar: a tab's own row and content
+  // (setTabRow, setTabContent), those beside the search field and at the
+  // Docked tab row's end (the quick-access group, ...).
+  const auto windowOwn = [this](const QWidget* widget) {
+    for (auto it = m_tabRows.cbegin(); it != m_tabRows.cend(); ++it) {
+      for (const QPointer<QWidget>& own : it.value()) {
+        if (own.data() == widget) {
+          return true;
+        }
+      }
+    }
+    for (const QPointer<QWidget>& beside : m_besideSearch) {
+      if (beside.data() == widget) {
+        return true;
+      }
+    }
+    for (auto it = m_contentOfPage.cbegin(); it != m_contentOfPage.cend(); ++it) {
+      for (const QWidget* content : it.value()) {
+        if (content == widget) {
+          return true;
+        }
+      }
+    }
+    return m_tabRow != nullptr && widget->parentWidget() == this && m_tabRow->indexOf(widget) >= 0;
+  };
+  for (const QWidget* widget = childAt(at); widget != nullptr && widget != this; widget = widget->parentWidget()) {
+    if (qobject_cast<const QAbstractButton*>(widget) != nullptr || qobject_cast<const QTabBar*>(widget) != nullptr ||
+        qobject_cast<const QLineEdit*>(widget) != nullptr || qobject_cast<const QAbstractSpinBox*>(widget) != nullptr ||
+        qobject_cast<const QComboBox*>(widget) != nullptr || qobject_cast<const QAbstractSlider*>(widget) != nullptr ||
+        widget == m_workspaceButton ||
+        widget == m_search.data() || widget == m_startButton.data() || windowOwn(widget)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+QPoint Ribbon::pageFreePoint() const {
+  QWidget* page = m_pages->currentWidget();
+  if (page == nullptr || !page->isVisible()) {
+    return {-1, -1};
+  }
+  const auto empty = [this](const QPoint& at) { return isEmptyPart(at) ? at : QPoint(-1, -1); };
+  // The room after the last group (the page row's stretch).
+  if (const auto* row = qobject_cast<const QHBoxLayout*>(page->layout())) {
+    for (int i = row->count() - 1; i >= 0; --i) {
+      const QSpacerItem* spacer = row->itemAt(i)->spacerItem();
+      if (spacer != nullptr && spacer->geometry().width() > 16) {
+        const QPoint at = empty(page->mapTo(this, spacer->geometry().center()));
+        if (at.x() >= 0) {
+          return at;
+        }
+        break;
+      }
+    }
+  }
+  // The margin under the groups, below the first card's middle.
+  const auto cards = groupCards();
+  if (!cards.empty()) {
+    const QRect pageRect(page->mapTo(this, QPoint(0, 0)), page->size());
+    const QRect& first = cards.front().second;
+    if (pageRect.bottom() > first.bottom() + 1) {
+      return empty(QPoint(first.center().x(), (first.bottom() + 1 + pageRect.bottom()) / 2));
+    }
+  }
+  return {-1, -1};
 }
 
 void Ribbon::resetToolbar(const QString& tab) {
@@ -3543,10 +3690,12 @@ QWidget* Ribbon::createGroup(const QString& tab, const QString& group, GroupInfo
       int extra = 0;
       for (QAction* action : extras.pinned) {
         // A command's action (the cut sheet's Close Drawing) with the
-        // command's short label, as in its own group (mitcad#2791).
+        // command's short label, as in its own group (mitcad#2791); another
+        // action with the short label it holds (the Select group's filters,
+        // mitcad#5039).
         const QString command = commandOfRow(action);
-        const QString shortLabel =
-            command.isEmpty() ? QString() : shortLabelOf(m_registry.find(command), command);
+        const QString shortLabel = command.isEmpty() ? action->property(kRibbonActionShortLabel).toString()
+                                                     : shortLabelOf(m_registry.find(command), command);
         QToolButton* button = commandButton(action, mac, m_labels, shortLabel);
         // Its place in the group's button order (mitcad#3396), by the
         // extra's key and its place among the extra's buttons.
@@ -3711,6 +3860,7 @@ QWidget* Ribbon::createGroup(const QString& tab, const QString& group, GroupInfo
   pinnedCount += addPinnedButtons(tab, group, row, false);
   // In the order the user set (mitcad#3396), the pins among them.
   orderRow(key(tab, group), row);
+  spaceApart(row); // mitcad#4622
   return finishGroup(widget, row, menuButton, menu, pinnedCount, tab, group, info);
 }
 
@@ -4330,6 +4480,44 @@ void Ribbon::orderRow(const QString& place, QWidget* row) {
   qDebug().noquote() << QStringLiteral("Ribbon group %1 button order: %2").arg(place, ordered.join(QStringLiteral(", ")));
 }
 
+void Ribbon::spaceApart(QWidget* row) {
+  auto* layout = row != nullptr ? qobject_cast<QHBoxLayout*>(row->layout()) : nullptr;
+  if (layout == nullptr) {
+    return;
+  }
+  // The gaps made before go: the buttons may have moved since.
+  for (QWidget* gap : row->findChildren<QWidget*>(QLatin1String(kApartGapName), Qt::FindDirectChildrenOnly)) {
+    layout->removeWidget(gap);
+    gap->hide();
+    gap->deleteLater();
+  }
+  const auto apart = [this](const QWidget* button) {
+    const QString id = rowButtonCommand(button);
+    const CommandDef* def = id.isEmpty() ? nullptr : m_registry.find(id);
+    return def != nullptr && def->spacedApart;
+  };
+  const QWidget* previous = nullptr;
+  for (int i = 0; i < layout->count(); ++i) {
+    QWidget* button = layout->itemAt(i)->widget();
+    if (button == nullptr || !button->property(kButtonKeyProperty).isValid()) {
+      continue;
+    }
+    if (previous != nullptr && (apart(previous) || apart(button))) {
+      // Not a spacing of the layout: the gap goes with the buttons when the
+      // group is collapsed, and the row's width (the fit, the overflow)
+      // counts it.
+      auto* gap = new QWidget(row);
+      gap->setObjectName(QLatin1String(kApartGapName));
+      gap->setFixedSize(uiRoomSize(kKeptApartGap), 1);
+      gap->setAttribute(Qt::WA_TransparentForMouseEvents);
+      gap->setFocusPolicy(Qt::NoFocus);
+      layout->insertWidget(i, gap);
+      ++i;
+    }
+    previous = button;
+  }
+}
+
 void Ribbon::addButtonMoves(QMenu* menu, const QWidget* button) {
   const QString buttonKey = button != nullptr ? button->property(kButtonKeyProperty).toString() : QString();
   const QString place = button != nullptr ? button->property(kButtonGroupProperty).toString() : QString();
@@ -4424,6 +4612,7 @@ void Ribbon::updatePinnedButtons(const QString& tab, const QString& group) {
   const int count = addPinnedButtons(tab, group, info.buttons, true);
   // In the order the user set (mitcad#3396): a new pin last.
   orderRow(key(tab, group), info.buttons);
+  spaceApart(info.buttons); // mitcad#4622
   sizeGroup(&info, info.ownButtons + count);
   const QStringList pinned = m_pins.pins(tab, group);
   qDebug().noquote() << QStringLiteral("Ribbon group %1 pinned: %2")
@@ -5363,7 +5552,7 @@ QString Ribbon::workspaceOfTab(const QString& tab) {
   if (tab == kMakePrint || tab == kMakeLaser || tab == kMakeCnc) {
     return kMakeWorkspace;
   }
-  if (tab == kSolid || tab == kSurface || tab == kSheetParts || tab == kAssembly || tab == kBuild ||
+  if (tab == kSolid || tab == kSurface || tab == kMesh || tab == kSheetParts || tab == kAssembly || tab == kBuild ||
       tab == kManage) {
     return kDesignWorkspace;
   }
@@ -5533,7 +5722,16 @@ void Ribbon::showWorkspaceTab() {
   if (index < 0) {
     index = fallbackTab();
   }
-  if (index >= 0) {
+  // Never the Start tab, which this leaves (mitcad#5067: the fallback is
+  // the first tab that is no mode's when SOLID is not in the bar, and START
+  // is first in the Docked tab row): the first model tab then.
+  for (int i = 0; (index < 0 || m_tabs->tabData(index).toInt() == kStartPage) && i < m_tabs->count(); ++i) {
+    const int page = m_tabs->tabData(i).toInt();
+    if (page != kStartPage && !isModeTab(page)) {
+      index = i;
+    }
+  }
+  if (index >= 0 && m_tabs->tabData(index).toInt() != kStartPage) {
     m_tabs->setCurrentIndex(index);
   }
 }
@@ -6366,9 +6564,9 @@ QStringList Ribbon::layoutLines() const {
                  .arg(shownCaptions)
                  .arg(oneMark ? QStringLiteral("yes") : QStringLiteral("no"));
   }
-  // A free place beside the tabs (mitcad#1975), where a right-click is the
-  // window's own (Docked: its menu of the panels), now that one on a tab
-  // opens the tabs' menu: the tab row's empty end in the Classic
+  // A free place beside the tabs (mitcad#1975), where a right-click opens
+  // the tabs' menu, in the Docked layout followed by the window's panels
+  // (mitcad#5007): the tab row's empty end in the Classic
   // presentation, the ribbon's left edge (between no cards) in the Mac one.
   // "Ribbon free at x,y".
   if (isVisible()) {
@@ -6397,6 +6595,12 @@ QStringList Ribbon::layoutLines() const {
     if (free.x() >= 0) {
       const QPoint at = mapTo(window(), free);
       lines << QStringLiteral("Ribbon free at %1,%2").arg(at.x()).arg(at.y());
+    }
+    // An empty spot of the shown page, where a right-click opens the tabs'
+    // menu (mitcad#5007): "Ribbon page free at x,y".
+    if (const QPoint page = pageFreePoint(); page.x() >= 0) {
+      const QPoint at = mapTo(window(), page);
+      lines << QStringLiteral("Ribbon page free at %1,%2").arg(at.x()).arg(at.y());
     }
   }
   // The » of the folded tabs (mitcad#2079): "Ribbon tabs more at x,y".
@@ -6492,6 +6696,27 @@ QStringList Ribbon::layoutLines() const {
                    .arg(center.y());
     }
   }
+  // The room between a button kept apart and its neighbour (mitcad#4622),
+  // measured from the two buttons' places: "Ribbon button gap sketch.finish
+  // sketch.cancel 12".
+  if (const QWidget* page = m_pages->currentWidget()) {
+    for (const QWidget* gap : page->findChildren<QWidget*>(QLatin1String(kApartGapName))) {
+      const QWidget* row = gap->parentWidget();
+      const QLayout* layout = row != nullptr ? row->layout() : nullptr;
+      const int at = layout != nullptr ? layout->indexOf(const_cast<QWidget*>(gap)) : -1;
+      if (!gap->isVisible() || at <= 0 || at + 1 >= layout->count()) {
+        continue;
+      }
+      const QWidget* left = layout->itemAt(at - 1)->widget();
+      const QWidget* right = layout->itemAt(at + 1)->widget();
+      if (left == nullptr || right == nullptr || !left->isVisible() || !right->isVisible()) {
+        continue;
+      }
+      lines << QStringLiteral("Ribbon button gap %1 %2 %3")
+                   .arg(rowButtonCommand(left), rowButtonCommand(right))
+                   .arg(right->geometry().left() - left->geometry().right() - 1);
+    }
+  }
   return lines;
 }
 
@@ -6541,8 +6766,8 @@ QString Ribbon::workspaceOfName(const QString& name) {
 }
 
 QStringList Ribbon::guideTabs() {
-  return {kStart,     kSolid,     kSurface, kSheetParts, kAssembly, kBuild,   kMakePrint,
-          kMakeLaser, kMakeCnc,   kManage,  kSketch,     kDrawing,  kCutSheet, kRender};
+  return {kStart,     kSolid,   kSurface, kMesh,   kSheetParts, kAssembly, kBuild,   kMakePrint,
+          kMakeLaser, kMakeCnc, kManage,  kSketch, kDrawing,    kCutSheet, kRender};
 }
 
 QString Ribbon::tabOfName(const QString& name) {
@@ -6636,13 +6861,31 @@ void Ribbon::noteToolbarVariant(const QString& id) {
   }
 }
 
+void Ribbon::showRunningVariant(const QString& id) {
+  m_runningVariant = id;
+  if (m_runningVariantQueued) {
+    return;
+  }
+  m_runningVariantQueued = true;
+  // After the change's events: a tool switch ends one tool ("") and starts
+  // the next, and the button changes once.
+  QTimer::singleShot(0, this, [this] {
+    m_runningVariantQueued = false;
+    for (const QString& path : m_splitFamilies.keys()) {
+      applySplitVariant(path);
+    }
+  });
+}
+
 void Ribbon::applySplitVariant(const QString& path) {
   const auto family = m_splitFamilies.find(path);
   QToolButton* button = m_splitButtons.value(path);
   if (family == m_splitFamilies.end() || button == nullptr) {
     return;
   }
-  QString wanted = ToolVariants::instance().toolbarVariant(path);
+  // The variant that runs (mitcad#4711), else the one chosen while shared.
+  QString wanted = family->variants.contains(m_runningVariant) ? m_runningVariant
+                                                                : ToolVariants::instance().toolbarVariant(path);
   if (!family->variants.contains(wanted) || m_registry.action(wanted) == nullptr) {
     wanted = family->primary; // the layout's configured default
   }

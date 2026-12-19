@@ -48,7 +48,7 @@ namespace mitcad::sketch {
 namespace {
 
 const char* const kFieldIds[] = {"dx",     "dy",    "dz",    "length", "radius", "arc_length", "diameter", "major",
-                                 "minor",  "width", "height", "sides", "text",   "text_height"};
+                                 "minor",  "width", "height", "sides", "text",   "text_height", "degree"};
 
 // The columns of the relations and dimensions buttons (mitcad#1592).
 constexpr int kEditColumns = 2;
@@ -142,8 +142,10 @@ Sketch3dPalette::Sketch3dPalette(Sketch3dController& controller, CommandRegistry
                       "rounds corners of lines; Coincident, Tangent, Equal, Fix, Midpoint and Sketch Dimension "
                       "apply to the selection, Align lines along sets lines along X, Y or Z of the sketch's or "
                       "the design's axes, and the relations and dimensions above (Parallel, Perpendicular, "
-                      "Angle, Symmetric, Concentric, Curvature, On Plane among them); the other 2D sketch tools do "
-                      "not apply to a 3D sketch. Drag a point, a curve or a tangent handle to move it."));
+                      "Angle, Symmetric, Concentric, Curvature, On Plane among them); Mirror, Rectangular Pattern "
+                      "and Circular Pattern copy the selection across a plane, along directions or around axes; "
+                      "the other 2D sketch tools do not apply to a 3D sketch. Drag a point, a curve or a tangent "
+                      "handle to move it."));
   // Finish Sketch and Cancel Sketch, as the 2D palette has them
   // (mitcad#2225).
   if (QDialogButtonBox* buttons = finishButtons(registry, QStringLiteral("sketch3d"), m_finish, m_cancel)) {

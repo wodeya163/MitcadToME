@@ -11,6 +11,7 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include <QJsonArray>
@@ -67,6 +68,16 @@ struct Sketch3dReference {
   QString occurrence;
   QJsonValue source;
   QStringList users;
+};
+
+// A Mirror or pattern of the sketch (mitcad#4707), as the query lists it:
+// Edit Pattern opens its panel with these (mitcad#5038).
+struct Sketch3dPattern {
+  QString id;            // k9
+  QString type;          // mirror, rectangular, circular
+  QStringList originals; // the points and curves picked
+  QStringList copies;    // every instance's points and curves
+  QJsonObject json;      // `plane`, `directions` or `axes`, `expressions`, `values`
 };
 
 struct Sketch3dModel {
@@ -128,6 +139,27 @@ struct Sketch3dModel {
   // within 1e-9): a tilted or turned sketch plane, or a component placed
   // turned (mitcad#2662).
   bool designAxesDiffer() const;
+  // A control-point spline's control polygon segment (mitcad#4706): the
+  // span from a control point to the next, `c5:p2-p3`, which the segment
+  // relations and dimensions hold as a line from `a` to `b`. segment() is
+  // where its points are; none for another id or points that are not
+  // consecutive control points of a control-point spline.
+  struct Segment {
+    QString curve;
+    QString a;
+    QString b;
+    Xyz from{};
+    Xyz to{};
+    QString id() const { return curve + QLatin1Char(':') + a + QLatin1Char('-') + b; }
+  };
+  std::vector<Segment> segmentsOf(const Sketch3dCurve& curve) const;
+  std::optional<Segment> segment(const QString& id) const;
+
+  // Its Mirrors and patterns (mitcad#5038), and the one a point or curve
+  // is an original of (also a point of an original curve) or a copy of;
+  // null for none.
+  std::vector<Sketch3dPattern> patterns;
+  const Sketch3dPattern* patternOf(const QString& id) const;
 };
 
 // What names the features and components a source is in (mitcad#1652): a

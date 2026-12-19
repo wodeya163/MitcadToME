@@ -82,6 +82,8 @@ mod face_colors;
 pub(crate) use face_colors::{color_key, imported_color_look};
 // A sketch's curves in an IGES file as wire geometry (mitcad#3540).
 mod sketch_iges;
+// Support Regions written as a slicer's support painting (mitcad#4406).
+mod support_marks;
 
 // The data the kernel reads and writes, below the model (mitcad#777).
 pub use mitcad_model_base::exchange::{
@@ -116,11 +118,13 @@ pub struct ExportPlacement {
     /// 3MF and STL: the bodies on the print bed by their print bed faces
     /// (mitcad#731, `bed.rs`).
     pub on_bed: bool,
-    /// 3MF (mitcad#856): per body, the occurrences (paths from the root)
-    /// whose placements are written, all of them for an empty list; a body
-    /// not listed writes its placements as the design shows them. On the
-    /// print bed, two or more placements picked of bodies with usable
-    /// print bed faces are each an object of its own (`bed.rs`).
+    /// Per body, the occurrences (paths from the root) whose placements
+    /// are written, all of them for an empty list; a body not listed writes
+    /// its placements as the design shows them. Every format in the
+    /// design's coordinates (3MF since mitcad#856, the others since
+    /// mitcad#4107: Export… of the occurrences picked). On the print bed
+    /// in 3MF, two or more placements picked of bodies with usable print
+    /// bed faces are each an object of its own (`bed.rs`).
     pub occurrences: BTreeMap<BodyUid, Vec<Vec<OccurrenceUid>>>,
     /// 3MF on the print bed (mitcad#856): occurrences sent whole, the
     /// placements in each one object, as they are assembled.
@@ -165,7 +169,9 @@ pub struct ExportPlacement {
     pub print_materials: BTreeMap<BodyUid, Option<String>>,
     /// With no bodies listed (mitcad#3191): only the bodies the design
     /// shows (a placement whose body and occurrences are all shown, as the
-    /// `instances` query's `visible`; within `within` when given), the
+    /// `instances` query's `visible`, and while something is isolated one
+    /// the isolation shows, mitcad#4280: [`Document::shown_instances`];
+    /// within `within` when given), each at its shown placements, the
     /// others left out as hidden; none shown is an error. Not with bodies
     /// listed or with print plates, which have scopes of their own.
     pub visible: bool,
@@ -211,6 +217,9 @@ pub struct Exported {
     /// whose image cannot be read); 3MF with a slicer's settings: what the
     /// slicer does not take as the design has it (mitcad#640).
     pub warnings: Vec<String>,
+    /// 3MF with a slicer's settings (mitcad#4397): the warnings of
+    /// `warnings` about the slicer's keys, with their keys as data.
+    pub keyed_warnings: Vec<crate::print_files::KeyedWarning>,
     /// 3MF with a slicer's settings (mitcad#640): the filament slot of each
     /// written part (0 the first), in `parts` order.
     pub slots: Vec<usize>,
@@ -238,6 +247,10 @@ pub struct Exported {
     /// 3MF with a slicer's settings (mitcad#2008): geometry only or a
     /// print project.
     pub delivery: Option<crate::print_files::Delivery>,
+    /// 3MF with a slicer's settings (mitcad#4348): the filament slots of
+    /// each written part's faces coloured on their own (0 the first), in
+    /// `parts` order; empty for a part without them or not painted.
+    pub paint_slots: Vec<Vec<usize>>,
 }
 
 /// A body's mesh in a 3MF file: its triangles and the volume they enclose
@@ -348,6 +361,11 @@ pub(crate) type PrintSide<'a> = (
     &'a BTreeMap<BodyUid, Option<String>>,
 );
 
+/// An sRGB colour in [0, 1] as bytes, as the 3MF writer rounds it.
+fn color_bytes(color: [f64; 3]) -> [u8; 3] {
+    color.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
 /// The unit of a 3MF file's model.
 fn three_mf(unit: LengthUnit) -> mitcad_3mf::Unit {
     match unit {
@@ -445,6 +463,18 @@ impl<K: Kernel> Document<K> {
         features: Vec<BaseInput<K::Shape>>,
     ) -> Result<Vec<Imported>, ModelError> {
         self.add_base_features_with(label, features, false)
+    }
+
+    /// [`Document::add_base_features`] with each new body's colour and its
+    /// faces' colours (`face_colors`) as their appearances, as the STEP
+    /// import gives them (mitcad#2423): for importers outside the model
+    /// that read colours (the `.sldprt` import, mitcad#2929).
+    pub fn add_colored_base_features(
+        &mut self,
+        label: &str,
+        features: Vec<BaseInput<K::Shape>>,
+    ) -> Result<Vec<Imported>, ModelError> {
+        self.add_base_features_with(label, features, true)
     }
 
     /// [`Document::add_base_features`]; with `color_looks` (a STEP, IGES,
@@ -636,6 +666,23 @@ impl<K: Kernel> Document<K> {
         result.map_err(kernel_error)
     }
 
+    /// Fails when the document's monitor was cancelled, with its reason
+    /// (mitcad#5116): a mesh file's export checks it before each body it
+    /// meshes. The memory guard of model commands cancels the monitor
+    /// before the process runs out of memory, and an export that meshed on
+    /// regardless (thousands of bodies, each held until the file is
+    /// written) went on until an allocation failed and ended the process
+    /// without a word. Nothing is written then: the file comes after the
+    /// meshes.
+    pub(crate) fn export_stopped(&self) -> Result<(), ModelError> {
+        match self.monitor() {
+            Some(monitor) if monitor.is_cancelled() => Err(monitor
+                .cancel_reason()
+                .map_or(ModelError::Cancelled, ModelError::Invalid)),
+            _ => Ok(()),
+        }
+    }
+
     /// The bodies read from the file at `path` as one base feature
     /// ([`Document::import_file`]); with `wrap` in a new component named
     /// after the file, placed in the active component (mitcad#1629). One
@@ -822,18 +869,15 @@ impl<K: Kernel> Document<K> {
                 "a print bed face chosen, and the plan, are for the bodies put on the print bed (on_bed)",
             ));
         }
-        // The occurrences picked, the occurrences sent whole (mitcad#856).
-        if !placement.occurrences.is_empty() || !placement.whole.is_empty() {
-            if format != ExportFormat::ThreeMf {
-                return Err(invalid(
-                    "only 3MF files take the occurrences to write and those sent whole",
-                ));
-            }
-            if !design {
-                return Err(invalid(
-                    "the occurrences to write are in the design's coordinates",
-                ));
-            }
+        // The occurrences picked (mitcad#856; every format since
+        // mitcad#4107), the occurrences sent whole (3MF, mitcad#856).
+        if !placement.whole.is_empty() && format != ExportFormat::ThreeMf {
+            return Err(invalid("only 3MF files take the occurrences sent whole"));
+        }
+        if (!placement.occurrences.is_empty() || !placement.whole.is_empty()) && !design {
+            return Err(invalid(
+                "the occurrences to write are in the design's coordinates",
+            ));
         }
         if placement.whole.iter().any(Vec::is_empty) {
             return Err(invalid(
@@ -861,15 +905,22 @@ impl<K: Kernel> Document<K> {
         let inside = |i: &InstanceView| within.is_none_or(|w| i.path.starts_with(w));
         let placed = |body: BodyUid| instances.iter().any(|i| i.body == body && inside(i));
         // Only the bodies the design shows (mitcad#3191): a body with a
-        // shown placement (in the occurrence, when given); in components'
-        // coordinates too, where the placements are not written.
+        // shown placement (in the occurrence, when given), visible and,
+        // while something is isolated, in the isolation (mitcad#4280); in
+        // components' coordinates too, where the placements are not written.
+        let isolation = if placement.visible {
+            self.isolation()
+        } else {
+            Vec::new()
+        };
+        let shows = |i: &InstanceView| crate::document::instance_shown(&isolation, i);
         if placement.visible {
             let listed = if design { None } else { Some(self.instances()) };
             let views = listed.as_deref().unwrap_or(instances.as_slice());
             chosen.retain(|b| {
                 views
                     .iter()
-                    .any(|i| i.body == b.uid && i.visible && inside(i))
+                    .any(|i| i.body == b.uid && shows(i) && inside(i))
             });
             if chosen.is_empty() {
                 return Err(invalid("there are no visible bodies to export"));
@@ -967,7 +1018,8 @@ impl<K: Kernel> Document<K> {
         };
         // A body's placements: by the occurrences picked (mitcad#856), else
         // by the shown occurrences of its component, by all of them when
-        // none is shown; once in component coordinates.
+        // none is shown; once in component coordinates. Of the visible
+        // bodies, only the placements the isolation shows (mitcad#4280).
         let instances_of = |body: BodyUid| {
             let mine: Vec<&InstanceView> = instances
                 .iter()
@@ -977,7 +1029,7 @@ impl<K: Kernel> Document<K> {
             let shown: Vec<&InstanceView> = mine
                 .iter()
                 .copied()
-                .filter(|i| picked.map_or(i.visible, |paths| paths.contains(&i.path)))
+                .filter(|i| picked.map_or(shows(i), |paths| paths.contains(&i.path)))
                 .collect();
             if shown.is_empty() && picked.is_none() {
                 mine
@@ -1155,9 +1207,20 @@ impl<K: Kernel> Document<K> {
             return Ok(exported);
         }
         if format == ExportFormat::Usdz {
-            // The placements with their occurrence paths (mitcad#123).
-            let inside: Vec<InstanceView> =
-                instances.iter().filter(|i| inside(i)).cloned().collect();
+            // The placements with their occurrence paths (mitcad#123): of a
+            // body with occurrences picked, those alone (mitcad#4107).
+            let inside: Vec<InstanceView> = instances
+                .iter()
+                .filter(|i| {
+                    inside(i)
+                        && placement
+                            .occurrences
+                            .get(&i.body)
+                            .filter(|p| !p.is_empty())
+                            .is_none_or(|paths| paths.contains(&i.path))
+                })
+                .cloned()
+                .collect();
             return self.export_usdz(
                 path,
                 &chosen,
@@ -1195,6 +1258,9 @@ impl<K: Kernel> Document<K> {
             .collect();
         let mut out = Vec::with_capacity(chosen.len());
         for ((body, placements), face_colors) in chosen.iter().zip(&placed).zip(&face_colors) {
+            // Stopped by the monitor between bodies, before the kernel
+            // writes the file (mitcad#5116).
+            self.export_stopped()?;
             let kind = self.kernel().body_kind(body.shape).map_err(kernel_error)?;
             if kind == BodyKind::Mesh && !options.format.takes_meshes() {
                 return Err(invalid(format!(
@@ -1362,19 +1428,48 @@ impl<K: Kernel> Document<K> {
     /// display colour is not the body's; the body then has a colour of its
     /// own whatever `color` says (its appearance's display colour, else the
     /// look of a body without one), which its other triangles take.
+    /// `supports`: the painting a slicer's dialect reads support marks as
+    /// (mitcad#4406, `exchange/support_marks.rs`); with it, the triangles
+    /// the body's Support Regions mark carry their states, and what they
+    /// cannot mark any more goes to `warnings`.
     fn colored_3mf_mesh(
         &self,
         body: &BodyView<'_, K::Shape>,
         tolerance: &MeshTolerance,
         color: Option<[f64; 3]>,
+        supports: Option<&str>,
+        warnings: &mut Vec<String>,
     ) -> Result<(mitcad_3mf::Mesh, Option<[f64; 3]>), ModelError> {
         let face_colors = self.face_colors(body.uid);
-        if face_colors.is_empty() {
+        let marking = match supports {
+            Some(_) => self.support_regions_on(body.uid),
+            None => Vec::new(),
+        };
+        if face_colors.is_empty() && marking.is_empty() {
             let mesh = self.export_mesh(body, tolerance)?;
             let mesh = mitcad_3mf::Mesh {
                 vertices: mesh.vertices,
                 triangles: mesh.triangles,
                 triangle_colors: Vec::new(),
+                triangle_paint: Vec::new(),
+            };
+            return Ok((mesh, color));
+        }
+        let (mesh, faces) = self.export_mesh_with_faces(body, tolerance, true)?;
+        // The support marks on the triangles (mitcad#4406).
+        let triangle_paint: Vec<mitcad_3mf::TrianglePaint> = match supports {
+            Some(attribute) if !marking.is_empty() => self
+                .support_paint(body, &marking, &mesh, &faces, attribute, warnings)
+                .into_iter()
+                .collect(),
+            _ => Vec::new(),
+        };
+        if face_colors.is_empty() {
+            let mesh = mitcad_3mf::Mesh {
+                vertices: mesh.vertices,
+                triangles: mesh.triangles,
+                triangle_colors: Vec::new(),
+                triangle_paint,
             };
             return Ok((mesh, color));
         }
@@ -1392,7 +1487,6 @@ impl<K: Kernel> Document<K> {
             .filter(|f| bytes(f.color) != bytes(own))
             .map(|f| (f.face, f.color))
             .collect();
-        let (mesh, faces) = self.export_mesh_with_faces(body, tolerance, true)?;
         let colors: Vec<Option<[f64; 3]>> = faces
             .iter()
             .map(|f| by_face.get(&(*f as usize)).copied())
@@ -1406,6 +1500,7 @@ impl<K: Kernel> Document<K> {
             vertices: mesh.vertices,
             triangles: mesh.triangles,
             triangle_colors,
+            triangle_paint,
         };
         Ok((mesh, Some(own)))
     }
@@ -1415,7 +1510,11 @@ impl<K: Kernel> Document<K> {
     /// or once in its component's); turned onto the print bed face, the
     /// lowest point on the bed and centred on the plate, with `bed`'s turn
     /// (mitcad#731); text with `options.ascii`, in `options.unit`
-    /// (mitcad#734).
+    /// (mitcad#734). Each body's mesh is held once, and the file is
+    /// written triangle by triangle from the meshes at their placements
+    /// (mitcad#5116): neither a copy of every mesh at every placement nor
+    /// the whole file is held in memory. The monitor stops it between
+    /// bodies ([`Document::export_stopped`]).
     fn export_stl(
         &self,
         path: &str,
@@ -1425,53 +1524,73 @@ impl<K: Kernel> Document<K> {
         placements: impl Fn(BodyUid) -> Vec<Transform>,
         on_bed: Option<&mut OnBed>,
     ) -> Result<Exported, ModelError> {
-        let mut all = TriangleMesh::default();
+        let mut meshes: Vec<(TriangleMesh, Vec<Transform>)> = Vec::with_capacity(chosen.len());
+        let mut count: u64 = 0;
         for body in chosen {
+            self.export_stopped()?;
             let mesh = self.export_mesh(body, tolerance)?;
-            for placement in placements(body.uid) {
-                // The first vertex's index; every index must fit in a u32.
-                let first = u32::try_from(all.vertices.len() + mesh.vertices.len())
-                    .map(|_| all.vertices.len() as u32)
-                    .map_err(|_| invalid("the bodies have too many vertices for one STL file"))?;
-                all.vertices
-                    .extend(mesh.vertices.iter().map(|v| placement.apply_point(*v)));
-                // A mirroring placement would turn the triangles inside out.
-                let mirrored = placement.determinant() < 0.0;
-                all.triangles.extend(mesh.triangles.iter().map(|t| {
-                    let [a, b, c] = t.map(|i| first + i);
-                    if mirrored { [a, c, b] } else { [a, b, c] }
-                }));
-            }
+            let placed = placements(body.uid);
+            count = count
+                .saturating_add((mesh.triangles.len() as u64).saturating_mul(placed.len() as u64));
+            meshes.push((mesh, placed));
+        }
+        // A binary file counts its triangles in 32 bits.
+        if !options.ascii && count > u64::from(u32::MAX) {
+            return Err(invalid(format!(
+                "the bodies have {count} triangles, more than a binary STL file can hold: choose \
+                 a coarser refinement, fewer bodies or a text STL file"
+            )));
         }
         // On the print bed (mitcad#731): a turn keeps the triangles facing
         // out; settled without one too (mitcad#1109).
+        let mut moved = None;
         if let Some(on_bed) = on_bed
             && let Some(turn) = bed::turn_to_settle(on_bed.transform, on_bed.settle)
         {
-            let moved = bed::settled(
-                &turn,
-                all.vertices.iter().copied(),
-                on_bed.plate,
-                on_bed.settle,
-            );
-            for vertex in &mut all.vertices {
-                *vertex = moved.apply_point(*vertex);
-            }
-            on_bed.transform = Some(moved);
+            let placed_points = meshes.iter().flat_map(|(mesh, placed)| {
+                placed
+                    .iter()
+                    .flat_map(move |p| mesh.vertices.iter().map(move |v| p.apply_point(*v)))
+            });
+            let settled = bed::settled(&turn, placed_points, on_bed.plate, on_bed.settle);
+            on_bed.transform = Some(settled);
+            moved = Some(settled);
         }
-        // In the file's unit (mitcad#734).
+        // A vertex at a placement: on the bed, in the file's unit
+        // (mitcad#734).
         let scale = 1.0 / options.unit.millimeters();
-        if scale != 1.0 {
-            for vertex in &mut all.vertices {
-                *vertex = vertex.map(|v| v * scale);
+        let at = |placement: &Transform, v: [f64; 3]| {
+            let mut p = placement.apply_point(v);
+            if let Some(moved) = &moved {
+                p = moved.apply_point(p);
             }
-        }
+            if scale != 1.0 {
+                p = p.map(|x| x * scale);
+            }
+            p
+        };
+        let at = &at;
+        let triangles = meshes.iter().flat_map(|(mesh, placed)| {
+            placed.iter().flat_map(move |placement| {
+                let corners: Vec<[f64; 3]> =
+                    mesh.vertices.iter().map(|v| at(placement, *v)).collect();
+                // A mirroring placement would turn the triangles inside out.
+                let mirrored = placement.determinant() < 0.0;
+                mesh.triangles.iter().map(move |t| {
+                    let [a, b, c] = t.map(|i| corners[i as usize]);
+                    if mirrored { [a, c, b] } else { [a, b, c] }
+                })
+            })
+        });
         let name = Path::new(path)
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("Mitcad");
-        std::fs::write(path, stl::write(&all, name, options.ascii))
-            .map_err(|e| invalid(format!("cannot write {path}: {e}")))?;
+        let cannot = |e: std::io::Error| invalid(format!("cannot write {path}: {e}"));
+        let mut out = std::io::BufWriter::new(std::fs::File::create(path).map_err(cannot)?);
+        let count = usize::try_from(count).unwrap_or(usize::MAX);
+        stl::write_to(&mut out, name, options.ascii, count, triangles).map_err(cannot)?;
+        std::io::Write::flush(&mut out).map_err(cannot)?;
         Ok(Exported {
             bodies: chosen.iter().map(|b| b.uid).collect(),
             ..Exported::default()
@@ -1498,6 +1617,8 @@ impl<K: Kernel> Document<K> {
         let mut meshes = Vec::with_capacity(chosen.len());
         let mut colored = Vec::with_capacity(chosen.len());
         for body in chosen {
+            // Stopped by the monitor between bodies (mitcad#5116).
+            self.export_stopped()?;
             let (mesh, shape, faces) = self.obj_mesh_body(body, tolerance, color(body.uid))?;
             meshes.push((mesh, shape));
             colored.push(faces);
@@ -1509,20 +1630,22 @@ impl<K: Kernel> Document<K> {
         if let Some(on_bed) = on_bed
             && let Some(turn) = bed::turn_to_settle(on_bed.transform, on_bed.settle)
         {
-            let mut points = Vec::new();
-            for ((mesh, _), placements) in meshes.iter().zip(&placed) {
-                if placements.is_empty() {
-                    points.extend(mesh.vertices.iter().copied());
-                }
-                for placement in placements {
-                    points.extend(
-                        mesh.vertices
-                            .iter()
-                            .map(|v| placement.transform.apply_point(*v)),
-                    );
-                }
-            }
-            let moved = bed::settled(&turn, points.into_iter(), on_bed.plate, on_bed.settle);
+            // The placed vertices one after another, not gathered
+            // (mitcad#5116).
+            let points = meshes
+                .iter()
+                .zip(&placed)
+                .flat_map(|((mesh, _), placements)| {
+                    let own = placements.is_empty().then(|| mesh.vertices.iter().copied());
+                    own.into_iter()
+                        .flatten()
+                        .chain(placements.iter().flat_map(move |placement| {
+                            mesh.vertices
+                                .iter()
+                                .map(move |v| placement.transform.apply_point(*v))
+                        }))
+                });
+            let moved = bed::settled(&turn, points, on_bed.plate, on_bed.settle);
             for placements in &mut placed {
                 if placements.is_empty() {
                     placements.push(BodyPlacement {
@@ -1752,6 +1875,10 @@ impl<K: Kernel> Document<K> {
         plate: ThreeMfPlate<'_>,
     ) -> Result<Built3mf, ModelError> {
         let job = print.as_ref().map(|(_, _, job)| *job);
+        // The painting the slicer reads support marks as (mitcad#4406).
+        let supports = print
+            .as_ref()
+            .and_then(|(dialect, _, _)| support_marks::support_attribute(*dialect));
         let settings_of = |body: BodyUid, path: Option<Vec<OccurrenceUid>>| {
             let target = crate::document::PrintTarget::Body(body, path);
             let base = match plate.plate {
@@ -1776,6 +1903,10 @@ impl<K: Kernel> Document<K> {
         // none).
         let mut part_of: Vec<Vec<(usize, usize)>> = Vec::with_capacity(chosen.len());
         for body in chosen {
+            // Stopped by the monitor between bodies (mitcad#5116): the
+            // memory guard of model commands stops a model of thousands of
+            // meshes before the process runs out of memory.
+            self.export_stopped()?;
             part_of.push(Vec::new());
             let kind = self.kernel().body_kind(body.shape).map_err(kernel_error)?;
             if matches!(kind, BodyKind::Sheet | BodyKind::Empty) {
@@ -1790,8 +1921,15 @@ impl<K: Kernel> Document<K> {
                 continue;
             }
             // With the colours of faces coloured on their own on their
-            // triangles (mitcad#2385).
-            let (mut mesh, part_color) = self.colored_3mf_mesh(body, tolerance, color(body.uid))?;
+            // triangles (mitcad#2385), and for a slicer that reads them the
+            // support marks of the body's Support Regions (mitcad#4406).
+            let (mut mesh, part_color) = self.colored_3mf_mesh(
+                body,
+                tolerance,
+                color(body.uid),
+                supports,
+                &mut exported.warnings,
+            )?;
             let designed = placements(body.uid);
             let placed: Vec<mitcad_3mf::Placement> = designed
                 .iter()
@@ -1909,26 +2047,34 @@ impl<K: Kernel> Document<K> {
                         .collect()
                 })
                 .collect();
-            let points = |members: &[(usize, usize)]| -> Vec<[f64; 3]> {
-                members
-                    .iter()
-                    .flat_map(|&(p, k)| {
-                        let placement = parts[p].placements[k];
-                        parts[p]
-                            .mesh
-                            .vertices
-                            .iter()
-                            .map(move |v| placement.apply(*v))
-                    })
-                    .collect()
-            };
+            // A piece's placed vertices, one after another (mitcad#5116:
+            // not gathered, as a whole design on the bed is every mesh at
+            // every placement).
+            fn placed_points<'a>(
+                parts: &'a [mitcad_3mf::Part],
+                members: &'a [(usize, usize)],
+            ) -> impl Iterator<Item = [f64; 3]> + 'a {
+                members.iter().flat_map(move |&(p, k)| {
+                    let placement = parts[p].placements[k];
+                    parts[p]
+                        .mesh
+                        .vertices
+                        .iter()
+                        .map(move |v| placement.apply(*v))
+                })
+            }
             let mut moved: Vec<Option<Transform>> = pieces
                 .iter()
                 .zip(&placed)
                 .map(|(piece, members)| {
                     let settle = piece.plan.settle;
                     bed::turn_to_settle(piece.plan.transform, settle).map(|turn| {
-                        bed::settled(&turn, points(members).into_iter(), piece.plan.plate, settle)
+                        bed::settled(
+                            &turn,
+                            placed_points(&parts, members),
+                            piece.plan.plate,
+                            settle,
+                        )
                     })
                 })
                 .collect();
@@ -1946,8 +2092,7 @@ impl<K: Kernel> Document<K> {
                 .collect();
             // The x range of a piece's placements moved by `t`.
             let x_span = |t: Transform, members: &[(usize, usize)]| -> (f64, f64) {
-                points(members)
-                    .into_iter()
+                placed_points(&parts, members)
                     .map(|p| t.apply_point(p)[0])
                     .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| {
                         (lo.min(x), hi.max(x))
@@ -1963,8 +2108,7 @@ impl<K: Kernel> Document<K> {
                     .map(|&i| {
                         let t = moved[i].unwrap_or(Transform::IDENTITY);
                         let empty = (f64::INFINITY, f64::NEG_INFINITY);
-                        let [x, y] = points(&placed[i])
-                            .into_iter()
+                        let [x, y] = placed_points(&parts, &placed[i])
                             .map(|p| t.apply_point(p))
                             .fold([empty, empty], |[x, y], p| {
                                 [
@@ -2152,16 +2296,31 @@ impl<K: Kernel> Document<K> {
         // The slicer's settings (mitcad#640): each part's effective ones
         // (mitcad#1061: of its group of placements).
         if let Some(dialect) = dialect {
+            // The filaments of each part's faces coloured on their own
+            // (mitcad#4348), with their colours.
+            let paints: Vec<(Vec<[u8; 3]>, Vec<crate::document::EffectivePrint>)> = model
+                .parts
+                .iter()
+                .zip(&settings)
+                .zip(&exported.parts)
+                .map(|((part, settings), (uid, _))| {
+                    self.paint_filaments(*uid, settings, &part.mesh.triangle_colors)
+                })
+                .collect();
             let parts: Vec<crate::print_files::ExportPart<'_>> = model
                 .parts
                 .iter()
                 .zip(&settings)
-                .map(|(part, settings)| crate::print_files::ExportPart {
-                    name: &part.name,
-                    settings,
-                    triangles: part.mesh.triangles.len(),
-                    placements: part.placements.len(),
-                })
+                .zip(&paints)
+                .map(
+                    |((part, settings), (_, paints))| crate::print_files::ExportPart {
+                        name: &part.name,
+                        settings,
+                        triangles: part.mesh.triangles.len(),
+                        placements: part.placements.len(),
+                        paints,
+                    },
+                )
                 .collect();
             // The build's objects and their parts (mitcad#856).
             let objects: Vec<crate::print_files::ExportObject<'_>> = model
@@ -2207,6 +2366,54 @@ impl<K: Kernel> Document<K> {
             for (part, metadata) in model.parts.iter_mut().zip(written.part_metadata) {
                 part.metadata = metadata;
             }
+            // The slicer's painting of the faces coloured on their own
+            // (mitcad#4348): each such triangle in its colour's filament
+            // slot, beside its core colour and the support painting
+            // (mitcad#4406). A slot past the last state a slicer paints
+            // ([`mitcad_3mf::paint::MAX_STATE`]) leaves its triangles on
+            // the body's own filament.
+            if let Some(attribute) = written.paint_attribute {
+                let mut beyond = false;
+                for ((part, (colours, _)), slots) in model
+                    .parts
+                    .iter_mut()
+                    .zip(&paints)
+                    .zip(&written.paint_slots)
+                {
+                    if slots.is_empty() || part.mesh.triangle_colors.is_empty() {
+                        continue;
+                    }
+                    let values = part
+                        .mesh
+                        .triangle_colors
+                        .iter()
+                        .map(|color| {
+                            let Some(slot) = color
+                                .map(color_bytes)
+                                .and_then(|b| colours.iter().position(|c| *c == b))
+                                .and_then(|k| slots.get(k))
+                            else {
+                                return String::new();
+                            };
+                            let value = u8::try_from(slot + 1)
+                                .ok()
+                                .and_then(mitcad_3mf::paint::whole_triangle);
+                            beyond |= value.is_none();
+                            value.unwrap_or_default()
+                        })
+                        .collect();
+                    part.mesh.triangle_paint.push(mitcad_3mf::TrianglePaint {
+                        attribute: attribute.to_owned(),
+                        values,
+                    });
+                }
+                if beyond {
+                    exported
+                        .warnings
+                        .push(crate::print_files::PAINTED_BEYOND_STATES.to_owned());
+                }
+            }
+            exported.paint_slots = written.paint_slots;
             exported.slots = written.slots;
             exported.printed = settings
                 .iter()
@@ -2214,10 +2421,67 @@ impl<K: Kernel> Document<K> {
                 .zip(written.own_values)
                 .collect();
             exported.warnings.extend(written.warnings);
+            exported.keyed_warnings.extend(written.keyed_warnings);
         }
         let data = mitcad_3mf::write(&model).map_err(|e| invalid(e.to_string()))?;
         std::fs::write(path, data).map_err(|e| invalid(format!("cannot write {path}: {e}")))?;
         Ok(exported)
+    }
+
+    /// The filaments of a part's faces coloured on their own (mitcad#4348):
+    /// the distinct colours of its triangles (`colors`, the 3MF mesh's), in
+    /// the order of their first use, and for each the part's `settings` in
+    /// that colour: its material with the face's appearance (the body's
+    /// appearance of that display colour among its faces'), the colour its
+    /// `filament_colour`, as a body of that material and appearance prints.
+    fn paint_filaments(
+        &self,
+        body: BodyUid,
+        settings: &crate::document::EffectivePrint,
+        colors: &[Option<[f64; 3]>],
+    ) -> (Vec<[u8; 3]>, Vec<crate::document::EffectivePrint>) {
+        let mut colours: Vec<[u8; 3]> = Vec::new();
+        for color in colors.iter().flatten() {
+            let bytes = color_bytes(*color);
+            if !colours.contains(&bytes) {
+                colours.push(bytes);
+            }
+        }
+        if colours.is_empty() {
+            return (colours, Vec::new());
+        }
+        let looks: Vec<(String, [u8; 3])> = self
+            .face_appearance_indices(body)
+            .into_iter()
+            .filter_map(|(id, _)| {
+                let look = self.appearance(&id)?;
+                Some((id, color_bytes(look.display_color())))
+            })
+            .collect();
+        let paints = colours
+            .iter()
+            .map(|bytes| {
+                let mut paint = settings.clone();
+                paint.appearance = looks
+                    .iter()
+                    .find(|(_, b)| b == bytes)
+                    .map(|(id, _)| id.clone());
+                let [r, g, b] = *bytes;
+                let from = paint
+                    .filament
+                    .get("filament_colour")
+                    .map(|(_, from)| from.clone())
+                    .unwrap_or(crate::document::PrintFrom::Material(
+                        settings.material.clone(),
+                    ));
+                paint.filament.insert(
+                    "filament_colour".to_owned(),
+                    (serde_json::json!(format!("#{r:02X}{g:02X}{b:02X}")), from),
+                );
+                paint
+            })
+            .collect();
+        (colours, paints)
     }
 
     /// A body's colour in a STEP, IGES or OBJ file without one given

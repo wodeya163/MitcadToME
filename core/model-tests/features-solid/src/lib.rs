@@ -39,3 +39,11 @@ mod vertex_chamfer_3943_tests;
 mod setback_distances_3952_tests;
 // Vertex chamfers among a pattern's features (mitcad#4022).
 mod vertex_chamfer_pattern_4022_tests;
+// Setback Corners refused by the geometry with nothing changed, and every
+// body's corners in the preview (mitcad#4000).
+mod setback_refusal_4000_tests;
+// A Combine Join whose union lost a body names it (mitcad#4219).
+mod combine_lost_body_4219_tests;
+// What a Combine Cut leaves of its target and tools: a cut, no material
+// removed, or refused with no body changed (mitcad#4589).
+mod combine_cut_outcomes_4589_tests;

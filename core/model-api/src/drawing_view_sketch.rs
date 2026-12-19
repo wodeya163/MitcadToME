@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Lines, arcs and hatches drawn in a drawing's view that follow the
-//! design (mitcad#3323; commands.md, "Lines and arcs that follow their
+//! design (mitcad#3323; reference/drawing-annotations.md, "Lines and arcs that follow their
 //! snaps, and Hatch"): the geometry of it, without the document.
 //!
 //! A line's or an arc's points may refer to points of the model the view
@@ -32,6 +32,10 @@ pub(super) fn point_words(item: &SketchItem, i: usize) -> &'static str {
         (SketchItem::Line { .. }, 0) => "first end",
         (SketchItem::Line { .. }, _) => "second end",
         (SketchItem::Arc { .. }, 0) => "center",
+        // A circle's (mitcad#4685): its start and end are one point.
+        (SketchItem::Arc { start, end, .. }, _) if end - start >= TAU - 1e-9 => {
+            "point on the circle"
+        }
         (SketchItem::Arc { .. }, 1) => "start",
         (SketchItem::Arc { .. }, _) => "end",
         _ => "point",
@@ -223,6 +227,7 @@ mod tests {
             to,
             pen: SketchPen::default(),
             refs: Vec::new(),
+            rectangle: None,
         }
     }
 

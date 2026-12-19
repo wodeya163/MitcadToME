@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Panelize (mitcad#2005; commands.md, "Panelize"): the picked planar faces
+// Panelize (mitcad#2005; reference/build.md, "Panelize"): the picked planar faces
 // of a body split off as panels of one thickness, bodies or components,
 // step by step; Remove Remainder drops what is left; Sheet Parts (on for a
 // new Panelize, mitcad#3337) makes each panel a sheet part. In the SOLID
@@ -28,6 +28,7 @@ CommandDef panelizeCommand(const CommandContext& context) {
           .withTooltip(QObject::tr("Planar faces of one body, one panel each; faces that meet at an "
                                    "edge go in separate steps")),
       valueInput(QStringLiteral("thickness"), QObject::tr("Thickness"), ValueKind::Length, QStringLiteral("18 mm"))
+          .withTooltip(QObject::tr("The panels' thickness: how far each face is pushed into the body"))
           .withStepMinimum(0.0)
           .withManipulator([](const CommandState& state, const CommandContext& model) -> std::optional<Manipulator> {
             const Selection& faces = state.items(QStringLiteral("faces"));

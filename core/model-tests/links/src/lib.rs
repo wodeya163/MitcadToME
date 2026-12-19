@@ -149,3 +149,33 @@ mod link_part_rows_3958_tests;
 // Replace Component with a STEP, IGES or .kicad_pcb file: a STEP copy
 // moved in its file, a board whose file moved (mitcad#4113).
 mod replace_component_files_4113_tests;
+// Replace Component: the components inside a replaced board or linked
+// design keep their names and what joins to them (mitcad#4154).
+mod replace_component_inner_4154_tests;
+// Insert Component's row in every linked route: a design without
+// components in a row, the copy into the project in a row, Update Link
+// from the copy (mitcad#4254).
+mod insert_rows_4254_tests;
+// Presets and save targets with a shared source: holder operations on a
+// slide shared by two assemblies, machining one placement after the
+// Assembly preset allows it, Edit in Place on configured links refused,
+// Save Component as Design with a link bound to a parameter (mitcad#2781).
+mod save_targets_2781_tests;
+// A design without components linked in a row keeps its sketches: Insert
+// Component, Update Link, Edit Options and a bound value (mitcad#4271).
+mod insert_row_sketches_4271_tests;
+// A linked design's properties on the component that links it, followed
+// through Update Link (mitcad#4504).
+mod linked_properties_4504_tests;
+// An assembly's computed Volume, Area and Mass as the totals of its
+// components, linked and copied, each placement counted (mitcad#4789).
+mod assembly_totals_4789_tests;
+// A linked design's mount frames on its own parts and motion-study keys
+// of a flexible occurrence's joints (mitcad#4955).
+mod tree_frames_ride_4955_tests;
+// A library design with components cut to length offers its length on
+// insert and in its options at every library version (mitcad#5168).
+mod cut_length_trees_5168_tests;
+// A skeleton's 3D sketches and Curve Through Points curves linked with it
+// (mitcad#5436).
+mod skeleton_curves_5436_tests;

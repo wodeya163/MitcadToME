@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Cell Grid (mitcad#2238; commands.md, "Cell Grid"): the closed profiles of
+// Cell Grid (mitcad#2238; reference/build.md, "Cell Grid"): the closed profiles of
 // a sketch filled with cells of one shape, kept out of the loops inside
 // them, and cut from bodies in one operation (vents, grilles). The preview
 // shows the cells' tool; its remark (the panel's message and the log) gives
@@ -42,6 +42,26 @@ const Choices kEdgeCells = {{QStringLiteral("whole"), QStringLiteral("Whole")},
                             {QStringLiteral("snap"), QStringLiteral("Snapped")},
                             {kFree, QStringLiteral("Trimmed")}};
 
+// The keep-outs' own edge cells (mitcad#4775): as the field's (the
+// definition writes no `keepout_clip`), or one of the edge modes.
+const QString kAsEdgeCells = QStringLiteral("as_edge_cells");
+const Choices kKeepOutEdgeCells = {{kAsEdgeCells, QStringLiteral("As Edge Cells")},
+                                   {QStringLiteral("whole"), QStringLiteral("Whole")},
+                                   {QStringLiteral("snap"), QStringLiteral("Snapped")},
+                                   {kFree, QStringLiteral("Trimmed")}};
+
+// The keep-outs' edge mode in effect.
+QString keepOutClip(const CommandState& state) {
+  const QString own = state.choice(QStringLiteral("keepout_clip"));
+  return own == kAsEdgeCells ? state.choice(QStringLiteral("clip")) : own;
+}
+
+// A margin is kept unless the field's and the keep-outs' cells are both
+// trimmed.
+bool keepsMargin(const CommandState& state) {
+  return state.choice(QStringLiteral("clip")) != kFree || keepOutClip(state) != kFree;
+}
+
 bool throughAll(const CommandState& state) {
   return state.choice(QStringLiteral("extent")) == QStringLiteral("through_all");
 }
@@ -71,10 +91,18 @@ CommandDef cellGridCommand(const CommandContext& context) {
                   QStringLiteral("honeycomb"), QStringLiteral("hexagon"), QStringLiteral("perforate"),
                   QStringLiteral("lightening"), QStringLiteral("holes"), QStringLiteral("pattern")};
   def.featureType = QStringLiteral("cell_grid");
+  // The cells only cut (mitcad#4891): their tool is drawn see-through red as
+  // a cut's, over the result and the picked profile's highlight, not blue.
+  def.cutPreview = true;
   def.inputs = {
       selectionInput(QStringLiteral("profiles"), QObject::tr("Profiles"), SelectKind::Profile, 1, 0)
           .withTooltip(QObject::tr("The field: profiles of one sketch; a loop inside one is kept clear")),
-      choiceInput(QStringLiteral("shape"), QObject::tr("Shape"), kShapes, QStringLiteral("hexagon")),
+      // mitcad#4775: areas kept clear as drawn, from any sketch in the
+      // field's plane.
+      selectionInput(QStringLiteral("keepouts"), QObject::tr("Keep-Out Profiles"), SelectKind::Profile, 0, 0)
+          .withTooltip(QObject::tr("Profiles in the field's plane kept clear as drawn")),
+      choiceInput(QStringLiteral("shape"),QObject::tr("Shape"), kShapes, QStringLiteral("hexagon"))
+          .withTooltip(QObject::tr("The shape of every cell; Polygon: as many sides as Sides")),
       valueInput(QStringLiteral("sides"), QObject::tr("Sides"), ValueKind::Unitless, QStringLiteral("8"))
           .withTooltip(QObject::tr("A polygon cell's sides, 3 to 64"))
           .withVisible([](const CommandState& s) { return s.choice(QStringLiteral("shape")) == kPolygon; }),
@@ -93,11 +121,14 @@ CommandDef cellGridCommand(const CommandContext& context) {
                  ValueKind::Length, QStringLiteral("1.5 mm"))
           .withTooltip(QObject::tr("The wall between neighboring cells"))
           .withStepMinimum(0.0, true),
-      choiceInput(QStringLiteral("extent"), QObject::tr("Extent"), kExtents, QStringLiteral("distance")),
+      choiceInput(QStringLiteral("extent"), QObject::tr("Extent"), kExtents, QStringLiteral("distance"))
+          .withTooltip(QObject::tr("Distance: the cells cut as deep as Depth. Through All: through the bodies")),
       valueInput(QStringLiteral("depth"), QObject::tr("Depth"), ValueKind::Length, QStringLiteral("2 mm"))
+          .withTooltip(QObject::tr("How deep the cells cut from the sketch plane; Symmetric: to each side"))
           .withStepMinimum(0.0, true)
           .withVisible([](const CommandState& s) { return !throughAll(s); }),
-      choiceInput(QStringLiteral("direction"), QObject::tr("Direction"), kDirections, QStringLiteral("one_side")),
+      choiceInput(QStringLiteral("direction"), QObject::tr("Direction"), kDirections, QStringLiteral("one_side"))
+          .withTooltip(QObject::tr("One Side: into the face the sketch lies on, or flipped. Symmetric: both sides")),
       flipInput(QStringLiteral("flip"), QObject::tr("Flip"))
           .withTooltip(QObject::tr("Cut along the sketch normal instead of into the face"))
           .withVisible([](const CommandState& s) { return !symmetric(s); }),
@@ -109,10 +140,14 @@ CommandDef cellGridCommand(const CommandContext& context) {
           .withAccepts(isPointLike),
       choiceInput(QStringLiteral("clip"), QObject::tr("Edge Cells"), kEdgeCells, QStringLiteral("whole"))
           .withTooltip(QObject::tr("Cells an edge crosses: left out, cut along their own lines, or trimmed")),
+      // The keep-outs' own edge cells (mitcad#4775).
+      choiceInput(QStringLiteral("keepout_clip"), QObject::tr("Keep-Out Edge Cells"), kKeepOutEdgeCells,
+                  kAsEdgeCells)
+          .withTooltip(QObject::tr("Cells the edges of keep-outs and of loops in the field cross")),
       valueInput(QStringLiteral("margin"), QObject::tr("Margin"), ValueKind::Length, QStringLiteral("0 mm"))
           .withTooltip(QObject::tr("The least clearance from a cell to the edges"))
           .withStepMinimum(0.0)
-          .withVisible([](const CommandState& s) { return s.choice(QStringLiteral("clip")) != kFree; }),
+          .withVisible(keepsMargin),
       selectionInput(QStringLiteral("targets"), QObject::tr("Bodies"), SelectKind::Body, 0, 0)
           .withTooltip(QObject::tr("The bodies cut; none: every body the cells reach"))
           .withoutMeshes(),
@@ -123,7 +158,7 @@ CommandDef cellGridCommand(const CommandContext& context) {
   def.build = [](const CommandState& state, const CommandContext& model) {
     Built result;
     const Selection& profiles = state.items(QStringLiteral("profiles"));
-    if (oneSketch(profiles, result, QStringLiteral("profiles")).isEmpty()) {
+    if (oneSketch(profiles, result, QStringLiteral("profiles"), model).isEmpty()) {
       return result;
     }
     const QString shape = state.choice(QStringLiteral("shape"));
@@ -150,8 +185,18 @@ CommandDef cellGridCommand(const CommandContext& context) {
     if (nonZero(state, QStringLiteral("angle"))) {
       result.def.insert(QStringLiteral("angle"), state.expression(QStringLiteral("angle")));
     }
-    if (state.choice(QStringLiteral("clip")) != kFree && nonZero(state, QStringLiteral("margin"))) {
+    if (keepsMargin(state) && nonZero(state, QStringLiteral("margin"))) {
       result.def.insert(QStringLiteral("margin"), state.expression(QStringLiteral("margin")));
+    }
+    const Selection& keepouts = state.items(QStringLiteral("keepouts"));
+    if (!keepouts.isEmpty()) {
+      if (oneSketch(keepouts, result, QStringLiteral("keepouts"), model).isEmpty()) {
+        return result;
+      }
+      result.def.insert(QStringLiteral("keepouts"), profileRefsOf(keepouts, state, model));
+    }
+    if (state.choice(QStringLiteral("keepout_clip")) != kAsEdgeCells) {
+      result.def.insert(QStringLiteral("keepout_clip"), state.choice(QStringLiteral("keepout_clip")));
     }
     const Selection& anchor = state.items(QStringLiteral("anchor"));
     if (!anchor.isEmpty()) {
@@ -185,6 +230,10 @@ CommandDef cellGridCommand(const CommandContext& context) {
       state.setItems(QStringLiteral("anchor"), {anchor});
     }
     state.setItems(QStringLiteral("targets"), bodiesOf(feature.value(QStringLiteral("targets")).toArray()));
+    // The keep-outs' items only: the profiles' link target stays the field's.
+    state.setItems(QStringLiteral("keepouts"), profilesOf(feature.value(QStringLiteral("keepouts")).toArray()));
+    state.setChoice(QStringLiteral("keepout_clip"),
+                    feature.value(QStringLiteral("keepout_clip")).toString(kAsEdgeCells));
   };
 
   // An anchor the panel cannot show (none of the bodies before the feature

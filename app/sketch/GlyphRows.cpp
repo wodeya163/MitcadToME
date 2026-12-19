@@ -173,6 +173,32 @@ std::optional<double> clearDistance(const QRectF& row, const QPointF& direction,
 QPointF glyphRowOffset(const QRectF& row, const QPointF& normal, const std::vector<QRectF>& texts,
                        const std::vector<QRectF>& rows, const std::vector<GlyphCurve>& curves,
                        const std::vector<QPointF>& own) {
+  return glyphRowPlace(row, normal, texts, rows, curves, own).offset;
+}
+
+std::optional<QPointF> compactMarkOffset(const GlyphRowPlace& full, const std::vector<QRectF>& symbols,
+                                         const QRectF& mark, const QPointF& normal,
+                                         const std::vector<QRectF>& texts, const std::vector<QRectF>& rows,
+                                         const std::vector<GlyphCurve>& curves, const std::vector<QPointF>& own) {
+  if (symbols.size() < 2 || full.nearby) {
+    return std::nullopt;
+  }
+  // Clear of the displaced row's symbols too: they are drawn there, beside
+  // the mark, while the row is revealed.
+  std::vector<QRectF> placed = rows;
+  for (const QRectF& symbol : symbols) {
+    placed.push_back(symbol.translated(full.offset));
+  }
+  const GlyphRowPlace place = glyphRowPlace(mark, normal, texts, placed, curves, own);
+  if (!place.nearby) {
+    return std::nullopt;
+  }
+  return place.offset;
+}
+
+GlyphRowPlace glyphRowPlace(const QRectF& row, const QPointF& normal, const std::vector<QRectF>& texts,
+                            const std::vector<QRectF>& rows, const std::vector<GlyphCurve>& curves,
+                            const std::vector<QPointF>& own) {
   const QPointF n = normal.isNull() ? QPointF(0.0, -1.0) : normal;
   // Clear of the texts, the rows before it and the curves near enough to
   // meet within its moves.
@@ -193,35 +219,64 @@ QPointF glyphRowOffset(const QRectF& row, const QPointF& normal, const std::vect
   }
   const std::optional<double> forward = clearDistance(row, n, boxes, nearby, kGlyphMoveLimit);
   if (forward && *forward == 0.0) {
-    return QPointF();
+    return GlyphRowPlace{QPointF(), true};
   }
   const std::optional<double> backward = clearDistance(row, -n, boxes, nearby, kGlyphMoveLimit);
   if (forward || backward) {
     const bool useForward = forward && (!backward || *forward <= *backward);
-    return useForward ? n * *forward : -n * *backward;
+    return GlyphRowPlace{useForward ? n * *forward : -n * *backward, true};
   }
   // Curves can fill the available space. Preserve the clearance between
-  // interactive overlays and favor the side clear of our own geometry.
+  // interactive overlays and favor the side clear of the points (mitcad#4564:
+  // a symbol over a circle's centre took its clicks and drags), then of our
+  // own geometry.
   const double infinity = std::numeric_limits<double>::infinity();
-  const double ahead = clearDistance(row, n, boxes, {}, infinity).value();
-  const double behind = clearDistance(row, -n, boxes, {}, infinity).value();
-  const bool aheadOver = rectTouches(row.translated(n * ahead), own);
-  const bool behindOver = rectTouches(row.translated(-n * behind), own);
-  // The nearer side clear of it; when neither is, the original side.
-  const bool useAhead = aheadOver == behindOver ? aheadOver || ahead <= behind : !aheadOver;
+  const double aheadOfBoxes = clearDistance(row, n, boxes, {}, infinity).value();
+  const double behindOfBoxes = clearDistance(row, -n, boxes, {}, infinity).value();
+  // The points (single-point curves) in the band this fallback can reach:
+  // past the boxes on either side, a move limit farther.
+  const double reach = std::max(aheadOfBoxes, behindOfBoxes) + kGlyphMoveLimit;
+  const QRectF band = row.translated(n * reach)
+                          .united(row.translated(-n * reach))
+                          .adjusted(-reach - margin, -reach - margin, reach + margin, reach + margin);
+  std::vector<GlyphCurve> points;
+  for (const GlyphCurve& curve : curves) {
+    if (curve.outline.size() == 1 && meet(curve.bounds, band)) {
+      points.push_back(curve);
+    }
+  }
+  const auto nearPoint = [&points](const QRectF& at) {
+    return std::any_of(points.begin(), points.end(), [&at](const GlyphCurve& point) {
+      return rectDistance(at, point.outline) <= kGlyphCurveClearance;
+    });
+  };
+  // Past the boxes and clear of the points within a move limit beyond
+  // them; else just past the boxes. Without points, just past the boxes.
+  const double ahead = points.empty() ? aheadOfBoxes
+                                      : clearDistance(row, n, boxes, points, aheadOfBoxes + kGlyphMoveLimit)
+                                            .value_or(aheadOfBoxes);
+  const double behind = points.empty() ? behindOfBoxes
+                                       : clearDistance(row, -n, boxes, points, behindOfBoxes + kGlyphMoveLimit)
+                                             .value_or(behindOfBoxes);
+  // Over a point counts more than over its own geometry.
+  const auto cost = [&](const QRectF& at) { return (nearPoint(at) ? 2 : 0) + (rectTouches(at, own) ? 1 : 0); };
+  const int aheadCost = cost(row.translated(n * ahead));
+  const int behindCost = cost(row.translated(-n * behind));
+  // The nearer side clear of them; when neither is, the original side.
+  const bool useAhead = aheadCost == behindCost ? aheadCost != 0 || ahead <= behind : aheadCost < behindCost;
   QPointF offset = n * (useAhead ? ahead : -behind);
   double distance = useAhead ? ahead : behind;
   if (distance > kGlyphMoveLimit) {
     const QPointF along(n.y(), -n.x());
     for (const QPointF& direction : {along, -along}) {
-      const double sideways = clearDistance(row, direction, boxes, {}, distance).value_or(distance);
+      const double sideways = clearDistance(row, direction, boxes, points, distance).value_or(distance);
       if (sideways < distance && !rectTouches(row.translated(direction * sideways), own)) {
         offset = direction * sideways;
         distance = sideways;
       }
     }
   }
-  return offset;
+  return GlyphRowPlace{offset, false};
 }
 
 } // namespace mitcad::sketch

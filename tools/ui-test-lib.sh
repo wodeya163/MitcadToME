@@ -94,6 +94,14 @@ export MITCAD_ASK_ACTIVATE_COMPONENT=0
 # step's Fillet starts. A test of the remembered values sets it to 1 before
 # ui_start_app.
 export MITCAD_REMEMBER_PANEL_VALUES=0
+export MITCAD_PANEL_DEFAULTS=0
+# Designs outside projects get no owner file beside them (mitcad#5170): the
+# tests count the files of their folders, kill MitCad and open one design in
+# two. A test of the lock sets it to 1 before ui_start_app.
+export MITCAD_DESIGN_LOCKS=0
+# The test's CAM library starts empty: MitCad's default tool libraries
+# are not copied into it.
+export MITCAD_DEFAULT_TOOL_LIBRARIES=0
 # MitCad starts on an empty design, not on the Start tab (mitcad#1258), as
 # the tests were written for. A test of the Start page sets it to 1 before
 # ui_start_app (the page then shows by its Show start page at launch).
@@ -170,8 +178,37 @@ ui_cleanup() {
     ui_stop_app
   done
   [ -n "$UI_XVFB_PID" ] && kill "$UI_XVFB_PID" 2> /dev/null
+  ui_keep_crash_reports "$status"
   rm -rf "$UI_CONFIG" "$UI_DATA" "$UI_CACHE"
   ui_drop_logs "$status"
+}
+
+# ui_keep_crash_reports status: a failed test's crash reports (mitcad#4881).
+# The app's crash handler writes them into the test's own data folder
+# (<UI_DATA>/…/crashes/crash-<time>-<pid>.crash, the import and model
+# workers' there too), which ui_cleanup removes. With MITCAD_UI_LOG_DIR
+# (check-all gives every UI test one) each is copied there as
+# ui-<name>.crash (ui-<name>.<n>.crash for the n-th), its place printed;
+# without that folder its stack is printed, as the report is gone after the
+# test. A passed test's reports (a test of the crash reports) are left.
+ui_keep_crash_reports() {
+  [ "$1" != 0 ] || return 0
+  local report name kept n=0
+  name=$(basename "$0" .sh)
+  name=${name%-test}
+  while IFS= read -r report; do
+    n=$((n + 1))
+    if [ -n "${MITCAD_UI_LOG_DIR:-}" ]; then
+      kept=$MITCAD_UI_LOG_DIR/$name.crash
+      [ "$n" = 1 ] || kept=$MITCAD_UI_LOG_DIR/$name.$n.crash
+      if cp -f "$report" "$kept" 2> /dev/null; then
+        echo "the crash report: $kept"
+        continue
+      fi
+    fi
+    echo "the crash report (removed with the test's data folder):"
+    sed -n '/^signal: /p; /^stack:$/,/^actions:$/p' "$report" | head -n 40
+  done < <(find "$UI_DATA" "$UI_CONFIG" "$UI_CACHE" -type f -name 'crash-*.crash' 2> /dev/null | sort)
 }
 
 # trap: the shell's trap, which notes the test's exit status in
@@ -786,7 +823,13 @@ ui_panel_reveal() {
   # A row's note action and value mark too ("Panel <command> action
   # purge.0", "Panel <command> mark <id>", mitcad#1440): they move with
   # their row when a row above it is laid out again.
-  if [[ $1 =~ ^Panel\ (.+)\ (input|action|mark)\ [^\ ]+$ ]] || [[ $1 =~ ^Panel\ (.+)\ result\  ]]; then
+  # And the title row's Edit Parameters button ("Panel <command>
+  # parameters", CommandPanel::addHeaderAction): the title row is the
+  # panel's first row and scrolls with it, so a message revealed at the
+  # panel's end (an expression typed letter by letter, an error on each
+  # name not yet whole) can leave it above the view.
+  if [[ $1 =~ ^Panel\ (.+)\ (input|action|mark)\ [^\ ]+$ ]] || [[ $1 =~ ^Panel\ (.+)\ result\  ]] ||
+    [[ $1 =~ ^Panel\ (.+)\ parameters$ ]]; then
     panel=${BASH_REMATCH[1]}
   elif [[ $1 == "Measure "* ]]; then
     panel=Measure
@@ -858,8 +901,9 @@ ui_sketch3d_reveal() {
 
 # ui_logged_at "text": screen position of the last "<text> at x,y" line. A
 # row of the browser that is not in sight is scrolled into sight first
-# (ui_browser_reveal), and so is an input, a note action or a mark of a
-# long panel scrolled away, after a sync (ui_panel_reveal); the place of anything else that "<text> out of sight"
+# (ui_browser_reveal), and so is an input, a note action, a mark or the
+# Edit Parameters button of a long panel scrolled away, after a sync
+# (ui_panel_reveal); the place of anything else that "<text> out of sight"
 # says has gone is not given: the test fails instead of clicking where it
 # was. A place not logged at all yet is waited for up to 5 s: a widget logs
 # a new row or control when it lays it out, which can come after the
@@ -869,7 +913,7 @@ ui_logged_at() {
   local last at px py
   case $1 in
     "Browser "*) ui_browser_reveal "$1" ;;
-    "Panel "*" input "*|"Panel "*" action "*|"Panel "*" mark "*|"Panel "*" result "*|"Measure "*)
+    "Panel "*" input "*|"Panel "*" action "*|"Panel "*" mark "*|"Panel "*" result "*|"Panel "*" parameters"|"Measure "*)
       ui_panel_reveal "$1" ;;
     "3D sketch item "*|"3D sketch reference "*|"3D sketch edit control "*) ui_sketch3d_reveal "$1" ;;
   esac
@@ -928,7 +972,7 @@ ui_workspace() {
 # toolGroup() (app/drawings/DrawingTools.cpp) sorts the tools.
 ui_drawing_tool_group() {
   case "$1" in
-  "Center Mark" | Centerline | Line | Arc | "Center Pattern" | "Edge Extension") echo DRAWING/GEOMETRY ;;
+  "Center Mark" | Centerline | Line | Arc | Circle | Rectangle | Hatch | "Center Pattern" | "Edge Extension") echo DRAWING/GEOMETRY ;;
   Dimension | Ordinate | Baseline | "Model Items") echo DRAWING/DIMENSIONS ;;
   Text | Note | "Hole Callout") echo DRAWING/TEXT ;;
   "Datum Label" | "Feature Control Frame" | "Surface Finish") echo DRAWING/SYMBOLS ;;
@@ -1865,4 +1909,50 @@ with open(sys.argv[1], "rb") as image:
 if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n" or head[12:16] != b"IHDR":
     sys.exit(1)
 print("%d %d" % struct.unpack(">II", head[16:24]))' "$1" 2> /dev/null
+}
+
+# ui_parameters_tab TITLE: the Parameters window's tab of that title shown
+# by a click on it (mitcad#4492: User Parameters, Model Parameters, Form,
+# Tables; the two parameter tabs share the table, each with its own kind of
+# rows, whose places are logged again once the tab shows). The window is
+# kept with its tab: when the last tab it showed or opened on is TITLE,
+# there is nothing to click and the caller's mark stays; otherwise the mark
+# is set before the click.
+ui_parameters_tab() {
+  local last
+  last=$(grep -a -E "^Parameters (tab shown: |opened on the )" "$UI_LOG" | tail -1)
+  last=${last#Parameters tab shown: }
+  last=${last#Parameters opened on the }
+  last=${last% tab}
+  if [ "$last" = "$1" ]; then
+    echo "ok   the $1 tab is shown already"
+    return 0
+  fi
+  ui_mark
+  ui_step "the $1 tab" ui_click_logged "Parameters tab $1"
+  ui_expect_new "Parameters tab shown: $1" "the $1 tab"
+}
+
+# ui_keyboard_layout LAYOUT: the test display's keyboard layout set to an
+# XKB layout (setxkbmap; "ru", "ua", "us"), for a test of a real non-Latin
+# layout (mitcad#5001): the keys typed after it (xdotool by the layout's
+# keysyms, "Cyrillic_pe" at G's place) reach the app through XTest and Qt's
+# xcb key mapping as a person's keyboard's do, with the layout's letter in
+# QKeyEvent::key() and the key's XKB keycode in nativeScanCode(). Only on
+# the test's own Xvfb display (never the desktop's keymap); status 1, with
+# a note, when that or setxkbmap is not there, so the caller skips its
+# steps. The app takes the new keymap from the server's notice, before the
+# sync key that follows it.
+ui_keyboard_layout() {
+  if [ "${MITCAD_UI_VISIBLE:-0}" = 1 ] || [ -z "${UI_XVFB_PID:-}" ]; then
+    echo "skip the $1 keyboard layout: not on the test's own display"
+    return 1
+  fi
+  if ! command -v setxkbmap > /dev/null; then
+    echo "skip the $1 keyboard layout: no setxkbmap (apt-get install x11-xkb-utils)"
+    return 1
+  fi
+  setxkbmap -display "$DISPLAY" -layout "$1" || ui_fail "setxkbmap could not set the $1 keyboard layout"
+  ui_sync
+  echo "ok   the $1 keyboard layout is set"
 }

@@ -162,6 +162,9 @@ const TestDriver::StepSpec kStepSpecs[] = {
     // A read off the UI thread held, also through a cancel (true|false,
     // mitcad#3826).
     {"hold-model-query", 1, 1, TestDriver::kPlain},
+    // The geometry kernel's calls that may not return wait this many
+    // seconds first, deaf to any cancel (0: none; mitcad#4673), from now.
+    {"kernel-hang", 1, 1, TestDriver::kPlain},
 };
 
 } // namespace
@@ -175,12 +178,28 @@ void TestDriver::runModelStep(const QString& name, const QStringList& a, int lin
     auto* window = qobject_cast<MainWindow*>(mainWindow);
     const QJsonDocument query = QJsonDocument::fromJson(a.at(1).toUtf8());
     if (!window || !query.isObject()) { fail(line, QStringLiteral("capture-model-number requires a document and JSON query")); return; }
-    QJsonValue value = window->query(query.object());
-    // A number in the path indexes an array (`parts.0.length`, mitcad#1814).
+    QJsonValue value = window->queryOrError(query.object());
+    // A number in the path indexes an array (`parts.0.length`, mitcad#1814);
+    // a part `key=value` takes an array's first object whose `key` is that
+    // text, as in expect-model-text (`entities.id=p25.at.0`, mitcad#4629).
     for (const QString& part : a.at(2).split(QLatin1Char('.'))) {
+      const qsizetype equals = part.indexOf(QLatin1Char('='));
       bool isPathIndex = false;
       const int pathIndex = part.toInt(&isPathIndex);
-      value = isPathIndex && value.isArray() ? value.toArray().at(pathIndex) : value.toObject().value(part);
+      if (equals > 0 && value.isArray()) {
+        const QString key = part.left(equals);
+        const QString wanted = part.mid(equals + 1);
+        QJsonValue found;
+        for (const QJsonValue& entry : value.toArray()) {
+          if (entry.toObject().value(key).toString() == wanted) {
+            found = entry;
+            break;
+          }
+        }
+        value = found;
+      } else {
+        value = isPathIndex && value.isArray() ? value.toArray().at(pathIndex) : value.toObject().value(part);
+      }
     }
     if (!value.isDouble() || !std::isfinite(value.toDouble())) {
       fail(line, QStringLiteral("model query path '%1' is not a finite number").arg(a.at(2))); return;
@@ -193,7 +212,7 @@ void TestDriver::runModelStep(const QString& name, const QStringList& a, int lin
     auto* window = qobject_cast<MainWindow*>(mainWindow);
     const QJsonDocument query = QJsonDocument::fromJson(a.at(1).toUtf8());
     if (!window || !query.isObject()) { fail(line, QStringLiteral("capture-model-text requires a document and JSON query")); return; }
-    QJsonValue value = window->query(query.object());
+    QJsonValue value = window->queryOrError(query.object());
     for (const QString& part : a.at(2).split(QLatin1Char('.'))) {
       const qsizetype equals = part.indexOf(QLatin1Char('='));
       bool isPathIndex = false;
@@ -227,7 +246,7 @@ void TestDriver::runModelStep(const QString& name, const QStringList& a, int lin
       double sum = 0;
       for (MainWindow* window : windows) {
         if (window->modelBusy()) return false;
-        const double budget = window->query(QJsonObject{{QStringLiteral("query"), QStringLiteral("cache")}})
+        const double budget = window->queryOrError(QJsonObject{{QStringLiteral("query"), QStringLiteral("cache")}})
             .toObject().value(QStringLiteral("memory")).toObject().value(QStringLiteral("budget")).toDouble(-1);
         if (budget <= 0 || budget > total || (windows.size() > 1 && budget >= total)) return false;
         sum += budget;
@@ -270,7 +289,7 @@ void TestDriver::runModelStep(const QString& name, const QStringList& a, int lin
     auto* window = qobject_cast<MainWindow*>(mainWindow);
     auto* session = window ? window->findChild<DocumentSession*>() : nullptr;
     if (!session || !session->busy() || !session->activeJob() ||
-        session->activeJob()->stage() != tr("Preview of %1").arg(a.at(0))) {
+        session->activeJob()->stage() != DocumentSession::tr("Preview of %1").arg(a.at(0))) {
       fail(line, QStringLiteral("cancel-model-job requires the named command's running preview")); return;
     }
     session->cancelJob();
@@ -438,7 +457,7 @@ void TestDriver::runModelStep(const QString& name, const QStringList& a, int lin
   } else if (name == QLatin1String("capture-undo-depth")) {
     auto* window = qobject_cast<MainWindow*>(mainWindow);
     if (!window || window->modelBusy()) { fail(line, QStringLiteral("capture-undo-depth requires an idle document")); return; }
-    const QJsonValue depth = window->query({{QStringLiteral("query"), QStringLiteral("document")}})
+    const QJsonValue depth = window->queryOrError({{QStringLiteral("query"), QStringLiteral("document")}})
                                  .toObject().value(QStringLiteral("undo_depth"));
     if (!depth.isDouble() || !std::isfinite(depth.toDouble()) || depth.toDouble() < 0 ||
         depth.toDouble() != std::floor(depth.toDouble())) {
@@ -455,7 +474,7 @@ void TestDriver::runModelStep(const QString& name, const QStringList& a, int lin
     whenReady([this, base, delta] {
       auto* window = qobject_cast<MainWindow*>(m_main.data());
       if (!window || window->modelBusy()) return false;
-      const int depth = window->query({{QStringLiteral("query"), QStringLiteral("document")}})
+      const int depth = window->queryOrError({{QStringLiteral("query"), QStringLiteral("document")}})
                             .toObject().value(QStringLiteral("undo_depth")).toInt(-1);
       m_waitDetail = QStringLiteral("actual undo depth %1").arg(depth);
       return depth == base + delta;
@@ -465,7 +484,7 @@ void TestDriver::runModelStep(const QString& name, const QStringList& a, int lin
     if (!window || window->modelBusy()) {
       fail(line, QStringLiteral("capture-sketch requires an idle document")); return;
     }
-    const QJsonValue sketch = window->query({{QStringLiteral("query"), QStringLiteral("sketch")},
+    const QJsonValue sketch = window->queryOrError({{QStringLiteral("query"), QStringLiteral("sketch")},
                                              {QStringLiteral("uid"), a.at(0)}});
     if (!sketch.isObject() || !sketch.toObject().value(QStringLiteral("entities")).isArray()) {
       fail(line, QStringLiteral("the sketch query returned no entities")); return;
@@ -506,7 +525,7 @@ void TestDriver::runModelStep(const QString& name, const QStringList& a, int lin
     whenReady([this, count, volume] {
       auto* window = qobject_cast<MainWindow*>(m_main.data());
       if (!window || window->modelBusy()) return false;
-      const QJsonValue result = window->query({{QStringLiteral("query"), QStringLiteral("bodies")},
+      const QJsonValue result = window->queryOrError({{QStringLiteral("query"), QStringLiteral("bodies")},
                                               {QStringLiteral("volumes"), true}});
       if (!result.isArray()) {
         m_waitDetail = QStringLiteral("the bodies query returned a non-array result");
@@ -535,7 +554,7 @@ void TestDriver::runModelStep(const QString& name, const QStringList& a, int lin
       auto* window = qobject_cast<MainWindow*>(m_main.data());
       if (!window || window->modelBusy()) return false;
       // As the model marks it (MainWindow::isModified), and as the title shows it.
-      const bool model = window->query({{QStringLiteral("query"), QStringLiteral("document")}})
+      const bool model = window->queryOrError({{QStringLiteral("query"), QStringLiteral("document")}})
                              .toObject()
                              .value(QStringLiteral("modified"))
                              .toBool();
@@ -566,6 +585,16 @@ void TestDriver::runModelStep(const QString& name, const QStringList& a, int lin
                       : name == QLatin1String("hold-model-edit")  ? session.m_testHoldEdit
                                                                    : session.m_testHoldDisplay;
     gate->store(a.at(0) == QStringLiteral("true"));
+  } else if (name == QLatin1String("kernel-hang")) {
+    // As MITCAD_TEST_KERNEL_HANG (core/ffi/src/kernel/abandon.rs), set
+    // once the design is open (mitcad#4673: its own extrusions computed as
+    // usual, the next tapered one's call does not return).
+    double seconds = 0.0;
+    if (!toNumber(a.at(0), seconds) || !std::isfinite(seconds) || seconds < 0.0) {
+      fail(line, QStringLiteral("kernel-hang <seconds, 0 for none>")); return;
+    }
+    set_test_kernel_hang(seconds);
+    qDebug().noquote() << QStringLiteral("Test kernel hang: %1 s").arg(seconds);
   } else if (name == QLatin1String("expect-model-busy")) {
     auto* window = qobject_cast<MainWindow*>(mainWindow);
     if (!window || (a.at(0) != QStringLiteral("true") && a.at(0) != QStringLiteral("false"))) {
@@ -584,7 +613,7 @@ void TestDriver::runModelStep(const QString& name, const QStringList& a, int lin
     whenReady([this, feature, wanted] {
       auto* window = qobject_cast<MainWindow*>(m_main.data());
       if (!window || window->modelBusy()) return false;
-      const QJsonArray features = window->query({{QStringLiteral("query"), QStringLiteral("timeline")}})
+      const QJsonArray features = window->queryOrError({{QStringLiteral("query"), QStringLiteral("timeline")}})
                                       .toObject()
                                       .value(QStringLiteral("features"))
                                       .toArray();
@@ -670,7 +699,7 @@ void TestDriver::runModelStep(const QString& name, const QStringList& a, int lin
     if (!window || !query.isObject() || !re.isValid()) {
       fail(line, QStringLiteral("expect-model-text requires a document, a JSON query and a valid expression")); return;
     }
-    QJsonValue value = window->query(query.object());
+    QJsonValue value = window->queryOrError(query.object());
     for (const QString& part : a.at(1).split(QLatin1Char('.'))) {
       const qsizetype equals = part.indexOf(QLatin1Char('='));
       bool isPathIndex = false;

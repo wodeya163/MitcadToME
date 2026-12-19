@@ -52,3 +52,19 @@ mod edge_faces_apart_3673_tests;
 // Patterns and mirrors of a surface loft: a surface body per copy
 // (mitcad#4049).
 mod surface_loft_pattern_4049_tests;
+// A mirror of faces onto themselves warns instead of failing as reaching
+// no body (mitcad#4476).
+mod faces_on_themselves_4476_tests;
+// Mirrors and patterns of Features copy the surface bodies of a standalone
+// Patch or Boundary Surface (mitcad#4557).
+mod surface_feature_copies_4557_tests;
+// A pattern's or mirror's copies of features in timeline order (mitcad#4910).
+mod timeline_order_4910_tests;
+// An optimized pattern leaves out a copy of a piece of a tool that does not
+// fit (mitcad#5012).
+mod optimized_piece_fit_5012_tests;
+// Pattern increments, a boundary and copies placed by hand (mitcad#5440).
+mod pattern_steps_5440_tests;
+// Patterns and mirrors of a pattern with a boundary or increments
+// (mitcad#5454).
+mod pattern_of_stepped_5454_tests;

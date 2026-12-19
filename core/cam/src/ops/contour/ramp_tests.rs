@@ -42,6 +42,7 @@ fn op(contours: Vec<Contour>, side: Side, ramp: ContourRamp) -> ContourOp {
         heights: Heights {
             clearance: 10.0,
             retract: 2.0,
+            feed: None,
         },
         stock_to_leave: 0.0,
         cutting: Cutting {
@@ -438,12 +439,14 @@ fn the_program_has_helices_and_the_simulation_no_gouge_and_no_rapid_cut() {
     assert!(helical >= 20, "{helical}");
     let mut program = Program::new("Hole", 15.0);
     program.operations.push(ProgramOp {
+        copy: None,
         name: "Hole".into(),
         tool: tool(),
         spindle_rpm: 18000.0,
         spindle: SpindleDirection::Cw,
         coolant: Coolant::Off,
         toolpath: path,
+        notes: String::new(),
     });
     // The program read back: G2/G3 with Z going down, Z never rising while
     // it cuts, down to Z-10.

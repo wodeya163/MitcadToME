@@ -37,6 +37,9 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::ctest;
+use crate::processor::{self, Processor};
+use crate::scratch::{self, Scratch};
 use crate::sys::{self, Exit, Spec, Usage};
 
 /// The start of the node's result line.
@@ -116,6 +119,10 @@ pub struct Job {
     /// linked a moment ago.
     #[serde(default)]
     pub modified: Vec<Option<u64>>,
+    /// The node answers with its processor too (`Answer::processor`, the
+    /// probe's, mitcad#4938).
+    #[serde(default)]
+    pub processor: bool,
 }
 
 impl Job {
@@ -135,6 +142,7 @@ impl Job {
             cgroup: spec.cgroup,
             needs: Vec::new(),
             modified: Vec::new(),
+            processor: false,
         }
     }
 
@@ -153,15 +161,29 @@ impl Job {
         serde_json::from_str(line.trim()).map_err(|e| format!("not a job: {e}"))
     }
 
+    /// The job as this process starts it: in the job's working folder, set
+    /// for the started process alone (`Spec::cwd`, mitcad#5203), with a
+    /// relative log or program path (one with a folder in it; a bare name is
+    /// looked up in `PATH`) taken from that folder, as when the node's
+    /// process itself moved there.
     fn spec(&self, cgroup: bool) -> Spec {
+        let in_folder = Path::new(&self.program)
+            .parent()
+            .is_some_and(|folder| !folder.as_os_str().is_empty());
+        let program = if in_folder {
+            self.cwd.join(&self.program).to_string_lossy().into_owned()
+        } else {
+            self.program.clone()
+        };
         Spec {
-            program: self.program.clone(),
+            program,
             args: self.args.clone(),
-            log: self.log.clone(),
+            log: self.cwd.join(&self.log),
             limit: self.limit,
             seq: self.seq,
             cgroup,
             env: self.env.clone(),
+            cwd: Some(self.cwd.clone()),
         }
     }
 }
@@ -180,6 +202,20 @@ pub struct Answer {
     pub stopped: bool,
     #[serde(default)]
     pub error: Option<String>,
+    /// The node's processor, where the job asked for it (`Job::processor`)
+    /// and the node's `/sys` tells it (`processor::here`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processor: Option<Processor>,
+}
+
+/// The processor of the node's answer in a reply (`parse_reply`'s result
+/// line), None without one.
+pub fn reply_processor(text: &str) -> Option<Processor> {
+    text.lines()
+        .rev()
+        .find_map(|line| line.strip_prefix(RESULT))
+        .and_then(|json| serde_json::from_str::<Answer>(json).ok())
+        .and_then(|answer| answer.processor)
 }
 
 impl Answer {
@@ -375,8 +411,18 @@ pub fn node_exec() -> u8 {
         eprintln!("mitcad-testrun --node-exec: no job on the standard input");
         return 2;
     }
+    // What finished tests left in the node's temporary folder, at most once
+    // an hour, beside the test (mitcad#4615); a sweep cut short when this
+    // process ends is done again by the next one.
+    thread::spawn(|| scratch::sweep_if_due(&std::env::temp_dir()));
     let answer = match Job::parse(&line) {
-        Ok(job) => run_job(&job, watch_input()),
+        Ok(job) => {
+            let mut answer = run_job(&job, watch_input());
+            if job.processor {
+                answer.processor = processor::here();
+            }
+            answer
+        }
         Err(e) => Answer::error(e),
     };
     println!(
@@ -428,11 +474,47 @@ fn run_job(job: &Job, ended: Arc<AtomicBool>) -> Answer {
             ));
         }
     }
-    if let Err(e) = std::env::set_current_dir(&job.cwd) {
-        return Answer::error(format!("cannot enter {}: {e}", job.cwd.display()));
+    // The test starts in its working folder (`Job::spec`); this process
+    // stays where it is (mitcad#5203: moving it raced with other jobs'
+    // spawns on parallel threads).
+    match fs::metadata(&job.cwd) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => {
+            return Answer::error(format!("cannot enter {}: not a folder", job.cwd.display()));
+        }
+        Err(e) => return Answer::error(format!("cannot enter {}: {e}", job.cwd.display())),
     }
+    // The test's own temporary folder in the node's (mitcad#4615): removed
+    // with what the test left in it when this function returns, however the
+    // test ended (the guard's drop), so that nothing stays in the node's
+    // tmpfs. The node's own temporary folder, not the runner's `TMPDIR`
+    // forwarded in the job's variables.
+    let scratch = match Scratch::make(&std::env::temp_dir(), job.seq) {
+        Ok(scratch) => scratch,
+        Err(e) => {
+            return Answer::error(format!(
+                "cannot make the test's temporary folder in {}: {e}",
+                std::env::temp_dir().display()
+            ));
+        }
+    };
     let cgroup = job.cgroup && sys::cgroups_available();
-    let mut process = match sys::spawn(&job.spec(cgroup)) {
+    let mut spec = job.spec(cgroup);
+    spec.env.extend(scratch.vars());
+    // A ctest's `Testing/` in that folder too, not in the build tree on the
+    // shared file system (mitcad#5011: each run replaced its files there,
+    // and the server kept an open state of each for good).
+    match ctest::own_test_dir(&spec.program, &spec.args, &job.cwd, scratch.path()) {
+        Ok(Some(args)) => spec.args = args,
+        Ok(None) => {}
+        Err(e) => {
+            return Answer::error(format!(
+                "cannot make the test's ctest folder in {}: {e}",
+                scratch.path().display()
+            ));
+        }
+    }
+    let mut process = match sys::spawn(&spec) {
         Ok(process) => process,
         Err(e) => return Answer::error(format!("cannot start {}: {e}", job.program)),
     };
@@ -457,6 +539,7 @@ fn run_job(job: &Job, ended: Arc<AtomicBool>) -> Answer {
         tree: usage.tree,
         stopped,
         error: None,
+        processor: None,
     }
 }
 
@@ -562,6 +645,12 @@ fn revalidate(path: &Path, read: &mut Vec<PathBuf>) {
     }
 }
 
+/// The line `--on-node` writes into `<log>.usage`: the CPU time in seconds
+/// and the peak memory in bytes.
+pub fn usage_line(usage: &Usage) -> String {
+    format!("{:.3} {}\n", usage.cpu.max(0.0), usage.peak)
+}
+
 /// `--on-node ADDRESS --log FILE -- COMMAND...`: runs a command on a node
 /// (`tools/check-all.sh`'s UI tests), its output into FILE (on the shared
 /// file system), and exits with its status; `LOST_EXIT` when the node was
@@ -587,6 +676,7 @@ pub fn on_node(address: &str, log: &Path, command: &[String]) -> u8 {
         seq: u64::from(std::process::id()),
         cgroup: false,
         env: Vec::new(),
+        cwd: None,
     };
     let job = Job::of(&spec, cwd);
     let mut reply = log.clone().into_os_string();
@@ -599,8 +689,19 @@ pub fn on_node(address: &str, log: &Path, command: &[String]) -> u8 {
             return LOST_EXIT;
         }
     };
+    // What the command used, for the caller (mitcad#4803: the check script's
+    // UI runs book their measured cores): `<log>.usage`, one line
+    // `CPU-SECONDS PEAK-BYTES`, emptied first so that a lost node leaves no
+    // older run's numbers.
+    let mut usage_file = log.clone().into_os_string();
+    usage_file.push(".usage");
+    let usage_file = PathBuf::from(usage_file);
+    let _ = fs::write(&usage_file, "");
     loop {
         if let Some(end) = remote.poll() {
+            if let End::Done { usage, .. } = end {
+                let _ = fs::write(&usage_file, usage_line(usage));
+            }
             return match end {
                 End::Done { exit, .. } => match exit.code {
                     Some(code) => u8::try_from(code).unwrap_or(1),
@@ -619,13 +720,15 @@ pub fn on_node(address: &str, log: &Path, command: &[String]) -> u8 {
 
 /// Whether each node runs a job (`ctest --version` with a scope, its output
 /// into `dir/<name>.probe.log`) within `wait`: the program on the node,
-/// the shared folder, ssh without questions. Ok or the reason, a node each.
+/// the shared folder, ssh without questions. Ok with the node's processor
+/// (mitcad#4938: the node's side reads it from its `/sys`, None where it
+/// cannot), or the reason, a node each.
 pub fn probe(
     nodes: &[(String, String)],
     program: &str,
     dir: &Path,
     wait: Duration,
-) -> Vec<Result<(), String>> {
+) -> Vec<Result<Option<Processor>, String>> {
     let cwd = std::env::current_dir().unwrap_or_else(|_| dir.to_owned());
     let mut remotes: Vec<Result<Remote, String>> = nodes
         .iter()
@@ -639,8 +742,10 @@ pub fn probe(
                 seq: seq as u64,
                 cgroup: true,
                 env: Vec::new(),
+                cwd: None,
             };
-            let job = Job::of(&spec, cwd.clone());
+            let mut job = Job::of(&spec, cwd.clone());
+            job.processor = true;
             let reply = dir.join(format!("{name}.probe.reply"));
             Remote::spawn(address, &job, &reply).map_err(|e| format!("cannot start ssh: {e}"))
         })
@@ -660,7 +765,9 @@ pub fn probe(
         .map(|remote| {
             let mut remote = remote?;
             match remote.poll().cloned() {
-                Some(End::Done { exit, .. }) if exit.success => Ok(()),
+                Some(End::Done { exit, .. }) if exit.success => Ok(reply_processor(
+                    &fs::read_to_string(&remote.reply).unwrap_or_default(),
+                )),
                 Some(End::Done { exit, .. }) => Err(match exit.code {
                     Some(code) => format!("{program} --version failed on the node (exit {code})"),
                     None => format!("{program} --version was killed on the node"),
@@ -714,6 +821,7 @@ mod tests {
             cgroup: true,
             needs: vec![PathBuf::from("/work/tree/target/debug/deps/a-0123")],
             modified: vec![Some(1_764_660_000_123)],
+            processor: false,
         };
         let line = job.line();
         assert!(!line.contains('\n'), "{line}");
@@ -811,6 +919,7 @@ mod tests {
             cgroup: false,
             needs: Vec::new(),
             modified: Vec::new(),
+            processor: false,
         };
         job.need(binary.clone());
         let seen = job.modified[0].expect("the binary's time");
@@ -878,6 +987,7 @@ mod tests {
             cgroup: false,
             needs: vec![dir.join("gone")],
             modified: vec![None],
+            processor: false,
         };
         let waited = wait_visible(
             &job.needs,
@@ -896,6 +1006,34 @@ mod tests {
     }
 
     #[test]
+    fn the_probes_answer_carries_the_nodes_processor() {
+        // mitcad#4938: the probe's job asks for the node's processor, its
+        // answer carries it back.
+        let processor = Processor {
+            threads: 20,
+            performance_cores: 6,
+            performance_seconds: 6,
+            efficiency_cores: 8,
+            efficiency_seconds: 0,
+        };
+        let answer = Answer {
+            success: true,
+            code: Some(0),
+            processor: Some(processor),
+            ..Answer::default()
+        };
+        let reply = format!("{RESULT}{}\n", serde_json::to_string(&answer).unwrap());
+        assert_eq!(reply_processor(&reply), Some(processor));
+        assert!(matches!(parse_reply(&reply, Some(0)), End::Done { .. }));
+        // A job without the field (an older runner's) asks for none.
+        let job = Job::parse(
+            r#"{"cwd":"/w","program":"ctest","args":[],"env":[],"log":"/w/l","limit":null,"seq":0,"cgroup":false}"#,
+        )
+        .unwrap();
+        assert!(!job.processor);
+    }
+
+    #[test]
     fn the_nodes_answer_is_the_tests_end() {
         let answer = Answer {
             success: false,
@@ -906,8 +1044,12 @@ mod tests {
             tree: true,
             stopped: false,
             error: None,
+            processor: None,
         };
         let line = format!("{RESULT}{}", serde_json::to_string(&answer).unwrap());
+        // An answer without a processor names none (mitcad#4938).
+        assert!(!line.contains("processor"), "{line}");
+        assert_eq!(reply_processor(&line), None);
         let reply =
             format!("Warning: Permanently added '192.0.2.5' to the list of known hosts.\n{line}\n");
         let end = parse_reply(&reply, Some(0));
@@ -919,6 +1061,8 @@ mod tests {
         assert_eq!(usage.cpu, 12.5);
         assert_eq!(usage.peak, 1 << 30);
         assert!(usage.tree);
+        // What --on-node leaves for its caller (mitcad#4803).
+        assert_eq!(usage_line(&usage), "12.500 1073741824\n");
     }
 
     #[test]
@@ -969,5 +1113,196 @@ mod tests {
     fn shell_words_keep_their_quotes() {
         assert_eq!(shell_word("/a b/c"), "'/a b/c'");
         assert_eq!(shell_word("it's"), r"'it'\''s'");
+    }
+
+    /// A job running `sh -c script` in `dir`, its log there.
+    #[cfg(unix)]
+    fn shell_job(dir: &Path, script: &str, seq: u64) -> Job {
+        Job {
+            cwd: dir.to_owned(),
+            program: "sh".to_owned(),
+            args: vec!["-c".to_owned(), script.to_owned()],
+            // The runner's own temporary folder, forwarded: the node's
+            // side gives the test a folder of its own instead.
+            env: vec![("TMPDIR".to_owned(), "/runner/tmp".to_owned())],
+            log: dir.join(format!("job-{seq}.log")),
+            limit: None,
+            seq,
+            cgroup: false,
+            needs: Vec::new(),
+            modified: Vec::new(),
+            processor: false,
+        }
+    }
+
+    /// mitcad#4615: each test on a node gets a temporary folder of its own,
+    /// which goes with what the test left in it however the test ends:
+    /// passed, failed, crashed or stopped for its timeout.
+    #[cfg(unix)]
+    #[test]
+    fn a_tests_temporary_folder_goes_however_it_ends() {
+        let dir = scratch("tmpdir");
+        let base = fs::canonicalize(std::env::temp_dir()).unwrap();
+        // Writes its temporary folder's path, leaves a folder of Qt's and a
+        // file in it, then ends as `end` says.
+        let script = |seq: u64, end: &str| {
+            format!(
+                "echo \"$TMPDIR\" > tmpdir-{seq}.txt && mkdir \"$TMPDIR/Mitcad-xyz\" && \
+                 echo x > \"$TMPDIR/Mitcad-xyz/file\" && echo x > \"$TMPDIR/left\" && {end}"
+            )
+        };
+        let cases = [
+            (1, "exit 0", Some(0)),
+            (2, "exit 3", Some(3)),
+            (3, "kill -SEGV $$", None),
+        ];
+        for (seq, end, code) in cases {
+            let job = shell_job(&dir, &script(seq, end), seq);
+            let answer = run_job(&job, Arc::new(AtomicBool::new(false)));
+            assert_eq!(answer.error, None, "{end}");
+            assert_eq!(answer.code, code, "{end}");
+            assert_eq!(answer.success, code == Some(0), "{end}");
+            let written = fs::read_to_string(dir.join(format!("tmpdir-{seq}.txt"))).unwrap();
+            let used = PathBuf::from(written.trim());
+            assert!(used.starts_with(&base) || used.starts_with(std::env::temp_dir()));
+            let name = used.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(name.starts_with(scratch::PREFIX), "{name}");
+            assert!(!used.exists(), "{end}: {} left", used.display());
+        }
+
+        // Stopped while it runs (the runner closed the input: a timeout).
+        let job = shell_job(&dir, &script(4, "sleep 30"), 4);
+        let ended = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&ended);
+        let marker = dir.join("tmpdir-4.txt");
+        let watcher = thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !marker.exists() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(50));
+            }
+            // The folder's contents are written right after the marker.
+            thread::sleep(Duration::from_millis(300));
+            flag.store(true, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        let answer = run_job(&job, ended);
+        watcher.join().unwrap();
+        assert!(answer.stopped, "{answer:?}");
+        // Not times MITCAD_TEST_TIME_SCALE (mitcad#2683): below the job's 30 s sleep.
+        assert!(started.elapsed() < Duration::from_secs(25));
+        let written = fs::read_to_string(dir.join("tmpdir-4.txt")).unwrap();
+        let used = PathBuf::from(written.trim());
+        assert!(
+            used.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(scratch::PREFIX)
+        );
+        assert!(!used.exists(), "stopped: {} left", used.display());
+        let _ = scratch::remove_tree(&dir);
+    }
+
+    /// mitcad#5203: a node's job starts in its own working folder without
+    /// moving this process, so jobs on parallel threads each start in
+    /// theirs (a process-wide move let one job's script write its files into
+    /// another job's folder); a relative log is taken from the job's folder.
+    #[cfg(unix)]
+    #[test]
+    fn parallel_jobs_each_start_in_their_own_folder() {
+        let here = std::env::current_dir().unwrap();
+        let workers: Vec<_> = (0..8u64)
+            .map(|n| {
+                thread::spawn(move || {
+                    let dir = scratch(&format!("own-cwd-{n}"));
+                    let real = fs::canonicalize(&dir).unwrap();
+                    for round in 0..5u64 {
+                        let seq = 520_300 + n * 100 + round;
+                        let script = format!("pwd -P > cwd-{seq}.txt");
+                        let mut job = shell_job(&dir, &script, seq);
+                        job.log = PathBuf::from(format!("job-{seq}.log"));
+                        let answer = run_job(&job, Arc::new(AtomicBool::new(false)));
+                        assert_eq!(answer.error, None, "{seq}");
+                        assert_eq!(answer.code, Some(0), "{seq}");
+                        let written =
+                            fs::read_to_string(dir.join(format!("cwd-{seq}.txt"))).unwrap();
+                        assert_eq!(PathBuf::from(written.trim()), real, "{seq}");
+                        assert!(dir.join(format!("job-{seq}.log")).is_file(), "{seq}");
+                    }
+                    let _ = scratch::remove_tree(&dir);
+                })
+            })
+            .collect();
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        // The test process itself never moved.
+        assert_eq!(std::env::current_dir().unwrap(), here);
+    }
+
+    /// mitcad#5011: a ctest on a node runs with a test folder in the test's
+    /// own temporary folder (its `Testing/` there, gone with it), which
+    /// reads the build tree's tests; the build tree gets no `Testing/`.
+    #[cfg(unix)]
+    #[test]
+    fn a_nodes_ctest_runs_in_a_test_folder_of_its_own() {
+        let dir = scratch("own-test-dir");
+        let build = dir.join("build");
+        fs::create_dir_all(&build).unwrap();
+        fs::write(build.join("DartConfiguration.tcl"), "BuildDirectory: x\n").unwrap();
+        // A stand-in for ctest: writes the test folder it was given and
+        // what that folder holds, and makes `Testing/Temporary` there as
+        // ctest does. Written by a process of its own (mitcad#5265: a child
+        // that another test's thread started while `fs::write` held the file
+        // open kept it open for writing, and the start failed with `Text
+        // file busy`).
+        let bin = dir.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let program = bin.join("ctest");
+        let given_file = dir.join("given.txt");
+        let given_word = shell_word(&given_file.to_string_lossy());
+        crate::test_program::write_program(
+            &program,
+            &format!(
+                "#!/bin/sh\n\
+                 echo \"$2\" > {given_word}\n\
+                 cat \"$2/CTestTestfile.cmake\" \"$2/DartConfiguration.tcl\" >> {given_word}\n\
+                 mkdir -p \"$2/Testing/Temporary\" && echo x > \"$2/Testing/Temporary/CTestCostData.txt\"\n"
+            ),
+        );
+        let job = Job {
+            program: program.to_string_lossy().into_owned(),
+            args: ctest::run_args("build", None, "x.y"),
+            ..shell_job(&dir, "", 1)
+        };
+        let answer = run_job(&job, Arc::new(AtomicBool::new(false)));
+        assert_eq!(answer.error, None);
+        assert!(answer.success, "{answer:?}");
+        let given = fs::read_to_string(&given_file).unwrap();
+        let used = PathBuf::from(given.lines().next().unwrap());
+        assert_eq!(
+            used.file_name().unwrap().to_string_lossy(),
+            ctest::OWN_TEST_DIR
+        );
+        let folder = used.parent().unwrap();
+        assert!(
+            folder
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(scratch::PREFIX),
+            "{given}"
+        );
+        assert!(
+            given.contains(&format!("subdirs([=[{}]=])", build.display())),
+            "{given}"
+        );
+        assert!(
+            given.contains(&format!("BuildDirectory: {}", used.display())),
+            "{given}"
+        );
+        // Gone with the test's temporary folder; nothing in the build tree.
+        assert!(!folder.exists(), "{} left", folder.display());
+        assert!(!build.join("Testing").exists());
+        let _ = scratch::remove_tree(&dir);
     }
 }

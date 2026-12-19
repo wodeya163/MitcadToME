@@ -21,14 +21,48 @@ import unittest
 from xml.etree import ElementTree
 import zipfile
 
+import test_time_scale
+
 
 CLI = str(Path(sys.argv[1]).resolve())
 WORK = Path(sys.argv[2]).resolve()
-TIMEOUT = 20
+TIMEOUT = test_time_scale.limit(20)
 PROTOCOL = "2025-11-25"
 TOOLS = {"document_create", "document_open", "document_list", "document_close",
          "model_command", "model_query", "document_save", "model_export", "model_reference",
-         "model_render", "model_insert_board"}
+         "model_render", "model_insert_board", "model_import"}
+# A tetrahedron of 10 mm edges along the axes, as ASCII STL (mitcad#4405).
+TETRAHEDRON_STL = """solid part
+facet normal 0 0 -1
+ outer loop
+  vertex 0 0 0
+  vertex 0 10 0
+  vertex 10 0 0
+ endloop
+endfacet
+facet normal 0 -1 0
+ outer loop
+  vertex 0 0 0
+  vertex 10 0 0
+  vertex 0 0 10
+ endloop
+endfacet
+facet normal -1 0 0
+ outer loop
+  vertex 0 0 0
+  vertex 0 0 10
+  vertex 0 10 0
+ endloop
+endfacet
+facet normal 0.57735 0.57735 0.57735
+ outer loop
+  vertex 10 0 0
+  vertex 0 10 0
+  vertex 0 0 10
+ endloop
+endfacet
+endsolid part
+"""
 CYLINDER = {"cmd": "add_feature", "def": {
     "type": "cylinder", "plane": {"type": "origin", "plane": "xy"},
     "center": [45, 10], "diameter": 16, "height": 25, "operation": "new_body"}}
@@ -201,11 +235,13 @@ def make_private(path, directory):
 class Session:
     """Reader thread gives pipe reads a timeout on Windows as well as Unix."""
 
-    def __init__(self, workspace, read_only=False, connect=False, env=None):
+    def __init__(self, workspace, read_only=False, connect=False, env=None, instance=None):
         self.stderr = tempfile.TemporaryFile(dir=workspace)
         # connect: the bridge to a window (mcp --connect) in place of the
-        # headless server.
+        # headless server; instance: to that one (--instance).
         args = [CLI, "mcp", "--connect"] if connect else [CLI, "mcp", "--workspace", str(workspace)]
+        if connect and instance:
+            args += ["--instance", instance]
         if read_only:
             args.append("--read-only")
         self.process = subprocess.Popen(args, stdin=subprocess.PIPE, env=env,
@@ -399,13 +435,17 @@ class FakeWindow:
     It answers initialize, subscriptions and every tool call (with its own
     instance id), and records each message it got. With refuse, it answers
     initialize with that error and closes the connection, as a window does
-    for an assistant disconnected there (mitcad#1289).
+    for an assistant disconnected there (mitcad#1289). While full is set,
+    it refuses each authentication as the listener does with all its client
+    slots taken (mitcad#5208).
     """
 
-    def __init__(self, discovery, instance, refuse=None):
+    def __init__(self, discovery, instance, refuse=None, full=False):
         self.instance = instance
         self.token = instance[0] * 64
         self.refuse = refuse
+        self.full = full
+        self.refused_full = 0
         self.messages = []
         self.errors = []
         self.connections = []
@@ -463,6 +503,12 @@ class FakeWindow:
             source = connection.makefile("rb")
             if json.loads(source.readline()) != {"mitcadAuth": self.token}:
                 raise AssertionError("Unexpected authentication frame")
+            if self.full:
+                with self.lock:
+                    self.refused_full += 1
+                connection.sendall(b'{"authenticated":false,"error":"too many clients"}\n')
+                connection.shutdown(socket.SHUT_RDWR)
+                return
             connection.sendall(b'{"authenticated":true}\n')
             for line in source:
                 message = json.loads(line)
@@ -614,6 +660,7 @@ class McpTest(unittest.TestCase):
             elapsed = time.monotonic() - started
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, b"")
+            # Not times MITCAD_TEST_TIME_SCALE (mitcad#2683): below the two connect timeouts' 10 s.
             self.assertLess(elapsed, 9, "The discovery records were probed one after the other")
             self.assertNotIn(b"QSocketNotifier", result.stderr)
             self.assertEqual((live.connections(), first.connections(), second.connections()), (2, 1, 1))
@@ -746,6 +793,80 @@ class McpTest(unittest.TestCase):
                 client.finish()
             self.assertFalse(refusing.errors + second.errors, refusing.errors + second.errors)
 
+    def test_a_full_window_is_told_as_full_not_as_not_running(self):
+        # mitcad#5208: a window whose 8 client slots are all taken refuses
+        # the probe "too many clients". It runs: the listing shows it as
+        # full, a bridge without --instance answers the calls with the
+        # words "too many assistants", never "MitCad is not running", and
+        # keeps looking until a place is free.
+        discovery, env = self.private_discovery()
+        too_many = "MitCad has too many assistants connected (8 at most)"
+        with FakeWindow(discovery, "a" * 32, full=True) as window:
+            listed = subprocess.run([CLI, "mcp", "--list-instances"], env=env,
+                                    capture_output=True, timeout=TIMEOUT)
+            self.assertEqual(listed.returncode, 0, listed.stderr)
+            self.assertEqual([(item["instance"], item.get("full")) for item in json.loads(listed.stdout)["instances"]],
+                             [(window.instance, True)])
+            with Session(self.workspace, connect=True, env=env) as client:
+                info = client.initialize()
+                self.assertEqual(info["serverInfo"]["name"], "mitcad")
+                for _ in range(2):
+                    response = client.request("tools/call", {"name": "document_list", "arguments": {}})
+                    self.assertNotIn("error", response)
+                    result = response["result"]
+                    self.assertTrue(result["isError"], result)
+                    text = result["content"][0]["text"]
+                    self.assertIn(too_many, text)
+                    self.assertIn("assistant indicator", text)
+                    self.assertNotIn("not running", text)
+                    time.sleep(0.3)
+                client.stderr.seek(0)
+                said = client.stderr.read().decode("utf-8")
+                self.assertIn(too_many, said)
+                self.assertNotIn("not running", said)
+                # A place is free: the bridge that kept looking connects.
+                window.full = False
+                deadline = time.monotonic() + TIMEOUT
+                while True:
+                    result = client.request("tools/call", {"name": "document_list", "arguments": {}})["result"]
+                    if not result.get("isError"):
+                        self.assertEqual(result["structuredContent"], {"window": window.instance})
+                        break
+                    self.assertIn(too_many, result["content"][0]["text"])
+                    self.assertLess(time.monotonic(), deadline, "The bridge did not connect once a place was free")
+                    time.sleep(0.2)
+                self.assertEqual(window.methods()[:2], ["initialize", "notifications/initialized"])
+                client.finish()
+            self.assertGreater(window.refused_full, 0)
+        self.assertFalse(window.errors, window.errors)
+
+    def test_a_bridge_for_one_window_answers_its_client_when_the_window_is_full(self):
+        # mitcad#5208: with --instance (as the chat panel's agent and a
+        # command copied for one window start it) a full window's refusal
+        # answers the client's initialize as a JSON-RPC error in words,
+        # instead of the bridge closing during the client's handshake.
+        discovery, env = self.private_discovery()
+        with FakeWindow(discovery, "b" * 32, full=True) as window:
+            with Session(self.workspace, connect=True, env=env, instance=window.instance) as client:
+                response = client.request("initialize", {
+                    "protocolVersion": PROTOCOL, "capabilities": {},
+                    "clientInfo": {"name": "mitcad-integration-test", "version": "1"}})
+                self.assertNotIn("result", response)
+                self.assertEqual(response["error"]["code"], -32001)
+                message = response["error"]["message"]
+                self.assertIn("MitCad has too many assistants connected (8 at most)", message)
+                self.assertNotIn("not running", message)
+                # Every request gets the same answer; a notification none.
+                client.notify("notifications/initialized")
+                listed = client.request("tools/list")
+                self.assertEqual(listed["error"]["message"], message)
+                client.process.stdin.close()
+                self.assertEqual(client.process.wait(timeout=TIMEOUT), 1)
+                client.stderr.seek(0)
+                self.assertIn("too many assistants", client.stderr.read().decode("utf-8"))
+            self.assertEqual(window.methods(), [])
+        self.assertFalse(window.errors, window.errors)
+
     def test_connect_ends_after_a_request_with_an_unusable_id(self):
         # mitcad#1317: the window answers a request whose id is neither a
         # string nor an integer with a null id; at the end of its input the
@@ -815,6 +936,18 @@ class McpTest(unittest.TestCase):
                 "drawing": {"sheet": "A3", "views": ["front", "top", "right", "iso"]}})["result"]
             self.assertEqual((drawing["pages"], drawing["views"], drawing["sheet"]), (1, 4, "A3"))
             self.assertTrue((self.workspace / "box.pdf").read_bytes().startswith(b"%PDF-1.4"))
+            # Fields at the schema's defaults, as a client fills them in, are
+            # not refused (mitcad#4333); labels true without cut_sheet is.
+            client.tool("model_export", {
+                "document": first, "path": "box.pdf", "format": "pdf", "overwrite": True,
+                "labels": False, "points": True, "center": True, "spacing": 5,
+                "drawing": {"sheet": "A3", "views": ["front"]}})
+            self.assertTrue((self.workspace / "box.pdf").read_bytes().startswith(b"%PDF-1.4"))
+            refused = client.tool("model_export", {
+                "document": first, "path": "labels.pdf", "format": "pdf", "labels": True,
+                "drawing": {"sheet": "A3", "views": ["front"]}}, error=True)
+            self.assertIn("labels is only accepted with cut_sheet", refused["error"])
+            self.assertFalse((self.workspace / "labels.pdf").exists())
             client.tool("model_export", {"document": first, "path": "box.svg", "format": "svg",
                                          "drawing": {"path": "other.svg"}}, error=True)
             self.assertFalse((self.workspace / "box.svg").exists())
@@ -1127,6 +1260,73 @@ class McpTest(unittest.TestCase):
                 "format": "svg", "drawing": {"per_body": True, "views": ["front"]}})["result"]
             self.assertEqual(result["sheets"], 2)
             self.assertEqual(len(result["files"]), 2)
+            client.finish()
+
+    def test_model_import_by_path_and_inline(self):
+        # mitcad#4405: a user's STL of an existing part read into the
+        # design, from the workspace and as its bytes inline: one mesh body
+        # in one undo step each, the private file of the inline bytes gone
+        # after; a path outside the workspace or with '..', a format
+        # import_file does not read and data over 4 MiB refused.
+        (self.workspace / "parts").mkdir()
+        stl = self.workspace / "parts" / "ramp.stl"
+        stl.write_text(TETRAHEDRON_STL, encoding="ascii")
+        outside = tempfile.TemporaryDirectory(prefix="outside-", dir=WORK)
+        self.addCleanup(outside.cleanup)
+        (Path(outside.name) / "elsewhere.stl").write_text(TETRAHEDRON_STL, encoding="ascii")
+        inline = base64.b64encode(stl.read_bytes()).decode("ascii")
+        with Session(self.workspace) as client:
+            client.initialize()
+            tools = {tool["name"]: tool for tool in client.request("tools/list")["result"]["tools"]}
+            self.assertEqual(set(tools["model_import"]["inputSchema"]["properties"]),
+                             {"document", "path", "data", "filename", "name", "unit_mm", "wrap"})
+            for arguments, named in (({"path": "parts/ramp.stl"}, None),
+                                     ({"data": inline, "filename": "ramp.stl"}, "ramp.stl")):
+                document = client.tool("document_create", {})["document"]
+                state = client.tool("model_query", {"document": document, "query": {"query": "document"}})["result"]
+                imported = client.tool("model_import", dict(arguments, document=document))
+                made = imported["result"]["bodies"]
+                self.assertEqual([body["kind"] for body in made], ["mesh"], imported)
+                if named is None:
+                    self.assertTrue(os.path.samefile(imported["path"], stl), imported)
+                else:
+                    self.assertEqual(imported["filename"], named, imported)
+                    self.assertNotIn("path", imported)
+                bodies = client.tool("model_query", {"document": document, "query": {
+                    "query": "bodies", "properties": True}})["result"]
+                self.assertEqual(len(bodies), 1, bodies)
+                self.assertEqual((bodies[0]["uid"], bodies[0]["kind"]), (made[0]["uid"], "mesh"))
+                after = client.tool("model_query", {"document": document, "query": {"query": "document"}})["result"]
+                self.assertEqual(after["undo_depth"], state["undo_depth"] + 1)
+                self.assertEqual(after["undo"], "Import ramp.stl")
+                client.tool("model_command", {"document": document, "command": {"cmd": "undo"}})
+                self.assertEqual(client.tool("model_query", {"document": document, "query": {
+                    "query": "bodies"}})["result"], [])
+                client.tool("document_close", {"document": document, "discard": True})
+            # The inline bytes' private folder is gone.
+            left = list(Path(tempfile.gettempdir()).glob("mitcad-mcp-import-%d-*" % client.process.pid))
+            self.assertEqual(left, [])
+            document = client.tool("document_create", {})["document"]
+            depth = client.tool("model_query", {"document": document, "query": {
+                "query": "document"}})["result"]["undo_depth"]
+            for arguments, words in (
+                    ({"path": "../%s/elsewhere.stl" % Path(outside.name).name}, "'..'"),
+                    ({"path": str(Path(outside.name) / "elsewhere.stl")}, "leaves the MCP workspace"),
+                    ({"path": "parts/ramp.f3d"}, "a .f3d file is not one of them"),
+                    ({"data": inline, "filename": "../ramp.stl"}, "plain file name"),
+                    ({"data": inline}, "data needs filename"),
+                    ({"path": "parts/ramp.stl", "data": inline, "filename": "ramp.stl"}, "not both"),
+                    ({"data": base64.b64encode(bytes(4 * 1024 * 1024 + 1)).decode("ascii"),
+                      "filename": "big.stl"}, "at most 4 MiB can be sent inline")):
+                refused = client.tool("model_import", dict(arguments, document=document), error=True)
+                self.assertIn(words, refused["error"])
+            self.assertEqual(client.tool("model_query", {"document": document, "query": {
+                "query": "document"}})["result"]["undo_depth"], depth)
+            client.tool("document_close", {"document": document, "discard": True})
+            client.finish()
+        with Session(self.workspace, read_only=True) as client:
+            client.initialize()
+            client.tool("model_import", {"document": "D1", "path": "parts/ramp.stl"}, error=True)
             client.finish()
 
     def print_import_state(self, client, document):
@@ -2286,11 +2486,13 @@ class McpTest(unittest.TestCase):
             brief = client.tool("model_reference", {"section": "Feature definitions"})
             self.assertTrue(brief["brief"])
             self.assertIn("extended: true", brief["note"])
-            long = client.tool("model_reference", {"section": "Feature definitions",
+            # A section longer than one part (mitcad#5291: Feature definitions
+            # is now a short hub; its entries are in the topic files).
+            long = client.tool("model_reference", {"section": "Import and export",
                                                    "extended": True})
             self.assertTrue(long["truncated"])
             self.assertLessEqual(len(long["text"].encode("utf-8")), 64 * 1024)
-            rest = client.tool("model_reference", {"section": "Feature definitions",
+            rest = client.tool("model_reference", {"section": "Import and export",
                                                    "offset": long["next_offset"],
                                                    "extended": True})
             self.assertTrue(rest["text"])

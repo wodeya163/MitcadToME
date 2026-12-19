@@ -6,8 +6,11 @@
 #include <cstddef>
 #include <iterator>
 #include <limits>
+#include <vector>
 
+#include <QFontMetricsF>
 #include <QObject>
+#include <QSettings>
 
 namespace mitcad {
 
@@ -162,6 +165,15 @@ void addDistanceReadout(MeasureReadout& readout, const gp_Pnt& p, const gp_Pnt& 
   }
 }
 
+void addAxisReadout(MeasureReadout& readout, const gp_Pnt& p, const gp_Pnt& q, const MeasureReadoutRow& axis) {
+  MeasureCallout callout;
+  callout.key = QStringLiteral("axis");
+  // The middle of coincident points is the one point.
+  callout.anchor = middle(p, q);
+  callout.rows.push_back(axis);
+  readout.callouts.push_back(callout);
+}
+
 std::vector<QRectF> placeCallouts(const std::vector<CalloutBox>& boxes, const QRectF& view, const QPointF& away,
                                   QHash<QString, QPointF>& kept, const QHash<QString, QPointF>& dragged) {
   const QRectF inside = view.adjusted(kViewMargin, kViewMargin, -kViewMargin, -kViewMargin);
@@ -230,6 +242,41 @@ double distanceToSegment(const QPointF& at, const QPointF& a, const QPointF& b) 
   }
   const QPointF nearest = a + ab * t;
   return std::hypot(at.x() - nearest.x(), at.y() - nearest.y());
+}
+
+bool measureOtherUnitSetting() {
+  const QSettings settings;
+  return settings.value(QStringLiteral("measure/show_other_unit"), false).toBool();
+}
+
+void setMeasureOtherUnitSetting(bool shown) {
+  QSettings settings;
+  settings.setValue(QStringLiteral("measure/show_other_unit"), shown);
+}
+
+CalloutRowsLayout layoutCalloutRows(const std::vector<MeasureReadoutRow>& rows, const QFont& font, double room,
+                                    double pad, double rowGap) {
+  CalloutRowsLayout laid;
+  const QFontMetricsF metrics(font);
+  laid.line = metrics.height() + 2.0 * pad;
+  double plain = 0.0; // the widest value as plain text: the stacked field
+  std::vector<AlignedWidths> values;
+  for (const MeasureReadoutRow& row : rows) {
+    laid.tagWidth = std::max(laid.tagWidth, metrics.horizontalAdvance(row.name) + 2.0 * pad);
+    plain = std::max(plain, metrics.horizontalAdvance(row.value) + 2.0 * pad);
+    values.push_back(measureAlignedValue(row.value, font));
+  }
+  laid.block = layoutAlignedBlock(values, metrics.horizontalAdvance(QLatin1Char(' ')));
+  laid.valueWidth = laid.block.width + 2.0 * pad;
+  const int count = static_cast<int>(rows.size());
+  const double gaps = rowGap * std::max(0, count - 1);
+  laid.size = QSizeF(laid.tagWidth + laid.valueWidth, count * laid.line + gaps);
+  if (laid.size.width() > room) {
+    laid.stacked = true;
+    laid.valueWidth = plain;
+    laid.size = QSizeF(std::max(laid.tagWidth, plain), 2.0 * count * laid.line + gaps);
+  }
+  return laid;
 }
 
 } // namespace mitcad

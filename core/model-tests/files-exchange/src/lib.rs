@@ -42,3 +42,16 @@ mod body_look_colors_3677_tests;
 // Print Regions' colours written to 3MF and OBJ files, a split's pieces
 // each in its colour (mitcad#3837).
 mod print_regions_3837_tests;
+// The occurrences picked limit a body's placements in every format, as
+// Export…'s Selected bodies sends them (mitcad#4107).
+mod export_picked_occurrences_4107_tests;
+// The visible bodies with Isolate on: only what the view shows is written
+// (mitcad#4280, GitHub mitcad/Mitcad#1437).
+mod visible_export_isolated_4280_tests;
+// Mesh exports of large designs stopped by the memory guard between bodies,
+// and STL files written as they go (mitcad#5116).
+mod export_memory_5116_tests;
+// import_file's to_origin: what a file brought moved to the origin by Move
+// features in the import's undo step (mitcad#5435, GitHub
+// mitcad/Mitcad#1744).
+mod import_to_origin_5435_tests;

@@ -3,7 +3,7 @@
 // > New Project, Open Project, Open from Cloud, Open Read-Only, Project
 // Settings and Save to Project, and the project indicator. The dialogs
 // are files/ProjectDialogs.hpp and files/ProjectSettings.hpp; the core's
-// side is commands.md, "Projects".
+// side is reference/documents.md, "Projects".
 #include "../MainWindow.hpp"
 #include "../WindowManager.hpp"
 
@@ -32,6 +32,7 @@
 #include "LiveController.hpp"
 #include "LockController.hpp"
 #include "NewDesignSave.hpp"
+#include "OwnDesignPresets.hpp"
 #include "ProjectDialogs.hpp"
 #include "ProjectIndicator.hpp"
 #include "ProjectSettings.hpp"
@@ -178,6 +179,7 @@ void MainWindow::setCurrentProject(const ProjectState& project, bool check) {
     updateOpenProjects(this);
     m_remote->projectChanged(check);
     m_locks->projectChanged();
+    scheduleFileWatch(); // its folder may have become a project (mitcad#5170)
     // MitCad Cloud's uploads and live events follow the project (mitcad#1957).
     if (m_cloud != nullptr) {
       m_cloud->projectChanged(project);
@@ -663,6 +665,7 @@ void MainWindow::showProjectSettings() {
     m_live->projectSettingsChanged(m_project.root);
     m_locks->settingsChanged();
     refreshProjectsPanel(); // the display name (mitcad#152)
+    followProjectPolicy(m_project.root); // the design policy (mitcad#4973)
   };
   // Edit locks and live updates (mitcad#89): before the project stops
   // syncing, this session's locks are released (published while the live
@@ -696,6 +699,14 @@ void MainWindow::showProjectSettings() {
 bool MainWindow::saveToProject() {
   if (m_nativeUi && m_session) {
     showHint(tr("Finish the current command before saving."));
+    return false;
+  }
+  // Edit in Place: Save writes the linked source, which has its place
+  // already (mitcad#4278).
+  if (m_inPlaceHolder) {
+    qInfo().noquote() << QStringLiteral("Save to Project: refused during Edit in Place of %1")
+                             .arg(QFileInfo(m_inPlaceFile).fileName());
+    showHint(tr("Finish Edit in Place first: Save writes %1.").arg(QFileInfo(m_inPlaceFile).fileName()));
     return false;
   }
   const QString path = m_filePath;
@@ -910,6 +921,21 @@ void MainWindow::showDesignInPanel(const QString& path) {
   setProjectsPanelShown(true, true);
   const QString file = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
   m_projectsPanel->revealDesign(m_project.root, QDir(m_project.root).relativeFilePath(file));
+}
+
+void MainWindow::followProjectPolicy(const QString& root) {
+  if (root.isEmpty()) {
+    return;
+  }
+  QList<MainWindow*> windows{this};
+  if (m_windowManager != nullptr) {
+    windows = m_windowManager->windows();
+  }
+  for (MainWindow* window : std::as_const(windows)) {
+    if (window != nullptr && !window->m_filePath.isEmpty() && isInside(window->m_filePath, root)) {
+      useProjectPolicy(*window->m_document, window->m_filePath);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

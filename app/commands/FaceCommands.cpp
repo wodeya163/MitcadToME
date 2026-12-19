@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: MIT
 // Shell, Draft, Offset Face, Replace Face, Split Face, Split Body and
-// Delete (U4; commands.md, "Face features (F2)").
+// Delete (U4; reference/face-features.md, "Face features in common").
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <vector>
 
+#include <QDebug>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QStringList>
 
 #include <TopExp_Explorer.hxx>
 #include <gp_Pnt.hxx>
 
+#include "../build/BuildModel.hpp"
 #include "CommandFactories.hpp"
 #include "CommandSupport.hpp"
+#include "DraftType.hpp"
 #include "SplitToolLinks.hpp"
 
 // The labels of this file's fixed choices for the catalogues: the panel
@@ -22,14 +27,13 @@
 [[maybe_unused]] static const char* const kFaceCommandsChoiceNames[] = {
     QT_TRANSLATE_NOOP("Choice", "Splitting Tool"),
     QT_TRANSLATE_NOOP("Choice", "Separate Pieces"),
+    // Draft's Type (mitcad#4618).
+    QT_TRANSLATE_NOOP("Choice", "Fixed Plane"),
+    QT_TRANSLATE_NOOP("Choice", "Parting Line"),
 };
 
 namespace mitcad::cmd {
 namespace {
-
-std::function<bool(const CommandState&)> choiceIs(const QString& id, const QString& value) {
-  return [id, value](const CommandState& state) { return state.choice(id) == value; };
-}
 
 Selection facesOf(const QJsonObject& feature, const CommandContext& context) {
   Selection items;
@@ -39,6 +43,40 @@ Selection facesOf(const QJsonObject& feature, const CommandContext& context) {
                         context));
   }
   return items;
+}
+
+// Draft's fixed edges in its faces' order, as the model takes them (one per
+// face, mitcad#2834 and mitcad#4619): for each face the picked edge of
+// `body` whose name says it lies on that face. None when a face has no such
+// edge or several, or an edge lies on no face or on two.
+std::optional<QJsonArray> fixedEdgesInOrder(const Selection& faces, const Selection& edges, const QString& body) {
+  const auto onFace = [](const SelectionItem& edge, const QString& face) {
+    const QStringList sides = build::edgeFaces(edge.name);
+    return std::any_of(sides.begin(), sides.end(), [&face](const QString& side) {
+      return side == face || side.startsWith(face + QLatin1Char('#'));
+    });
+  };
+  QJsonArray ordered;
+  for (const SelectionItem& face : faces) {
+    const SelectionItem* found = nullptr;
+    for (const SelectionItem& edge : edges) {
+      if (edge.owner != body || !onFace(edge, face.name)) {
+        continue;
+      }
+      if (found) {
+        return std::nullopt;
+      }
+      found = &edge;
+    }
+    if (!found || ordered.contains(found->name)) {
+      return std::nullopt;
+    }
+    ordered.append(found->name);
+  }
+  if (ordered.size() != edges.size()) {
+    return std::nullopt;
+  }
+  return ordered;
 }
 
 // Shell's faces with their own thickness (mitcad#2443): a list of rows, each
@@ -95,13 +133,16 @@ CommandDef shellCommand(const CommandContext& context) {
           .withoutMeshes()
           .withTooltip(QObject::tr("Faces to remove, or a body to hollow closed"))
           .withHoverChain(SelectKind::Face, QStringLiteral("tangent_chain")),
-      checkInput(QStringLiteral("tangent_chain"), QObject::tr("Tangent Chain"), true),
+      checkInput(QStringLiteral("tangent_chain"), QObject::tr("Tangent Chain"), true)
+          .withTooltip(QObject::tr("Also remove the faces joined to the picked ones through smooth edges")),
       choiceInput(QStringLiteral("direction"), QObject::tr("Direction"),
                   {{QStringLiteral("inside"), QStringLiteral("Inside")},
                    {QStringLiteral("outside"), QStringLiteral("Outside")},
                    {QStringLiteral("both"), QStringLiteral("Both")}},
-                  QStringLiteral("inside")),
+                  QStringLiteral("inside"))
+          .withTooltip(QObject::tr("Where the wall goes: inside the body, outside it, or both")),
       valueInput(QStringLiteral("inside"), QObject::tr("Inside Thickness"), ValueKind::Length, QStringLiteral("2 mm")).withStepMinimum(0.0)
+          .withTooltip(QObject::tr("The wall's thickness inside the body's faces"))
           .withVisible(inside)
           .withManipulator([](const CommandState& state, const CommandContext& model) -> std::optional<Manipulator> {
             auto handle = faceArrow(state, model, QStringLiteral("faces"));
@@ -111,10 +152,12 @@ CommandDef shellCommand(const CommandContext& context) {
             return handle;
           }),
       valueInput(QStringLiteral("outside"), QObject::tr("Outside Thickness"), ValueKind::Length, QStringLiteral("2 mm")).withStepMinimum(0.0)
+          .withTooltip(QObject::tr("The wall's thickness outside the body's faces"))
           .withVisible(outside),
       choiceInput(QStringLiteral("shell_type"), QObject::tr("Shell Type"),
                   {{QStringLiteral("sharp"), QStringLiteral("Sharp")}, {QStringLiteral("rounded"), QStringLiteral("Rounded")}},
-                  QStringLiteral("sharp")),
+                  QStringLiteral("sharp"))
+          .withTooltip(QObject::tr("Rounded rounds the outer corners of an outside wall; Sharp keeps them sharp")),
       // Faces whose wall has a thickness of its own (mitcad#2443).
       listInput(kOwnThickness, QObject::tr("Own Thickness"),
                 {selectionInput(QStringLiteral("faces"), QObject::tr("Faces"), SelectKind::Face, 1, 0)
@@ -123,10 +166,12 @@ CommandDef shellCommand(const CommandContext& context) {
                  valueInput(QStringLiteral("inside"), QObject::tr("Inside Thickness"), ValueKind::Length,
                             QStringLiteral("4 mm"))
                      .withStepMinimum(0.0, true)
+                     .withTooltip(QObject::tr("These faces' wall thickness inside the body"))
                      .withVisible(shellInside),
                  valueInput(QStringLiteral("outside"), QObject::tr("Outside Thickness"), ValueKind::Length,
                             QStringLiteral("4 mm"))
                      .withStepMinimum(0.0, true)
+                     .withTooltip(QObject::tr("These faces' wall thickness outside the body"))
                      .withVisible(shellOutside)},
                 QObject::tr("Add Faces"), QObject::tr("Faces %1"), 0)
           .withTooltip(QObject::tr("Faces whose wall is thicker or thinner than the shell's")),
@@ -233,53 +278,166 @@ CommandDef shellCommand(const CommandContext& context) {
 // ---------------------------------------------------------------------------
 // Draft
 
+// The edges of a saved draft's parting line as items.
+Selection partingEdgesOf(const QJsonObject& feature, const CommandContext& context) {
+  Selection items;
+  for (const QJsonValue& edge : feature.value(QStringLiteral("parting_edges")).toArray()) {
+    items.append(itemOf(QJsonObject{{QStringLiteral("body"), feature.value(QStringLiteral("body"))},
+                                    {QStringLiteral("edge"), edge}},
+                        context));
+  }
+  return items;
+}
+
 CommandDef draftCommand(const CommandContext& context) {
   CommandDef def;
   def.id = QStringLiteral("solid.draft");
   def.name = QObject::tr("Draft");
   def.icon = QStringLiteral("draft");
-  def.tooltip = QObject::tr("Tilts faces about where they meet a fixed plane");
-  def.keywords = {QStringLiteral("taper"), QStringLiteral("mould"), QStringLiteral("mold")};
+  def.tooltip = QObject::tr("Tilts faces about a fixed plane or drafts them from a parting line");
+  def.keywords = {QStringLiteral("taper"), QStringLiteral("mould"), QStringLiteral("mold"),
+                  QStringLiteral("parting line")};
   def.featureType = QStringLiteral("draft");
+  // Type (mitcad#4618): Fixed Plane shows the inputs as before, Parting
+  // Line its own (DraftType.hpp) and Pull Direction, which both share.
   def.inputs = {
-      selectionInput(QStringLiteral("plane"), QObject::tr("Plane"), kPlaneKinds, 1, 1)
-          .withTooltip(QObject::tr("The fixed plane: its normal is the pull direction"))
-          .withAccepts(isPlanar),
+      draftTypeInput(),
+      // Needed unless Fixed Edges and a Pull Direction are given
+      // (mitcad#4619); the panel still starts with it, and a plane picked
+      // moves on to Faces. The optional inputs come after Faces, which takes
+      // any number of picks, so that the picks never move into them.
+      selectionInput(QStringLiteral("plane"), QObject::tr("Plane"), kPlaneKinds, 0, 1)
+          .withTooltip(QObject::tr("The plane the faces turn about; its normal is the pull direction unless one is "
+                                   "given"))
+          .withAccepts(isPlanar)
+          .withPicksWhileEmpty()
+          .withVisible(draftAboutPlane),
       selectionInput(QStringLiteral("faces"), QObject::tr("Faces"), SelectKind::Face, 1, 0)
           .withoutMeshes()
-          .withHoverChain(SelectKind::Face, QStringLiteral("tangent_chain")),
+          .withTooltip(QObject::tr("The faces to tilt about where they meet the plane"))
+          .withHoverChain(SelectKind::Face, QStringLiteral("tangent_chain"))
+          .withVisible(draftAboutPlane),
+      // Optional, as Draft Analysis's (mitcad#4619): the plane's normal when
+      // empty. A Parting Line draft needs it (mitcad#4618); its parting line
+      // comes after it, so that its first edge pick does not move into it.
+      // Its tooltip says which by the type (mitcad#4819).
+      selectionInput(QStringLiteral("pull"), QObject::tr("Pull Direction"), kPlaneKinds | kAxisKinds, 0, 1)
+          .withAccepts([](const SelectionItem& item) { return isPlanar(item) || isAxial(item); })
+          .withTooltip(pullDirectionTooltip(CommandState()))
+          .withTooltipFor(pullDirectionTooltip),
+      // One straight edge on each face, which it turns about instead of the
+      // plane (the model's fixed_edges, mitcad#2834 and mitcad#4619).
+      selectionInput(QStringLiteral("fixed_edges"), QObject::tr("Fixed Edges"), SelectKind::Edge, 0, 0)
+          .withoutMeshes()
+          .withAccepts(isStraightLine)
+          .withTooltip(QObject::tr("A straight edge on each face that the face turns about instead of the plane"))
+          .withVisible(draftAboutPlane),
+      selectionInput(QStringLiteral("parting_edges"), QObject::tr("Parting Line"), SelectKind::Edge, 1, 0)
+          .withoutMeshes()
+          .withTooltip(QObject::tr("The edges the faces beside them are drafted from, curved ones too"))
+          .withHoverChain(SelectKind::Edge, QStringLiteral("tangent_chain"))
+          .withVisible(draftFromPartingLine),
+      // Both types (mitcad#4819): in Parting Line, Two Sides and Symmetric
+      // draft the faces on both sides of the line.
       choiceInput(QStringLiteral("draft_type"), QObject::tr("Draft Sides"),
                   {{QStringLiteral("one"), QStringLiteral("One Side")},
                    {QStringLiteral("two"), QStringLiteral("Two Sides")},
                    {QStringLiteral("symmetric"), QStringLiteral("Symmetric")}},
-                  QStringLiteral("one")),
-      valueInput(QStringLiteral("angle"), QObject::tr("Angle"), ValueKind::Angle, QStringLiteral("5 deg")),
+                  QStringLiteral("one"))
+          .withTooltip(QObject::tr("One Side, Two Sides: the other side by Angle 2, or Symmetric: both by Angle")),
+      valueInput(QStringLiteral("angle"), QObject::tr("Angle"), ValueKind::Angle, QStringLiteral("5 deg"))
+          .withTooltip(QObject::tr("How far the faces lean from the pull direction")),
       valueInput(QStringLiteral("angle2"), QObject::tr("Angle 2"), ValueKind::Angle, QStringLiteral("5 deg"))
-          .withVisible(choiceIs(QStringLiteral("draft_type"), QStringLiteral("two"))),
+          .withTooltip(QObject::tr("How far the faces on the other side lean from the pull direction"))
+          .withVisible([](const CommandState& state) {
+            return state.choice(QStringLiteral("draft_type")) == QStringLiteral("two");
+          }),
       flipInput(QStringLiteral("flip"), QObject::tr("Flip Pull Direction")),
-      checkInput(QStringLiteral("tangent_chain"), QObject::tr("Tangent Chain"), true),
+      checkInput(QStringLiteral("other_side"), QObject::tr("Other Side"), false)
+          .withTooltip(QObject::tr("Draft the faces on the other side of the parting line"))
+          .withVisible([](const CommandState& state) { return draftFromPartingLine(state) && draftOnOneSide(state); }),
+      checkInput(QStringLiteral("tangent_chain"), QObject::tr("Tangent Chain"), true)
+          .withTooltip(QObject::tr("Also take the faces or edges that continue the picked ones smoothly")),
   };
   def.enabled = [&context] { return hasBodies(context); };
 
   def.build = [](const CommandState& state, const CommandContext&) {
     Built result;
+    if (draftFromPartingLine(state)) {
+      const Selection& edges = state.items(QStringLiteral("parting_edges"));
+      const QString body = oneBody(edges, result, QStringLiteral("parting_edges"));
+      if (body.isEmpty()) {
+        return result;
+      }
+      const Selection& pull = state.items(QStringLiteral("pull"));
+      if (pull.isEmpty()) {
+        return Built::failure(QObject::tr("Select the pull direction."), QStringLiteral("pull"));
+      }
+      result.def = {{QStringLiteral("type"), QStringLiteral("draft")},
+                    {QStringLiteral("body"), body},
+                    {QStringLiteral("parting_edges"), names(edges, SelectKind::Edge)},
+                    {QStringLiteral("pull"), pull.first().reference()},
+                    {QStringLiteral("angle"), state.expression(QStringLiteral("angle"))}};
+      writePartingOptions(state, body, result.def);
+      return result;
+    }
     const Selection& faces = state.items(QStringLiteral("faces"));
     const QString body = oneBody(faces, result, QStringLiteral("faces"));
     if (body.isEmpty()) {
       return result;
     }
+    const Selection& plane = state.items(QStringLiteral("plane"));
+    const Selection& pull = state.items(QStringLiteral("pull"));
+    const Selection& edges = state.items(QStringLiteral("fixed_edges"));
+    const QString type = state.choice(QStringLiteral("draft_type"));
+    std::optional<QJsonArray> fixed;
+    if (!edges.isEmpty()) {
+      fixed = fixedEdgesInOrder(faces, edges, body);
+      // Names that do not tell (an imported draft's, say): one edge per
+      // face in the order they are listed, which the model checks.
+      if (!fixed && edges.size() == faces.size()) {
+        fixed = names(edges, SelectKind::Edge);
+      }
+      if (!fixed) {
+        return Built::failure(QObject::tr("Fixed Edges: pick one straight edge on each face."),
+                              QStringLiteral("fixed_edges"));
+      }
+      if (type != QStringLiteral("one")) {
+        return Built::failure(QObject::tr("Draft Sides: a draft about fixed edges drafts one side."),
+                              QStringLiteral("draft_type"));
+      }
+    }
+    // An edited draft's plane that the panel cannot show (an .ipt draft's
+    // plane fixed where it is, mitcad#4767): with fixed edges it gives only
+    // the pull direction, and it is kept while Plane stays empty.
+    const QJsonValue keptPlane = state.object(QStringLiteral("kept")).value(QStringLiteral("plane"));
+    const bool keepsPlane = plane.isEmpty() && fixed && !keptPlane.isUndefined();
+    if (plane.isEmpty()) {
+      if (!fixed) {
+        return Built::failure(QObject::tr("Select the plane."), QStringLiteral("plane"));
+      }
+      if (pull.isEmpty() && !keepsPlane) {
+        return Built::failure(QObject::tr("Select the plane or a pull direction."), QStringLiteral("plane"));
+      }
+    }
     result.def = {{QStringLiteral("type"), QStringLiteral("draft")},
                   {QStringLiteral("body"), body},
                   {QStringLiteral("faces"), names(faces, SelectKind::Face)},
-                  {QStringLiteral("plane"), state.items(QStringLiteral("plane")).first().reference()},
                   {QStringLiteral("angle"), state.expression(QStringLiteral("angle"))}};
-    const QString type = state.choice(QStringLiteral("draft_type"));
-    if (type != QStringLiteral("one")) {
-      result.def.insert(QStringLiteral("symmetric"), true);
+    if (!plane.isEmpty()) {
+      result.def.insert(QStringLiteral("plane"), plane.first().reference());
+    } else if (keepsPlane) {
+      result.def.insert(QStringLiteral("plane"), keptPlane);
     }
-    if (type == QStringLiteral("two")) {
-      result.def.insert(QStringLiteral("angle2"), state.expression(QStringLiteral("angle2")));
+    if (!pull.isEmpty()) {
+      result.def.insert(QStringLiteral("pull"), pull.first().reference());
     }
+    if (fixed) {
+      result.def.insert(QStringLiteral("fixed_edges"), *fixed);
+    }
+    // Two Sides as `angle2` alone: the model refuses a symmetric draft with
+    // a second angle (mitcad#4819).
+    writeDraftSides(state, result.def);
     if (state.checked(QStringLiteral("flip"))) {
       result.def.insert(QStringLiteral("flip"), true);
     }
@@ -289,9 +447,43 @@ CommandDef draftCommand(const CommandContext& context) {
     return result;
   };
 
+  // A draft from a parting line opens in the Parting Line type, its pull
+  // direction from `pull` or, where an imported draft gives it as its plane,
+  // from the plane (mitcad#4618). A draft about fixed edges may have no
+  // plane, and a pull direction of its own (mitcad#4619); an .ipt draft's
+  // fixed edges show too.
   def.load = [](const QJsonObject& feature, CommandState& state, const CommandContext& context) {
+    const bool parting = draftTypeOf(feature) == kPartingLine;
+    state.setChoice(kDraftType, draftTypeOf(feature));
     state.setItems(QStringLiteral("faces"), facesOf(feature, context));
-    state.setItems(QStringLiteral("plane"), {itemOf(feature.value(QStringLiteral("plane")), context)});
+    const QString pullKey = parting ? partingPullKey(feature) : QStringLiteral("pull");
+    const QJsonValue plane = feature.value(QStringLiteral("plane"));
+    const bool planeIsPull = pullKey == QStringLiteral("plane");
+    const bool hasPlane = !planeIsPull && (plane.isObject() || plane.isString());
+    const SelectionItem planeItem = hasPlane ? itemOf(plane, context) : SelectionItem();
+    state.setItems(QStringLiteral("plane"), planeItem.isValid() ? Selection{planeItem} : Selection{});
+    // A plane the panel cannot show (an .ipt draft about fixed edges has a
+    // plane fixed where it is, square to its pull direction, mitcad#4767):
+    // Plane stays empty and `build` keeps the plane while it does.
+    QJsonObject kept;
+    if (hasPlane && !planeItem.isValid() && !feature.value(QStringLiteral("fixed_edges")).toArray().isEmpty()) {
+      kept.insert(QStringLiteral("plane"), plane);
+      qDebug().noquote() << QStringLiteral("Draft: keeps its plane, which gives the pull direction of its fixed edges");
+    }
+    state.setObject(QStringLiteral("kept"), kept);
+    const QJsonValue pull = feature.value(pullKey);
+    state.setItems(QStringLiteral("pull"),
+                   pull.isObject() || pull.isString() ? Selection{itemOf(pull, context)} : Selection{});
+    Selection edges;
+    for (const QJsonValue& edge : feature.value(QStringLiteral("fixed_edges")).toArray()) {
+      edges.append(itemOf(QJsonObject{{QStringLiteral("body"), feature.value(QStringLiteral("body"))},
+                                      {QStringLiteral("edge"), edge}},
+                          context));
+    }
+    state.setItems(QStringLiteral("fixed_edges"), edges);
+    if (parting) {
+      state.setItems(QStringLiteral("parting_edges"), partingEdgesOf(feature, context));
+    }
     loadValue(state, QStringLiteral("angle"), feature.value(QStringLiteral("angle")), feature, context);
     loadValue(state, QStringLiteral("angle2"), feature.value(QStringLiteral("angle2")), feature, context);
     state.setChoice(QStringLiteral("draft_type"), feature.contains(QStringLiteral("angle2"))
@@ -300,15 +492,31 @@ CommandDef draftCommand(const CommandContext& context) {
                                                       ? QStringLiteral("symmetric")
                                                       : QStringLiteral("one"));
     state.setChecked(QStringLiteral("flip"), feature.value(QStringLiteral("flip")).toBool());
+    state.setChecked(QStringLiteral("other_side"), feature.value(QStringLiteral("other_side")).toBool());
     state.setChecked(QStringLiteral("tangent_chain"), feature.value(QStringLiteral("tangent_chain")).toBool(true));
   };
 
-  // The plane's offset (the importer's) has no input.
+  // The plane's offset (the importer's) has no input. Without a plane, a
+  // draft about fixed edges along its pull direction (mitcad#4619), or one
+  // from a parting line (mitcad#4618); with fixed edges a plane the panel
+  // cannot show is kept (`load`, mitcad#4767).
   def.canEdit = [&context](const QJsonObject& feature) {
-    return isShowable(feature.value(QStringLiteral("plane")), context) && !feature.contains(QStringLiteral("offset"));
+    const QJsonValue plane = feature.value(QStringLiteral("plane"));
+    const QJsonValue pull = feature.value(QStringLiteral("pull"));
+    const bool fixedEdges = !feature.value(QStringLiteral("fixed_edges")).toArray().isEmpty();
+    const bool planeShown = plane.isUndefined() || plane.isNull()
+                                ? fixedEdges || !feature.value(QStringLiteral("parting_edges")).toArray().isEmpty()
+                                : fixedEdges || isShowable(plane, context);
+    const bool pullShown = pull.isUndefined() || pull.isNull() || isShowable(pull, context);
+    return planeShown && pullShown && !feature.contains(QStringLiteral("offset"));
   };
 
   def.describe = [](const CommandState& state, const CommandContext&) {
+    if (draftFromPartingLine(state)) {
+      return QStringLiteral("Added draft from a parting line of %1 edge(s), angle %2 deg")
+          .arg(state.items(QStringLiteral("parting_edges")).size())
+          .arg(degrees(state.value(QStringLiteral("angle"))));
+    }
     return QStringLiteral("Added draft of %1 face(s), angle %2 deg")
         .arg(state.items(QStringLiteral("faces")).size())
         .arg(degrees(state.value(QStringLiteral("angle"))));
@@ -332,6 +540,7 @@ CommandDef offsetFaceCommand(const CommandContext& context) {
       // shows the faces a pick takes with Tangent Chain on.
       selectionInput(QStringLiteral("faces"), QObject::tr("Faces"), SelectKind::Face, 1, 0)
           .withoutMeshes()
+          .withTooltip(QObject::tr("Faces of one body to move along their normals"))
           .withHoverChain(SelectKind::Face, QStringLiteral("tangent_chain")),
       valueInput(QStringLiteral("distance"), QObject::tr("Distance"), ValueKind::Length, QStringLiteral("2 mm"))
           .withTooltip(QObject::tr("Positive out of the material"))
@@ -398,6 +607,7 @@ CommandDef replaceFaceCommand(const CommandContext& context) {
   def.inputs = {
       selectionInput(QStringLiteral("faces"), QObject::tr("Source Faces"), SelectKind::Face, 1, 0)
           .withoutMeshes()
+          .withTooltip(QObject::tr("Faces of one body to replace with the target"))
           .withHoverChain(SelectKind::Face, QStringLiteral("tangent_chain")),
       selectionInput(QStringLiteral("target"), QObject::tr("Target Faces"), kPlaneKinds | SelectKind::Body, 1, 1)
           .withTooltip(QObject::tr("A plane, a face of another body (also curved) or a surface body"))
@@ -410,7 +620,8 @@ CommandDef replaceFaceCommand(const CommandContext& context) {
             const Selection& target = s.items(QStringLiteral("target"));
             return !target.isEmpty() && target.first().kind == SelectKind::Plane;
           }),
-      checkInput(QStringLiteral("tangent_chain"), QObject::tr("Tangent Chain"), true),
+      checkInput(QStringLiteral("tangent_chain"), QObject::tr("Tangent Chain"), true)
+          .withTooltip(QObject::tr("Also replace the faces that continue the selected ones smoothly")),
   };
   def.enabled = [&context] { return hasBodies(context); };
   def.build = [](const CommandState& state, const CommandContext&) {
@@ -456,18 +667,21 @@ CommandDef splitFaceCommand(const CommandContext& context) {
   def.id = QStringLiteral("solid.split_face");
   def.name = QObject::tr("Split Face");
   def.icon = QStringLiteral("split-face");
-  def.tooltip = QObject::tr("Splits faces along a plane, a face, a body or sketch curves");
+  def.tooltip = QObject::tr("Splits faces along a plane, a face, a body, sketch curves or a curve on them");
   def.featureType = QStringLiteral("split_face");
   def.extendedToolPreview = true; // the splitting tool as it is extended (mitcad#712)
   def.inputs = {
-      selectionInput(QStringLiteral("faces"), QObject::tr("Faces to Split"), SelectKind::Face, 1, 0).withoutMeshes(),
-      toolInput(),
-      checkInput(QStringLiteral("extend"), QObject::tr("Extend Splitting Tool"), true),
+      selectionInput(QStringLiteral("faces"), QObject::tr("Faces to Split"), SelectKind::Face, 1, 0)
+          .withTooltip(QObject::tr("Faces of one body the splitting tool cuts"))
+          .withoutMeshes(),
+      toolInput(QString(), true), // a curve feature's curve too (mitcad#5358)
+      checkInput(QStringLiteral("extend"), QObject::tr("Extend Splitting Tool"), true)
+          .withTooltip(QObject::tr("Extends a face, sketch curves or a curve on the faces so that the tool cuts through them")),
       toolOffsetInput(),
   };
   def.inputs += directionInputs();
   def.enabled = [&context] { return hasBodies(context); };
-  def.build = [](const CommandState& state, const CommandContext&) {
+  def.build = [](const CommandState& state, const CommandContext& model) {
     Built result;
     const Selection& faces = state.items(QStringLiteral("faces"));
     const QString body = oneBody(faces, result, QStringLiteral("faces"));
@@ -477,7 +691,7 @@ CommandDef splitFaceCommand(const CommandContext& context) {
     QJsonObject def{{QStringLiteral("type"), QStringLiteral("split_face")},
                     {QStringLiteral("body"), body},
                     {QStringLiteral("faces"), names(faces, SelectKind::Face)}};
-    if (!addTool(def, state, result)) {
+    if (!addTool(def, state, result, model)) {
       return result;
     }
     result.def = def;
@@ -795,9 +1009,12 @@ CommandDef splitBodyCommand(const CommandContext& context) {
           }),
       withTool(selectionInput(QStringLiteral("bodies"), QObject::tr("Bodies to Split"), SelectKind::Body, 1, 0)
                    .withoutMeshes()
+                   .withTooltip(QObject::tr("The bodies the splitting tool cuts into pieces"))
                    .withOnChange(forget)),
       withTool(toolInput().withOnChange(forget)),
-      withTool(checkInput(QStringLiteral("extend"), QObject::tr("Extend Splitting Tool"), true)),
+      withTool(checkInput(QStringLiteral("extend"), QObject::tr("Extend Splitting Tool"), true)
+                   .withTooltip(QObject::tr("Extends a face or sketch curves of the tool so that they cut through "
+                                            "the bodies"))),
       withTool(toolOffsetInput()),
   };
   for (const InputDef& input : directionInputs()) {
@@ -857,7 +1074,7 @@ CommandDef splitBodyCommand(const CommandContext& context) {
                                         "body holds apart, set Type to Separate Pieces."),
                             QStringLiteral("tool"));
     }
-    if (!addTool(def, state, result)) {
+    if (!addTool(def, state, result, context)) {
       return result;
     }
     if (keepsSelected(state)) {
@@ -988,7 +1205,9 @@ CommandDef deleteFaceCommand(const CommandContext& context) {
   def.keywords = {QStringLiteral("delete"), QStringLiteral("remove"), QStringLiteral("heal"), QStringLiteral("defeature")};
   def.featureType = QStringLiteral("delete_face");
   def.inputs = {
-      selectionInput(QStringLiteral("faces"), QObject::tr("Faces"), SelectKind::Face, 1, 0).withoutMeshes(),
+      selectionInput(QStringLiteral("faces"), QObject::tr("Faces"), SelectKind::Face, 1, 0)
+          .withTooltip(QObject::tr("Faces of one body to remove; the faces around extend to close the gap"))
+          .withoutMeshes(),
   };
   def.enabled = [&context] { return hasBodies(context); };
   def.build = [](const CommandState& state, const CommandContext&) {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Dogbone (mitcad#1011; commands.md, "Dogbone"): relief cuts at a body's
+// Dogbone (mitcad#1011; reference/manufacturing.md, "Dogbone"): relief cuts at a body's
 // inside corners, so that a router bit clears the sharp corner a square
 // part fits into. In the SOLID tab's MODIFY group.
 #include <QJsonArray>
@@ -68,6 +68,8 @@ CommandDef dogboneCommand(const CommandContext& context) {
   def.keywords = {QStringLiteral("cnc"), QStringLiteral("router"), QStringLiteral("relief"),
                   QStringLiteral("t-bone"), QStringLiteral("corner")};
   def.featureType = QStringLiteral("dogbone");
+  // The reliefs only cut (mitcad#4891): their tool is drawn as a cut's.
+  def.cutPreview = true;
   def.inputs = {
       selectionInput(QStringLiteral("picks"), QObject::tr("Corners"),
                      SelectKind::Edge | SelectKind::Face | SelectKind::Body, 1, 0)
@@ -76,7 +78,8 @@ CommandDef dogboneCommand(const CommandContext& context) {
                                    "or a body for all of them"))
           .withAccepts([](const SelectionItem& item) { return item.kind != SelectKind::Edge || isLine(item); }),
       valueInput(QStringLiteral("diameter"), QObject::tr("Tool Diameter"), ValueKind::Length,
-                 QStringLiteral("6.35 mm")).withStepMinimum(0.0, true),
+                 QStringLiteral("6.35 mm")).withStepMinimum(0.0, true)
+          .withTooltip(QObject::tr("The router bit's diameter: each relief is a round cut as wide as the bit")),
       valueInput(QStringLiteral("extra"), QObject::tr("Extra"), ValueKind::Length, QStringLiteral("0.1 mm")).withStepMinimum(0.0)
           .withTooltip(QObject::tr("How far the relief reaches beyond the sharp corner")),
       choiceInput(QStringLiteral("dogbone_type"), QObject::tr("Type"), kDogboneTypes, QStringLiteral("diagonal"))

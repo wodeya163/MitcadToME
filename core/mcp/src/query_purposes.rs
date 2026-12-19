@@ -537,7 +537,7 @@ pub const QUERY_PURPOSES: &[(&str, &str)] = &[
     ),
     (
         "drawing_snap",
-        "Tells where a drawing annotation being placed or dragged would snap to keep the spacing of the dimensions beside it, without changing anything.",
+        "Tells where a drawing annotation being placed or dragged, a view being dragged, or a point clicked or dragged on the sheet would snap (to the spacing of the dimensions beside it, or to the drawing's grid while its Snap to Grid is on), without changing anything.",
     ),
     (
         "print_plates",
@@ -765,6 +765,14 @@ pub const QUERY_PURPOSES: &[(&str, &str)] = &[
         "Gives what the simulation draws for each operation's tool of a setup: a milling tool's revolved outline with its holder or the spindle nose, a turning tool's insert and holder outlines with their thickness.",
     ),
     (
+        "cam_fixtures",
+        "Gives the fixtures of a CAM setup (the bodies that hold the stock: a vise, clamps, a plate), each with its name and its mesh in the design's coordinates, as the simulation draws them.",
+    ),
+    (
+        "cam_table",
+        "Gives the table of a CAM setup's machine (T-slot table, grid plate with named holes, or a flat bed) in the setup's work coordinates, as the simulation draws it: at its known position on the machine, otherwise centred under the stock.",
+    ),
+    (
         "cam_holders",
         "Lists the tool holders of the holder library (spindle tapers BT30, BT40, BT50, TTS with ER, DC16 and drill chuck noses) with their revolved outlines, or gives the holder a name such as BT40-ER32-70 makes; also the holders of the user's own saved from bodies.",
     ),
@@ -837,12 +845,24 @@ pub const QUERY_PURPOSES: &[(&str, &str)] = &[
         "Lists the design's welds with their kind, parts, size, side and process, their joint edges and welds, and their total length, filler volume and mass, with the totals of the welds that are built.",
     ),
     (
+        "cam_height_of",
+        "Gives the work Z of a vertex, point, level edge or flat level face in a CAM setup's work coordinates, for an operation's heights, or why it is not level.",
+    ),
+    (
         "cam_setup_work",
         "Gives the work zero, axes and stock a new or edited CAM setup would have with the fields given, or why those fields would be refused or could not be machined, without changing the design.",
     ),
     (
         "cam_points_path",
         "Gives the contour a lathe setup's points profile rows make, in work coordinates, or why the rows cannot make one, without changing the design.",
+    ),
+    (
+        "cam_hole_plan",
+        "Gives Make Hole Operations' plan for a milling setup: its holes in groups within the asked diameters, each with the drill picked for it (a tapped group its tap drill) and the operations that drill them, one Spot then one Drill a group, ready to add, without changing the design.",
+    ),
+    (
+        "cam_holes",
+        "Lists the holes and bosses of a milling setup's bodies along its Z: their faces, centers, diameters, tops, bottoms and steps, whether through, partial, countersunk or open from the setup's side, and the groups of alike holes; with a drilling, the holes it picks and its Hole Selection adds.",
     ),
     (
         "cam_auto_bottom",
@@ -871,6 +891,10 @@ pub const QUERY_PURPOSES: &[(&str, &str)] = &[
     (
         "cam_playback",
         "Gives the stock of a milling setup's program at any place (moves cut and the share of the next), forwards or backwards, from a session the model keeps: a new session's grid, stock, part and findings, then only the heights changed since the last answer, without changing the design.",
+    ),
+    (
+        "cam_setup_sheet",
+        "Gives a setup's sheet for the operator as one HTML page to print: machine, work zero and offset, stock, the tools in load order with stick-out and holder, the operations with speeds, times and notes, and the totals, without changing the design.",
     ),
     (
         "cam_timeline",
@@ -1038,6 +1062,49 @@ pub const QUERY_PURPOSES: &[(&str, &str)] = &[
     (
         "body_timeline",
         "Lists the timeline steps of one body's history in order: the step that made it, the later steps that may change it, the step that moved it into a component, and what those steps use, across components; and the component it ends in. Nothing changes.",
+    ),
+    // Bodies copied for a paste into any design (mitcad#4094).
+    (
+        "copy_bodies",
+        "Copies bodies and the visible bodies of occurrences as they are placed now, each with its shape data, name, material and appearances, for the paste_bodies command of this design or another. Nothing changes.",
+    ),
+    // Mount Component (mitcad#4345).
+    (
+        "build_mount_preview",
+        "Previews mounting a component on a BUILD profile's side: where it goes, each hole the profile gets with its size, depth and screw length, and the warnings, without changing the design.",
+    ),
+    (
+        "build_mount_holes",
+        "Lists the holes of a component's mount face with their centres and diameters (with like, those of a picked hole's size) and tells whether the component has its mount setup.",
+    ),
+    (
+        "build_mounts",
+        "Lists the mounted components with how each is mounted and whether its holes are out of date because a later step moved it.",
+    ),
+    // A shaft mounted into a hole (mitcad#4605).
+    (
+        "build_mount_shaft_preview",
+        "Previews mounting a component as a shaft into a hole: where it goes, the shaft's and the hole's diameters, the depth and the fit warnings, without changing the design.",
+    ),
+    // A project's design policy (mitcad#4973).
+    (
+        "project_policy",
+        "Gives the design policy of the project the design is in, soft or enforced with its allowed presets, and whether the design's Root matches it. Nothing changes.",
+    ),
+    // A sheet's shaded views' paint order checked (mitcad#5141).
+    (
+        "drawing_shading_check",
+        "Checks that the shaded views of a drawing sheet show the nearest face at each point: for each shaded view, its triangles, the polygons it paints and the sample points where a face behind another one shows.",
+    ),
+    // Optimize Design (mitcad#5143).
+    (
+        "unused_resources",
+        "Lists what the design keeps that nothing in it uses (texture sets of library appearances, appearances, materials, print profiles, sketch blocks, property types, CAM machines, posts and holders, tables and user parameters) by kind, with the bytes each adds to the design file. Nothing changes.",
+    ),
+    // Movement levels of components (mitcad#5279).
+    (
+        "movement_level",
+        "Gives the window's movement level (play, joints or full), the root's design-policy movement and the highest level that policy allows. Nothing changes.",
     ),
 ];
 

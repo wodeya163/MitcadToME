@@ -28,8 +28,9 @@
 # Usage: tools/check-all.sh [--full] [--ui-jobs N] [--ui-retry-jobs N] [--ui auto|all]
 #          [--ctest auto|all] [--ctest-jobs N] [--testrun auto|off]
 #          [--corpus auto|always|never] [--corpus-tests N] [--corpus-jobs N]
-#          [--memory SIZE|auto] [--overlap auto|off] [--fresh] [--only STEP,...]
+#          [--memory SIZE|auto] [--overlap auto|off] [--node-steps auto|off] [--fresh] [--only STEP,...]
 #          [--release-passed DIR --release-tag X.Y.Z-rcN [--all-geometry]]
+#          [--extra-slow | --only-extra-slow]
 #   --full          the full check, before a release build: --ctest all,
 #                   --corpus always, --ui all (--release is the same), and
 #                   at the end each fuzz target of core/fuzz for 60 s
@@ -109,6 +110,41 @@
 #                   tests run only with "all". --only ctest:<name> runs that
 #                   test whatever changed (with "ctest" also the others
 #                   that changed).
+#   --extra-slow, --only-extra-slow
+#                   the ctests labelled extra-slow (mitcad#5264), which
+#                   every check leaves out, scoped, --full, --fresh and a
+#                   release's alike (a scoped check that would run one by
+#                   its changed sources says so in one line, "left out:
+#                   extra-slow ..."): --extra-slow plans them as the other
+#                   tests (run when changed, every one with --full);
+#                   --only-extra-slow runs only them, whatever changed, and
+#                   without --only only the configure, build and ctest
+#                   steps. Both pass through to the test runner
+#                   (mitcad-testrun --extra-slow, --only-extra-slow), and
+#                   ctest -j without it gets -LE extra-slow or -L
+#                   extra-slow. --only ctest:<name> runs a named one too.
+#   --categories LIST
+#                   only the tests of these categories (mitcad#4909;
+#                   comma-separated: bundle, twice-daily), for the ctests
+#                   and the UI tests alike, before --ctest and --ui ask
+#                   their mode (so --ctest all --ui all --categories
+#                   twice-daily runs exactly that category). A test's
+#                   category is its line in tools/test-categories.tsv as
+#                   $MITCAD_TEST_CATEGORIES_REF (default origin/dev) has
+#                   it, never the checked tree's own (a branch does not
+#                   move its own test), or $MITCAD_TEST_CATEGORIES_FILE
+#                   (a tree without git); a test not in the file is in
+#                   "bundle", and without any file a run without
+#                   "bundle" is refused. A test of another category still runs when
+#                   it is named in --only or when the checked tree changes
+#                   its own files against that ref (a ctest: the files its
+#                   command names, its registration; a UI test: its script
+#                   and tools/ui-scripts/<name>.*). When the checked tree
+#                   changes tools/test-categories.tsv itself, every
+#                   category runs. The log says which file it read
+#                   ("== categories: ...") and what it left out. Not with
+#                   --full (the full and release checks run every
+#                   category); the corpus group has no category.
 #   --ctest-jobs N  the most ctests at once (default: the test runner
 #                   decides by memory and CPU; ctest -j without it: the
 #                   cores / 4).
@@ -166,7 +202,24 @@
 #                   many tests at once (with the runner the tests at once
 #                   only with --corpus-tests). A child runs at most
 #                   CORPUS_TIMEOUT (300 s, MITCAD_CORPUS_TIMEOUT; times
-#                   MITCAD_TEST_TIME_SCALE).
+#                   MITCAD_TEST_TIME_SCALE). On a cluster node the corpus
+#                   step needs its tests' need on one host available
+#                   beside the node's reserve (mitcad-testrun
+#                   --memory-need by the nodes' profiles, else 10G;
+#                   MITCAD_CORPUS_NODE_LEAST to fix it) and its runner
+#                   keeps a reserve of 2G there (MITCAD_CORPUS_NODE_RESERVE,
+#                   mitcad#4615); through the cluster's test queue a node
+#                   is held for it until one has that room, and it waits
+#                   for one up to 300 s before it runs here
+#                   (MITCAD_CORPUS_NODE_WAIT, mitcad#4759). Its need and
+#                   its run there read this machine's profiles beside the
+#                   nodes', the newer runs and files of the two counting
+#                   (mitcad-testrun --profiles-also, mitcad#4759). With a
+#                   runner that has --node-only, the step's runner runs
+#                   here and each corpus test waits for a node of its own
+#                   through the queue up to that time instead, so that they
+#                   spread over the nodes (mitcad#4802;
+#                   MITCAD_CORPUS_SPREAD=0: the whole step on one node).
 #   --memory SIZE   the memory the whole run may use (default
 #                   $MITCAD_CHECK_MEMORY, else "auto"; "none": no limit), in
 #                   a systemd slice of its own (MemoryMax, no swap) beneath
@@ -257,7 +310,40 @@
 #                   logs and results are as without the queue. "off", or
 #                   no queue answering: each step schedules its own tests
 #                   as before, the ctest step after the build.
-#   --fresh         configure from scratch (cmake --fresh: a new CMake
+#   --node-steps MODE
+#                   "auto" (default, $MITCAD_CHECK_NODE_STEPS) or "off":
+#                   with "auto" and the cluster switched on (MITCAD_CLUSTER
+#                   with its file "enabled"; tools/testrun/README.md "A
+#                   check's heavy steps on nodes", mitcad#2995) the heavy
+#                   steps run on the cluster's nodes, each on a free node
+#                   of its own (mitcad-testrun --step-on-node: the least
+#                   loaded node with at least 13G available and no other
+#                   step on it, a lock per node in the cluster's folder),
+#                   in this folder over the shared file system with this
+#                   environment (distcc's hosts with the node itself as
+#                   localhost, ccache's folder and size as here, cargo's
+#                   jobs within the step's memory limit there), in a
+#                   systemd scope with a memory limit on the node: the
+#                   build step (after the configure and vcpkg's install
+#                   here; the test runner's own target is built here first,
+#                   check-logs/build-runner.log, unless a pinned pipeline's
+#                   MITCAD_TESTRUN_BIN names one), clippy of the lint
+#                   steps (unless MITCAD_NODE_STEP takes it, below), the
+#                   crates' test build beside the build step
+#                   (core.cargo_build and core.cargo_build_release; their
+#                   tests run through the test runner as before) and the
+#                   corpus run (its runner on the node runs the corpus
+#                   tests there, without the queue and the other nodes,
+#                   with the nodes' profiles, MITCAD_NODE_TEST_PROFILES,
+#                   else state/node-test-profiles.json in the cluster's
+#                   folder, started from this machine's). The other steps,
+#                   the ctest step, the UI tests, fmt, deps, guide and
+#                   root-compile, stay here. The steps' logs, status files
+#                   and rows are where they were. Without the cluster, when
+#                   no node takes a step, or when its node is lost (ssh
+#                   255, no answer) or kills it for memory, the step runs
+#                   here as before, and the run's output says why.
+#   --fresh        configure from scratch (cmake --fresh: a new CMake
 #                   cache; the objects, cargo's builds and vcpkg_installed
 #                   stay), when a cached value has to be found again: an
 #                   option's or cache variable's default, a find_* result,
@@ -390,8 +476,10 @@ CORPUS_SOURCES=(core/f3d core/import core/freecad core/zip core/ipt core/tests
 CORPUS_SOURCES+=(core/ifc tools/cli/ifc-corpus.cmake)
 # The vector helpers the readers and the import use (mitcad#582).
 CORPUS_SOURCES+=(core/vec3)
-# Single .f3d designs checked item by item (mitcad#311).
-CORPUS_SOURCES+=(tools/cli/f3d-designs.cmake)
+# Single .f3d designs checked item by item (mitcad#311), one row file each
+# in tools/cli/f3d-designs/ (mitcad#4252): a design's row added, changed or
+# removed runs the corpus group.
+CORPUS_SOURCES+=(tools/cli/f3d-designs.cmake tools/cli/f3d-designs tools/cli/f3d-design-rows.cmake)
 # The .solidcraft import (mitcad#450).
 CORPUS_SOURCES+=(core/solidcraft third_party/solidcraft tools/cli/solidcraft-corpus.cmake)
 # The crates split off the .f3d reader (mitcad#776).
@@ -417,10 +505,22 @@ CORPUS_CRATES+=(mitcad-import-appearances)
 # The corpora's lab queues, read by the corpus tests, and the FreeCAD designs
 # (mitcad#2739).
 CORPUS_SOURCES+=(tools/cli/lab-queue.cmake tools/cli/fcstd-designs.cmake)
+# Every input of a corpus test counts (mitcad#5134): each script that
+# registers or runs a test of CORPUS_TESTS and each file it reads belongs
+# here, and each folder of designs it reads in corpus_folders. Besides the
+# ones above: f3d.corpus_parameters' script, iam.corpus_reorient.*'s, the
+# reference models' scripts freecad.corpus reads ("# Mitcad expects" lines),
+# and the time scale the corpus runner (core/tests/parallel_runs.cpp) and
+# every corpus test's TIMEOUT are scaled by.
+CORPUS_SOURCES+=(tools/cli/f3d-parameters.cmake tools/cli/reorient-corpus.cmake tools/freecad-export/models
+  tools/test-bundle/test_time_scale.hpp cmake/TestTimeScale.cmake)
 CORPUS_PASSED=${XDG_CACHE_HOME:-$HOME/.cache}/mitcad/corpus-passed
 # The build files every UI test depends on, what the application is built
 # from (which the smoke set depends on), the smoke set, and the test
-# library every UI test uses.
+# library every UI test uses. Their Markdown documents (the READMEs, the
+# OCCT port's README and its patch tests' documents) and the OCCT port
+# patches' descriptions do not count (files_digest, mitcad#794 and
+# mitcad#4804): a change of documents only selects no UI test.
 UI_BASE=(third_party CMakeLists.txt CMakePresets.json cmake triplets rust-toolchain.toml vcpkg.json)
 UI_COMMON=(app geometry core)
 UI_SMOKE=(smoke workflow command file)
@@ -447,6 +547,40 @@ CTEST_PASSED=${XDG_CACHE_HOME:-$HOME/.cache}/mitcad/ctest-passed
 # The memory a corpus test's child may commit, and its time.
 CORPUS_MEMORY=${MITCAD_CORPUS_MEMORY:-1536M}
 CORPUS_TIMEOUT=${MITCAD_CORPUS_TIMEOUT:-300}
+# The corpus step on a cluster node (mitcad#4615): the memory a node must
+# have available to take it, and the reserve its runner keeps there. The
+# nodes' profiles of 13.12.2026: the step's 15 tests together peak at
+# 8.1 GiB at the most (the sum of each test's largest peak; the largest
+# file 1.6 GiB), so 10G (all of them at once beside the node's 2G reserve,
+# as --node-reserve) takes a node beside a few UI tests, where the 13G of
+# every heavy step took only an idle one. This machine's reserve (a tenth
+# of its memory) is not the node's.
+# mitcad#4759: still no node in bundle-dev-862, whose nodes had 8.4 GiB
+# available beside the check's tests. All at once is not the step's need:
+# its runner fits its tests into the memory it has, and its longest tests
+# set its time. So the floor is its tests' need on one host, by the nodes'
+# profiles each time (corpus_node_least: mitcad-testrun --memory-need, what
+# ends them as early as all at once, with the runner's own; 3.6 GiB by
+# those profiles of 2.12.2026, against 10 GiB all at once), beside the
+# node's reserve; 10G only when the runner cannot tell (an older one), and
+# MITCAD_CORPUS_NODE_LEAST fixes it. Through the cluster's test queue the
+# step asks the queue for a node (its claim held on one until that has the
+# room, mitcad-testrun --queue), and it waits for one up to
+# CORPUS_NODE_WAIT seconds before it runs here, the reason in its line.
+CORPUS_NODE_LEAST_GIVEN=${MITCAD_CORPUS_NODE_LEAST:-}
+CORPUS_NODE_LEAST=${MITCAD_CORPUS_NODE_LEAST:-10G}
+CORPUS_NODE_RESERVE=${MITCAD_CORPUS_NODE_RESERVE:-2G}
+CORPUS_NODE_WAIT=${MITCAD_CORPUS_NODE_WAIT:-300}
+# mitcad#4802: the whole step on one node ran its tests one node's room at
+# a time (900 to 1700 s in December 2026). With the cluster's test queue
+# and a runner that has --node-only, the step's runner runs here and places
+# each corpus test through the queue as a node-only entry, so that the
+# tests spread over the nodes: each waits for a node (one is held for it as
+# for a long entry) up to CORPUS_NODE_WAIT seconds from the step's start,
+# after which this machine may take those no node took; each test's
+# children fit the smallest node, and keep the node's reserve there.
+# MITCAD_CORPUS_SPREAD=0 keeps the whole step on one node (mitcad#4759).
+CORPUS_SPREAD=${MITCAD_CORPUS_SPREAD:-1}
 # The time scale of a slower machine (MITCAD_TEST_TIME_SCALE, mitcad#2683,
 # tools/test-time-scale.sh): the UI tests' and the layout probe's limits
 # here; the ctests' timeouts when configuring, the corpus children's and the
@@ -462,6 +596,9 @@ source "$PIPE/tools/check-step-order.sh"
 # scope (mitcad#3010): its self-test is the ctest repo.scope-memory.
 # shellcheck source=tools/scope-memory.sh
 source "$PIPE/tools/scope-memory.sh"
+# The f3d designs parts' header lines in the corpus step's output: its
+# self-test is the ctest repo.corpus-part-headers.
+source "$PIPE/tools/corpus-part-headers.sh"
 UI_TIMEOUT_WRITTEN=$UI_TIMEOUT
 UI_TIMEOUT=$((UI_TIMEOUT * TIME_SCALE))
 LAYOUT_TIMEOUT=$((120 * TIME_SCALE))
@@ -494,6 +631,11 @@ OVERLAP=${MITCAD_CHECK_OVERLAP:-auto}
 # it answers after the build (queue_up).
 QUEUE_MODE=${MITCAD_CHECK_QUEUE:-auto}
 QUEUE=0
+# The heavy steps on the cluster's nodes (mitcad#2995): NODE_STEPS_MODE as
+# asked, NODE_STEPS=1 once the switch is on and the runner can
+# (node_steps_check).
+NODE_STEPS_MODE=${MITCAD_CHECK_NODE_STEPS:-auto}
+NODE_STEPS=0
 FULL=0
 DRY=0
 FRESH=()
@@ -502,6 +644,12 @@ ONLY=""
 RELEASE_PASSED=""
 RELEASE_TAG=""
 ALL_GEOMETRY=0
+# The ctests labelled extra-slow (mitcad#5264): leave (the default), add or
+# only (--extra-slow, --only-extra-slow).
+EXTRA_SLOW=leave
+EXTRA_SLOW_LABEL=extra-slow
+# The test categories that run (mitcad#4909, --categories): empty is every one.
+CATEGORIES=""
 ARGS=("$@")
 while [ $# -gt 0 ]; do
   case $1 in
@@ -518,12 +666,16 @@ while [ $# -gt 0 ]; do
     --memory) MEMORY=$2; shift 2 ;;
     --overlap) OVERLAP=$2; shift 2 ;;
     --queue) QUEUE_MODE=$2; shift 2 ;;
+    --node-steps) NODE_STEPS_MODE=$2; shift 2 ;;
     --fresh) FRESH=(--fresh); shift ;;
     --only) ONLY=$2; shift 2 ;;
     --dry-run) DRY=1; shift ;;
     --release-passed) RELEASE_PASSED=$2; shift 2 ;;
     --release-tag) RELEASE_TAG=$2; shift 2 ;;
     --all-geometry) ALL_GEOMETRY=1; shift ;;
+    --extra-slow) EXTRA_SLOW=add; shift ;;
+    --only-extra-slow) EXTRA_SLOW=only; shift ;;
+    --categories) CATEGORIES=$2; shift 2 ;;
     -h | --help) sed -n '3,/^set -uo/{/^set -uo/d;s/^# \{0,1\}//;p}' "$SELF"; exit 0 ;;
     *) echo "unknown option $1 (--help)" >&2; exit 2 ;;
   esac
@@ -534,11 +686,22 @@ case $CTEST in auto | all) ;; *) echo "--ctest auto or all" >&2; exit 2 ;; esac
 case $TESTRUN in auto | off) ;; *) echo "--testrun auto or off" >&2; exit 2 ;; esac
 case $OVERLAP in auto | off) ;; *) echo "--overlap auto or off" >&2; exit 2 ;; esac
 case $QUEUE_MODE in auto | off) ;; *) echo "--queue auto or off" >&2; exit 2 ;; esac
+case $NODE_STEPS_MODE in auto | off) ;; *) echo "--node-steps auto or off" >&2; exit 2 ;; esac
 [[ $UI_RETRY_JOBS =~ ^[1-9][0-9]*$ ]] || { echo "--ui-retry-jobs a number of at least 1" >&2; exit 2; }
+if [ -n "$CATEGORIES" ]; then
+  [[ ,$CATEGORIES, =~ ^,((bundle|twice-daily),)+$ ]] ||
+    { echo "--categories a comma-separated list of bundle, twice-daily" >&2; exit 2; }
+  [ "$FULL" = 0 ] || { echo "--categories is not for --full: the full and release checks run every category" >&2; exit 2; }
+fi
 if [ "$FULL" = 1 ]; then
   CTEST=all
   CORPUS=always
   UI=all
+fi
+# Only the extra-slow ctests (mitcad#5264): without --only, the steps that
+# build them and the ctest step.
+if [ "$EXTRA_SLOW" = only ] && [ -z "$ONLY" ]; then
+  ONLY=configure,build,ctest
 fi
 # The test runner's arguments of a release gate's ctest step.
 RELEASE_ARGS=()
@@ -817,6 +980,86 @@ if [ -f "$HISTORY" ]; then
 fi
 printf 'step\tseconds\tresult\n' > "$TIMINGS"
 
+# The test categories (--categories, mitcad#4909): the categories file of
+# $MITCAD_TEST_CATEGORIES_REF (origin/dev unless set), never the checked
+# tree's, into check-logs/test-categories.tsv; what the tree changes against
+# that ref (check-logs/category-changes.diff, git diff -U0, and the changed
+# paths, category-changed.txt), for the tests whose own files changed; and
+# UI_CATEGORY, each listed UI test's category (a UI test not listed is in
+# "bundle"). MITCAD_TEST_CATEGORIES_FILE names the file instead of the ref (a
+# tree without git, as a release root's mirror; mitcad#4909). A tree that
+# changes the file itself runs every category (CATEGORIES emptied), so that no
+# branch moves its own test out of its own check. Without a file, every test
+# is in "bundle": a run without "bundle" in --categories is refused (exit 2),
+# since it would run nothing and pass.
+CATEGORY_FILE=""
+CATEGORY_CHANGES=""
+CATEGORY_CHANGED=""
+declare -A UI_CATEGORY=()
+# BEGIN category functions (tools/test_ctest_fingerprints.py sources this block)
+# category_ui_load file: UI_CATEGORY from a categories file's ui-<name> lines.
+category_ui_load() {
+  local name word
+  UI_CATEGORY=()
+  while IFS=$'\t' read -r name word _; do
+    case $name in ui-*) ;; *) continue ;; esac
+    case $word in bundle | twice-daily) UI_CATEGORY[${name#ui-}]=$word ;; esac
+  done < "$1"
+}
+# ui_category_out name: the UI test's category (its line, else "bundle") is
+# not among CATEGORIES (comma-separated; empty: every category runs).
+ui_category_out() {
+  [ -n "$CATEGORIES" ] || return 1
+  [[ ",$CATEGORIES," != *",${UI_CATEGORY[$1]:-bundle},"* ]]
+}
+# END category functions
+categories_setup() {
+  local ref=${MITCAD_TEST_CATEGORIES_REF:-origin/dev} from at
+  CATEGORY_FILE=$LOGS/test-categories.tsv
+  CATEGORY_CHANGES=$LOGS/category-changes.diff
+  CATEGORY_CHANGED=$LOGS/category-changed.txt
+  : > "$CATEGORY_CHANGES"
+  : > "$CATEGORY_CHANGED"
+  at=$(git rev-parse -q --verify "$ref^{commit}" 2> /dev/null) || at=""
+  if [ -n "${MITCAD_TEST_CATEGORIES_FILE:-}" ] && [ -s "$MITCAD_TEST_CATEGORIES_FILE" ]; then
+    cp "$MITCAD_TEST_CATEGORIES_FILE" "$CATEGORY_FILE"
+    from="$MITCAD_TEST_CATEGORIES_FILE"
+  elif [ -n "$at" ] && git show "$at:tools/test-categories.tsv" > "$CATEGORY_FILE" 2> /dev/null; then
+    from="$ref at ${at:0:9}"
+  else
+    : > "$CATEGORY_FILE"
+    from=""
+  fi
+  if [ -n "$at" ]; then
+    git diff -U0 --no-color --no-ext-diff "$at...HEAD" > "$CATEGORY_CHANGES" 2> /dev/null || : > "$CATEGORY_CHANGES"
+    git diff --name-only --no-color "$at...HEAD" > "$CATEGORY_CHANGED" 2> /dev/null || : > "$CATEGORY_CHANGED"
+  fi
+  if [ -z "$from" ]; then
+    # No file (a clone without the ref, a dev before the file): every test is
+    # in bundle. Only a run of bundle may go on; any other would run nothing.
+    if [[ ",$CATEGORIES," != *",bundle,"* ]]; then
+      echo "== categories: no tools/test-categories.tsv ($ref or MITCAD_TEST_CATEGORIES_FILE): --categories $CATEGORIES would run nothing" >&2
+      exit 2
+    fi
+    from="none: $ref has no tools/test-categories.tsv"
+  fi
+  if grep -qxF tools/test-categories.tsv "$CATEGORY_CHANGED"; then
+    echo "== categories: every category runs: the checked tree changes tools/test-categories.tsv against $ref"
+    CATEGORIES=""
+    return 0
+  fi
+  category_ui_load "$CATEGORY_FILE"
+  echo "== categories: $CATEGORIES (tools/test-categories.tsv of $from); a test of another category runs" \
+    "only when named in --only or when this tree changes its own files"
+}
+[ -z "$CATEGORIES" ] || categories_setup
+# ui_own_changed name: the checked tree changes the UI test's own files (its
+# script, tools/ui-scripts/<name>.*) against the categories' ref.
+ui_own_changed() {
+  [ -s "$CATEGORY_CHANGED" ] || return 1
+  grep -qE "^tools/(ui-$1-test\.sh|ui-scripts/$1\.)" "$CATEGORY_CHANGED"
+}
+
 # record step seconds result: a row of the table; "ok", "ok-again" (a UI
 # test that passed when run again alone, mitcad#657), "written" (a list a
 # test wrote, to be committed with the change: the command walk's lookups,
@@ -843,6 +1086,155 @@ step() {
   fi
   record "$name" "$(seconds_since "$start")" "$result"
   [ "$result" = ok ]
+}
+
+# --- The heavy steps on the cluster's nodes (mitcad#2995, --node-steps,
+# tools/testrun/README.md "A check's heavy steps on nodes"): the build step,
+# clippy, the crates' test build beside the build step and the corpus run,
+# each on a free node of its own through mitcad-testrun --step-on-node, in
+# this folder with this environment; here when no node takes it.
+# cluster_switched_on: the cluster's folder is named and its switch is on.
+cluster_switched_on() {
+  [ -n "${MITCAD_CLUSTER:-}" ] && [ -f "$MITCAD_CLUSTER/enabled" ]
+}
+# node_steps_check: NODE_STEPS=1 when the steps may go to the nodes now:
+# --node-steps auto, no dry run, the switch on and a test runner that has
+# --step-on-node (an older build's has not). Called before the build step
+# and again before the lint steps (the build made the runner); the
+# background groups take the value they start with. NODE_PROFILES: the
+# nodes' profiles for the corpus run's runner (the nodes do not share this
+# machine's home folder), started from this machine's. NODE_WAITS: the
+# runner has --node-wait and --memory-need (mitcad#4759; an older one has
+# not, and would refuse them). HERE_PROFILES and PROFILES_ALSO: this
+# machine's profiles, and whether the runner has --profiles-also to read
+# them beside the nodes' (mitcad#4759, corpus_profiles_also).
+NODE_PROFILES=""
+NODE_WAITS=0
+HERE_PROFILES=""
+PROFILES_ALSO=0
+# NODE_SPREAD: the runner has --node-only (mitcad#4802): the corpus step's
+# tests spread over the nodes through the queue (CORPUS_SPREAD).
+NODE_SPREAD=0
+node_steps_check() {
+  local was=$NODE_STEPS usage here_profiles
+  NODE_STEPS=0
+  NODE_WAITS=0
+  PROFILES_ALSO=0
+  NODE_SPREAD=0
+  [ "$NODE_STEPS_MODE" = auto ] && [ "$DRY" = 0 ] && cluster_switched_on && [ -x "$TESTRUN_BIN" ] || return 0
+  usage=$("$TESTRUN_BIN" --help 2> /dev/null)
+  [[ $usage == *--step-on-node* ]] || return 0
+  NODE_STEPS=1
+  [[ $usage == *--node-wait* ]] && [[ $usage == *--memory-need* ]] && NODE_WAITS=1
+  [[ $usage == *--profiles-also* ]] && PROFILES_ALSO=1
+  [[ $usage == *--node-only* ]] && NODE_SPREAD=1
+  NODE_PROFILES=${MITCAD_NODE_TEST_PROFILES:-$MITCAD_CLUSTER/state/node-test-profiles.json}
+  here_profiles=${MITCAD_TEST_PROFILES:-$HOME/.mitcad/test-profiles.json}
+  HERE_PROFILES=$here_profiles
+  if [ ! -f "$NODE_PROFILES" ] && [ -f "$here_profiles" ]; then
+    mkdir -p "$(dirname "$NODE_PROFILES")" && cp "$here_profiles" "$NODE_PROFILES"
+  fi
+  [ "$was" = 1 ] ||
+    echo "== heavy steps on the cluster's nodes (mitcad#2995): the build, clippy, the crates' test build" \
+      "and the corpus, each on a free node when one takes it, else here"
+}
+# node_try name log command...: the command on a free node (mitcad-testrun
+# --step-on-node, its lines in check-logs/<name>.node-step.log and the run's
+# output), its output into the log; not on a node that the UI tests have
+# beside the ctest step (UI_BESIDE_NODES, mitcad#2886). Returns the
+# command's status, or 75 when it did not run on a node (NODE_STEPS 0, no
+# free node, the node lost or the step killed there for memory): the caller
+# runs it here then.
+node_try() {
+  local name=$1 log=$2 status node args=()
+  shift 2
+  [ "$NODE_STEPS" = 1 ] || return 75
+  for node in ${UI_BESIDE_NODES[@]+"${UI_BESIDE_NODES[@]}"}; do args+=(--no-node "$node"); done
+  # A step's own need of a node's memory (NODE_LEAST, the corpus step's,
+  # mitcad#4615); the runner's default (13G) otherwise.
+  [ -z "${NODE_LEAST:-}" ] || args+=(--node-least "$NODE_LEAST")
+  # How long it waits for a node (NODE_WAIT, the corpus step's,
+  # mitcad#4759), through the cluster's test queue when the check's tests
+  # go through it (NODE_QUEUE): the queue holds a node for the step until
+  # one has the room. A runner without --node-wait gets neither.
+  if [ "$NODE_WAITS" = 1 ]; then
+    [ -z "${NODE_WAIT:-}" ] || args+=(--node-wait "$NODE_WAIT")
+    [ -z "${NODE_QUEUE:-}" ] || [ "$QUEUE" = 0 ] || args+=(--queue)
+  fi
+  "$TESTRUN_BIN" --step-on-node ${args[@]+"${args[@]}"} --log "$log" -- "$@" \
+    2> "$LOGS/$name.node-step.log" 9>&-
+  status=$?
+  sed "s/^mitcad-testrun --step-on-node: /   $name: /" "$LOGS/$name.node-step.log"
+  return "$status"
+}
+# node_step name command...: as step, on a cluster node when one takes it
+# (node_try), else here.
+node_step() {
+  local name=$1 start result status
+  shift
+  start=$(now_us)
+  echo "== $name"
+  node_try "$name" "$LOGS/$name.log" "$@"
+  status=$?
+  if [ "$status" = 75 ]; then
+    "$@" > "$LOGS/$name.log" 2>&1 9>&-
+    status=$?
+  fi
+  if [ "$status" = 0 ]; then
+    result=ok
+  else
+    result=FAIL
+    tail -n 40 "$LOGS/$name.log"
+  fi
+  record "$name" "$(seconds_since "$start")" "$result"
+  [ "$result" = ok ]
+}
+# corpus_spreads: whether the corpus step's tests spread over the nodes
+# through the cluster's test queue (mitcad#4802): CORPUS_SPREAD not 0, a
+# runner with --node-only (NODE_SPREAD) and the check's tests through the
+# queue (QUEUE); else the whole step runs on one node (node_try).
+corpus_spreads() {
+  [ "$CORPUS_SPREAD" != 0 ] && [ "$NODE_SPREAD" = 1 ] && [ "$QUEUE" != 0 ]
+}
+# corpus_node_least ctest-arguments...: the memory a node must have
+# available for the corpus run (mitcad#4759): MITCAD_CORPUS_NODE_LEAST when
+# given; else its tests' need on one host by the nodes' profiles
+# (mitcad-testrun --memory-need with the step's selection: what ends them
+# as early as all of them at once, with the runner's own; bytes on its last
+# line), in MiB rounded up, beside the node's reserve
+# (CORPUS_NODE_RESERVE); else, from a runner without it, 10G
+# (CORPUS_NODE_LEAST).
+corpus_node_least() {
+  local said need
+  if [ -n "$CORPUS_NODE_LEAST_GIVEN" ] || [ "$NODE_WAITS" != 1 ]; then
+    echo "$CORPUS_NODE_LEAST"
+    return
+  fi
+  said=$("$TESTRUN_BIN" --build "$BUILD" --schedule --memory-need --no-cluster --no-queue \
+    --profiles "$NODE_PROFILES" "$@" 2> /dev/null 9>&-)
+  need=$(tail -n 1 <<< "$said")
+  # Its line with the step's (standard error: the step's output).
+  grep '^Memory need: ' <<< "$said" | sed 's/^/   corpus: /' >&2
+  if [[ $need =~ ^[0-9]+$ ]] && [ "$need" -gt 0 ]; then
+    echo "$(((need + 1048575) / 1048576 + $(mib "$CORPUS_NODE_RESERVE")))M"
+  else
+    echo "$CORPUS_NODE_LEAST"
+  fi
+}
+# corpus_profiles_also folder: this machine's profiles as the corpus run on a
+# node reads them beside the nodes' (mitcad#4759, mitcad-testrun
+# --profiles-also: the newer runs and files of the two count), copied into
+# the step's folder, which the node shares (it does not share this
+# machine's home folder); the copy's path, or nothing from a runner without
+# --profiles-also or without such profiles. The nodes' profiles learn only
+# while the corpus runs on a node: in bundle-dev-866, its first run there in
+# twelve days, their largest design peak was 1.6 GiB against 3.6 GiB here,
+# and that design's children got a 4 GiB data limit instead of 7.3 GiB.
+corpus_profiles_also() {
+  local copy=$1/profiles-here.json
+  [ "$PROFILES_ALSO" = 1 ] && [ -f "$HERE_PROFILES" ] || return 0
+  [ "$HERE_PROFILES" -ef "$NODE_PROFILES" ] && return 0
+  cp "$HERE_PROFILES" "$copy" 2> /dev/null && echo "$copy"
 }
 
 # ctest_rows log [seconds]: the tests of a ctest log that took 10 s (or
@@ -921,17 +1313,16 @@ corpus_plan() {
   fi
 }
 
-# not_docs: from NUL-separated paths, those that are not Markdown documents:
-# neither the corpus nor a UI test reads them, so editing a README or
-# commands.md reruns neither. (The MCP server embeds commands.md: the
-# ctests' fingerprints count the files a crate includes, core.mcp's that.)
-not_docs() { grep -zvE '\.md$'; }
-
 # files_digest path...: an md5sum line for each file under the paths, by
-# path (Python's caches and Markdown documents left out).
-files_digest() {
-  find "$@" -type f -not -path '*/__pycache__/*' -print0 2> /dev/null | not_docs | sort -z | xargs -0 -r md5sum
-}
+# path: tools/check-step-order.sh's step_order_files_digest, which its
+# self-test checks. Python's caches and Markdown documents are left out:
+# neither the corpus nor a UI test reads them, so editing a README or
+# an API reference topic file reruns neither. (The MCP server embeds the
+# topic files: the ctests' fingerprints count the files a crate includes,
+# core.mcp's those.)
+# A patch counts by the part patch applies, not its description
+# (mitcad#4804).
+files_digest() { step_order_files_digest "$@"; }
 
 # corpus_dependencies: the resolved dependencies of the import's crates,
 # with their versions and features (cargo tree; the checkout's paths left
@@ -945,22 +1336,84 @@ corpus_dependencies() {
     md5sum core/Cargo.toml core/Cargo.lock
 }
 
+# corpus_folders: the folders of designs the corpus tests read, each once,
+# a line each: "all <folder>" counts every file under it, "fcstd <folder>"
+# the FreeCAD documents under it. Every folder a test of CORPUS_TESTS reads
+# belongs here (mitcad#5134; path lists split at ":", the defaults the tests
+# take included):
+#   f3d.corpus_occt, _meshes, _import, _timeline: MITCAD_F3D_CORPUS (else
+#     ~/f3d-corpus);
+#   f3d.models_loft: MITCAD_F3D_MODELS (else ~/f3d-models);
+#   f3d.corpus_designs.*: MITCAD_F3D_CORPUS, MITCAD_F3D_BACKUP and the
+#     `*-reported` folders beside each of their folders (f3d_design_folders);
+#   f3d.corpus_parameters: MITCAD_F3D_CORPUS, MITCAD_F3D_BACKUP and the
+#     reference exports of MITCAD_F3D_DESIGN_REF;
+#   freecad.corpus: MITCAD_FCSTD_CORPUS (the documents, their dumps and lab
+#     queues);
+#   freecad.corpus_designs, freecad.reported: the FreeCAD documents under
+#     the parent of each MITCAD_FCSTD_CORPUS folder (their `reported`
+#     folders among them), only those: a parent may hold every other corpus;
+#   ipt.corpus: MITCAD_IPT_CORPUS;
+#   iam.corpus, iam.corpus_reorient.*: MITCAD_IAM_CORPUS, else
+#     MITCAD_IPT_CORPUS;
+#   ifc.corpus: MITCAD_IFC_CORPUS;
+#   solidcraft.corpus: MITCAD_SOLIDCRAFT_CORPUS.
+# The folders by their real paths, so that one named twice, or through a
+# link, counts once.
+corpus_folders() {
+  local dir beside f3d=() fcstd=() other=()
+  IFS=: read -ra f3d <<< "${MITCAD_F3D_CORPUS:-$HOME/f3d-corpus}:${MITCAD_F3D_BACKUP:-}"
+  IFS=: read -ra fcstd <<< "${MITCAD_FCSTD_CORPUS:-}"
+  IFS=: read -ra other <<< "${MITCAD_F3D_MODELS:-$HOME/f3d-models}:${MITCAD_F3D_DESIGN_REF:-}:${MITCAD_IPT_CORPUS:-}:${MITCAD_IAM_CORPUS:-}:${MITCAD_IFC_CORPUS:-}:${MITCAD_SOLIDCRAFT_CORPUS:-}"
+  {
+    for dir in ${f3d[@]+"${f3d[@]}"} ${fcstd[@]+"${fcstd[@]}"} ${other[@]+"${other[@]}"}; do
+      [ -n "$dir" ] && [ -d "$dir" ] && printf 'all %s\n' "$(realpath "$dir")"
+    done
+    for dir in ${f3d[@]+"${f3d[@]}"}; do
+      [ -n "$dir" ] && [ -d "$dir" ] || continue
+      for beside in "$(dirname "$dir")"/*-reported; do
+        [ -d "$beside" ] && printf 'all %s\n' "$(realpath "$beside")"
+      done
+    done
+    for dir in ${fcstd[@]+"${fcstd[@]}"}; do
+      [ -n "$dir" ] && [ -d "$dir" ] && printf 'fcstd %s\n' "$(realpath "$dir/..")"
+    done
+  } | sort -u
+  return 0
+}
+
+# corpus_files: the files of corpus_folders, with their sizes and times.
+corpus_files() {
+  local kind dir
+  while read -r kind dir; do
+    case $kind in
+      all) find "$dir" -type f -printf '%p %s %T@\n' 2> /dev/null | sort ;;
+      fcstd) find "$dir" -type f \( -name '*.FCStd' -o -name '*.fcstd' \) -printf '%p %s %T@\n' 2> /dev/null | sort ;;
+    esac
+  done < <(corpus_folders)
+  return 0
+}
+
 corpus_fingerprint() {
-  local dir dirs=()
-  IFS=: read -ra dirs <<< "${MITCAD_FCSTD_CORPUS:-}:${MITCAD_IPT_CORPUS:-}:${MITCAD_IFC_CORPUS:-}"
-  dirs+=("${MITCAD_F3D_CORPUS:-$HOME/f3d-corpus}" "${MITCAD_F3D_MODELS:-$HOME/f3d-models}")
   {
     files_digest "${CORPUS_SOURCES[@]}"
     corpus_dependencies
-    for dir in "${dirs[@]}"; do
-      [ -d "$dir" ] && find "$dir" -type f -printf '%p %s %T@\n' | sort
-    done
+    corpus_files
   } | md5sum | cut -d' ' -f1
 }
 
 # ui_declared name: the areas tools/ui-<name>-test.sh declares it depends
-# on ("# check-all sources: <path>..." lines).
-ui_declared() { sed -n 's/^# check-all sources: *//p' "tools/ui-$1-test.sh" | tr '\n' ' '; }
+# on ("# check-all sources: <path>..." lines). A declared part of the
+# sketch (core/sketch...) counts the plain 2D geometry it builds on too
+# (core/geom2d, moved out of the sketch by mitcad#4730).
+ui_declared() {
+  local declared
+  declared=$(sed -n 's/^# check-all sources: *//p' "tools/ui-$1-test.sh" | tr '\n' ' ')
+  case " $declared" in
+    *" core/sketch"*) declared+="core/geom2d " ;;
+  esac
+  printf '%s' "$declared"
+}
 
 # ui_occt_modelling: the OCCT port's patches whose every changed file lies
 # in OCCT's modelling toolkits, one path a line: src/ModelingData/ and
@@ -1001,8 +1454,13 @@ ui_occt_portfile() {
 # ui_occt_fingerprint: the digest of the modelling patches and of their
 # lines in the portfile (their order).
 ui_occt_fingerprint() {
+  local patch
   {
-    printf '%s\n' "$UI_OCCT_MODELLING" | sed '/^$/d' | xargs -r -d '\n' md5sum
+    # Each by the part patch applies (mitcad#4804), as files_digest takes
+    # them.
+    while IFS= read -r patch; do
+      [ -z "$patch" ] || printf '%s  %s\n' "$(step_order_patch_body "$patch" | md5sum | cut -d' ' -f1)" "$patch"
+    done <<< "$UI_OCCT_MODELLING"
     ui_occt_portfile in
   } | md5sum | cut -d' ' -f1
 }
@@ -1169,13 +1627,62 @@ ui_fingerprint() {
 # mitcad#2886), into check-logs/<name>.tsv and .log instead.
 ctest_plan() {
   local name plan=${1:-ctest-plan} args=(--source "$ROOT" --build "$BUILD" --passed "$CTEST_PASSED" --mode "$CTEST"
-    --exclude "$CORPUS_TESTS")
+    --exclude "$CORPUS_TESTS" --extra-slow "$EXTRA_SLOW")
   while read -r name; do
     [ -n "$name" ] && args+=(--force "$name")
   done < <(ctest_named)
   wanted ctest || args+=(--forced-only)
+  # The categories (mitcad#4909) only to a planner that has them: the
+  # checked tree's own copy runs, and a tree from before them would stop on
+  # the option; without it every category runs, as before (category_note).
+  if [ -n "$CATEGORIES" ] && grep -q -- '--categories' tools/ctest-fingerprints.py; then
+    args+=(--categories "$CATEGORIES" --categories-file "$CATEGORY_FILE" --changes "$CATEGORY_CHANGES")
+  fi
   python3 tools/ctest-fingerprints.py plan "${args[@]}" > "$LOGS/$plan.tsv" 2> "$LOGS/$plan.log"
 }
+
+# category_left_out plan.tsv: one line on the ctests the plan left out by
+# their category (mitcad#4909) and those of another category it runs since
+# their own files changed; or that the tree's planner cannot leave any out.
+category_left_out() {
+  [ -n "$CATEGORIES" ] || return 0
+  if ! grep -q -- '--categories' tools/ctest-fingerprints.py; then
+    echo "== ctest: categories: the tree's tools/ctest-fingerprints.py has no --categories: every category runs"
+    return 0
+  fi
+  awk -F'\t' '$4 ~ /^category / { if ($2 == "skip") out++; else own++ }
+    END { printf "== ctest: categories: %d tests of another category left out, %d run as their own files changed\n", out, own }' "$1"
+}
+
+# extra_slow_left_out plan.tsv: one line naming the ctests labelled
+# extra-slow that the plan left out (mitcad#5264), each with what the plan
+# would have done without the label ("changed": a scoped check would have
+# run it); nothing when none was.
+extra_slow_left_out() {
+  awk -F'\t' '$2 == "skip" && $4 ~ /^extra-slow \(/ {
+      why = $4; sub(/^extra-slow \(/, "", why); sub(/\)$/, "", why)
+      names = names (names == "" ? "" : ", ") $1 " (" why ")"
+    }
+    END {
+      if (names != "") print "== ctest: left out: extra-slow " names "; on request: --extra-slow or --only-extra-slow"
+    }' "$1"
+}
+
+# BEGIN plan summary functions (tools/test_ctest_fingerprints.py sources this block)
+# skipped_left_out plan.tsv: a line per reason of the ctests the plan skips
+# ("passed with these sources", "full check only"), naming them in the
+# plan's order, so that the log keeps why a test did not run: the slot's
+# check-logs/ctest-plan.tsv is overwritten by its next check. The extra-slow
+# and category skips have lines of their own (extra_slow_left_out,
+# category_left_out).
+skipped_left_out() {
+  awk -F'\t' '$2 == "skip" && $4 != "" && $4 !~ /^extra-slow \(/ && $4 !~ /^category / {
+      if (!($4 in names)) order[++n] = $4
+      names[$4] = names[$4] " " $1
+    }
+    END { for (i = 1; i <= n; i++) print "== ctest: skipped, " order[i] ":" names[order[i]] }' "$1"
+}
+# END plan summary functions
 
 # ctest_names file: the tests of the plan that run, one name a line, into
 # the file (for mitcad-testrun --tests-from and ctest --tests-from-file):
@@ -1260,7 +1767,7 @@ changed_files() {
 # fails too (the runner's results empty, ctest's --no-tests=error).
 test_step() {
   local name=$1 jobs=$2 out=$BUILD/testrun/$1 start status=0 result changed=() release=()
-  local names=() fallback=() rows beside=() built
+  local names=() fallback=() rows beside=() built runner=() least also=() here
   shift 2
   # The crates' test builds that run beside (TESTRUN_BUILT_BESIDE, names
   # with spaces between, mitcad#2886): the runner predicts them light.
@@ -1291,6 +1798,20 @@ test_step() {
     fallback=(--tests-from-file "$TESTRUN_NAMES")
   fi
   [ -z "${TESTRUN_EXPECT:-}" ] || fallback+=(--no-tests=error)
+  # The ctests labelled extra-slow (EXTRA_SLOW, mitcad#5264): left out by
+  # the runner unless asked for, and by ctest -j with -LE. Only the ctest
+  # step runs only them; another step (the corpus) runs its own with the
+  # rest when they are asked for.
+  local slow=$EXTRA_SLOW slow_args=()
+  [ "$name" = ctest ] || [ "$slow" != only ] || slow=add
+  case $slow in
+    add) slow_args=(--extra-slow) ;;
+    only)
+      slow_args=(--only-extra-slow)
+      fallback+=(-L "$EXTRA_SLOW_LABEL")
+      ;;
+    *) fallback+=(-LE "$EXTRA_SLOW_LABEL") ;;
+  esac
   if [ "$TESTRUN" != off ] && [ -x "$TESTRUN_BIN" ]; then
     start=$(now_us)
     echo "== $name (mitcad-testrun --schedule; build/dev/testrun/$name)"
@@ -1303,12 +1824,57 @@ test_step() {
     if changed_files > "$out/changed.txt" && [ -s "$out/changed.txt" ]; then
       changed=(--changed "$out/changed.txt")
     fi
-    "$TESTRUN_BIN" --build "$BUILD" --schedule --out "$out" ${TESTRUN_JOBS:+-j "$TESTRUN_JOBS"} \
-      ${TESTRUN_CORPUS:+--corpus-children} ${RUNNER_MEMORY[@]+"${RUNNER_MEMORY[@]}"} "${changed[@]}" \
-      ${release[@]+"${release[@]}"} ${names[@]+"${names[@]}"} ${beside[@]+"${beside[@]}"} "$@" \
-      > "$LOGS/$name.log" 2>&1 9>&- || status=$?
+    runner=("$TESTRUN_BIN" --build "$BUILD" --schedule --out "$out" ${TESTRUN_JOBS:+-j "$TESTRUN_JOBS"}
+      ${TESTRUN_CORPUS:+--corpus-children} ${RUNNER_MEMORY[@]+"${RUNNER_MEMORY[@]}"} "${changed[@]}"
+      ${release[@]+"${release[@]}"} ${names[@]+"${names[@]}"} ${slow_args[@]+"${slow_args[@]}"})
+    # The corpus run on a cluster node (TESTRUN_ON_NODE, mitcad#2995): its
+    # runner there runs the tests on that node, without the queue (its
+    # socket is this machine's) and the other nodes, with the nodes'
+    # profiles; here as below when no node takes it.
+    # The node's own memory need and reserve (CORPUS_NODE_LEAST and
+    # CORPUS_NODE_RESERVE, mitcad#4615), for its runner and the corpus
+    # tests' children there, not this machine's reserve. The memory need
+    # from its tests' profiles (corpus_node_least, mitcad#4759), its wait
+    # for a node and the queue's hold of one (NODE_WAIT, NODE_QUEUE). The
+    # need and the run there by this machine's newer runs and files too
+    # (corpus_profiles_also, mitcad#4759).
+    status=75
+    if [ -n "${TESTRUN_ON_NODE:-}" ] && corpus_spreads; then
+      # The corpus tests spread over the nodes (mitcad#4802): this runner,
+      # here, places each through the queue (--queue, in beside) as a
+      # node-only entry up to CORPUS_NODE_WAIT seconds; their children keep
+      # the node's reserve there (the runner's own, as for any test it
+      # runs on a node).
+      echo "   $name: each test on a node through the cluster's test queue, waiting for one up to" \
+        "$CORPUS_NODE_WAIT s (--node-only, mitcad#4802)"
+      runner+=(--node-only "$CORPUS_NODE_WAIT")
+    elif [ -n "${TESTRUN_ON_NODE:-}" ]; then
+      here=$(corpus_profiles_also "$out")
+      [ -z "$here" ] || also=(--profiles-also "$here")
+      least=$(corpus_node_least ${also[@]+"${also[@]}"} "$@")
+      if [ -n "$DYNAMIC" ]; then
+        MITCAD_CORPUS_RESERVE=$CORPUS_NODE_RESERVE NODE_LEAST=$least NODE_WAIT=$CORPUS_NODE_WAIT NODE_QUEUE=1 \
+          node_try "$name" "$LOGS/$name.log" "${runner[@]}" --no-cluster --no-queue --profiles "$NODE_PROFILES" \
+          ${also[@]+"${also[@]}"} --memory-reserve "$CORPUS_NODE_RESERVE" "$@"
+      else
+        NODE_LEAST=$least NODE_WAIT=$CORPUS_NODE_WAIT NODE_QUEUE=1 \
+          node_try "$name" "$LOGS/$name.log" "${runner[@]}" --no-cluster --no-queue --profiles "$NODE_PROFILES" \
+          ${also[@]+"${also[@]}"} "$@"
+      fi
+      status=$?
+    fi
+    if [ "$status" = 75 ]; then
+      status=0
+      "${runner[@]}" ${beside[@]+"${beside[@]}"} "$@" > "$LOGS/$name.log" 2>&1 9>&- || status=$?
+    fi
     if grep -q '^finished' "$out/status.txt" && [ -f "$out/results.tsv" ]; then
       testrun_lines "$out/results.tsv" "$out/logs" >> "$LOGS/$name.log"
+      # The extra-slow tests the runner left out (mitcad#5264), in its line.
+      sed -n "s/^testrun: left out: /   $name: left out: /p" "$LOGS/$name.log" | head -n 1
+      # The corpus step, passed or not: each f3d designs part's header line
+      # from its own log, to standard output only (corpus.out or the check
+      # log), not to the step's log, which ctest_rows reads.
+      [ "$name" != corpus ] || corpus_part_headers "$out/results.tsv" "$out/logs" "$out/changed.txt"
       result=ok
       # A release gate's run: the geometry tests skipped and the passes kept.
       if [ ${#release[@]} -gt 0 ]; then
@@ -1466,6 +2032,9 @@ ctest_step() {
     ctest_names "$ctest_list" || ctest_tests=""
     echo "== ctest: $(grep -c $'\trun\t' "$LOGS/ctest-plan.tsv") of $(wc -l < "$LOGS/ctest-plan.tsv") tests" \
       "run, the others are skipped (check-logs/ctest-plan.tsv)"
+    extra_slow_left_out "$LOGS/ctest-plan.tsv"
+    category_left_out "$LOGS/ctest-plan.tsv"
+    skipped_left_out "$LOGS/ctest-plan.tsv"
   else
     echo "== ctest: no plan (check-logs/ctest-plan.log); every test runs"
     : > "$LOGS/ctest-plan.tsv"
@@ -1571,6 +2140,13 @@ queue_up() {
   export MITCAD_QUEUE_CHECK=${MITCAD_QUEUE_CHECK:-$branch@$$}
   export MITCAD_QUEUE_SINCE=${MITCAD_QUEUE_SINCE:-$((RUN_START / 1000000))}
   echo "== tests through the cluster's test queue as $MITCAD_QUEUE_CHECK (mitcad#2906): $(head -n 1 "$LOGS/queue.log")"
+  # The ping's second line, when the queue decides by other placement rules
+  # than this check's runner (mitcad#4054): this check's tests are placed by
+  # the queue's rules, not by the runner it runs (mitcad#4946: a pin on trial
+  # was read as its rules' result while the queue ran the confirmed pin's).
+  local note
+  note=$(sed -n 2p "$LOGS/queue.log")
+  [ -z "$note" ] || echo "== $note"
 }
 # ctest_queued: the ctest step in the background beside the build step (from
 # the configure on, mitcad#2964) or beside the corpus step and the UI tests,
@@ -1641,9 +2217,9 @@ ctest_beside_build() {
     echo "== pipeline: runner $TESTRUN_BIN (pinned)"
     runner=1
   elif [ "$here" = 1 ] && [ "$release" = 0 ]; then
-    echo "== the test runner first, for the ctest step beside the build step (check-logs/build-runner.log)"
-    if cmake --build --preset dev --target cargo-build_mitcad-testrun > "$LOGS/build-runner.log" 2>&1 9>&- &&
-      [ -x "$TESTRUN_BIN" ]; then
+    [ -n "$RUNNER_FIRST" ] ||
+      echo "== the test runner first, for the ctest step beside the build step (check-logs/build-runner.log)"
+    if runner_first; then
       runner=1
     else
       echo "   it did not build: the ctest step starts after the build step (check-logs/build-runner.log)"
@@ -1656,6 +2232,25 @@ ctest_beside_build() {
   CTEST_BESIDE_BUILD=1
   echo "== ctest: beside the build step through the queue (mitcad#2964)"
   ctest_queued_start
+}
+# runner_first: the test runner's own target alone, here, before the build
+# step (check-logs/build-runner.log), at most once a run: for the ctest step
+# beside the build step (mitcad#2964) and for the heavy steps on the
+# cluster's nodes, which this checkout's runner starts (mitcad#2995).
+# RUNNER_FIRST: ok or failed once tried; ok from the start with a pinned
+# pipeline's runner (G6), which is built already.
+RUNNER_FIRST=""
+[ "$TESTRUN_BIN" = "$BUILD/core/mitcad-testrun" ] || RUNNER_FIRST=ok
+runner_first() {
+  if [ -z "$RUNNER_FIRST" ]; then
+    if cmake --build --preset dev --target cargo-build_mitcad-testrun > "$LOGS/build-runner.log" 2>&1 9>&- &&
+      [ -x "$TESTRUN_BIN" ]; then
+      RUNNER_FIRST=ok
+    else
+      RUNNER_FIRST=failed
+    fi
+  fi
+  [ "$RUNNER_FIRST" = ok ]
 }
 # build_failed: the build step failed: the ctest step beside it is told
 # (its runner stops its early tests and starts no more) and given a moment
@@ -1676,8 +2271,24 @@ build_failed() {
 # CMake's file API: the targets the ctests' fingerprints follow.
 mkdir -p "$BUILD/.cmake/api/v1/query"
 touch "$BUILD/.cmake/api/v1/query/codemodel-v2" "$BUILD/.cmake/api/v1/query/toolchains-v1"
+# occt_port_note log: what the configure's vcpkg install did with OCCT's
+# port (mitcad#4806): built it ("Building opencascade[...]": its port chain
+# had no package in vcpkg's binary cache) or restored it ("Installing N/M
+# opencascade[...]" alone); nothing when the same package was installed
+# already. tools/port-prebuild.sh builds a chain into the cache before.
+occt_port_note() {
+  local took
+  if grep -q '^Building opencascade\[' "$1" 2> /dev/null; then
+    took=$(grep -o 'Elapsed time to handle opencascade:[^ ]*: .*' "$1" | tail -n 1 | sed 's/.*: //')
+    echo "   configure: OCCT's port chain built here (${took:-?}): vcpkg's binary cache had no package of it (tools/port-prebuild.sh builds a chain before the check)"
+  elif grep -q '^Installing [0-9]*/[0-9]* opencascade\[' "$1" 2> /dev/null; then
+    echo "   configure: OCCT's port chain restored from vcpkg's binary cache"
+  fi
+  return 0
+}
 if wanted configure; then
   step configure cmake --preset dev "${FRESH[@]}" || { echo "configure failed"; exit 1; }
+  occt_port_note "$LOGS/configure.log"
 fi
 # The documentation tests (mitcad#3884, 8.12.2026): a scoped check runs none
 # (MITCAD_DOCTEST_PACKAGES=none, core/cargo-tests.cmake's doc mode skips
@@ -1740,7 +2351,7 @@ cargo_phase_word() {
 # builds again and its row reports it, as before; the row here only gives
 # the time (-).
 cargo_early() {
-  local start builds=() jobs per cap regex status scope=() cgroup=none
+  local start builds=() jobs per cap regex status scope=() cgroup=none on_node
   local memory=$LOGS/cargo-tests-memory.txt summary seconds units
   per=$(step_order_early_job_mib "${MITCAD_CARGO_JOB_MIB:-}")
   start=$(now_us)
@@ -1775,18 +2386,36 @@ cargo_early() {
   regex=$(printf '%s|' "${builds[@]}" | sed 's/\./\\./g; s/|$//')
   printf '%s\n' "${builds[@]}" > "$CARGO_BUILDS"
   echo "running $BASHPID" > "$CARGO_PHASE"
-  echo "== cargo-tests: ${builds[*]} beside the build, $jobs cargo jobs${scope[*]:+, within ${cap}M}" \
-    "(check-logs/cargo-tests.log)"
   # Through tools/scope-memory.sh (mitcad#3010): the build's own time and,
   # in its scope, its memory (memory.peak with the page cache, and the
   # largest working set, as the test runner measures a test) into
   # check-logs/cargo-tests-memory.txt; without a scope only the time
   # (SCOPE_MEMORY_CGROUP=none: not the check's own cgroup).
   : > "$memory"
-  CARGO_BUILD_JOBS=$jobs MITCAD_CARGO_MESSAGES=$CARGO_MESSAGES SCOPE_MEMORY_CGROUP=$cgroup ${scope[@]+"${scope[@]}"} \
-    bash "$PIPE/tools/scope-memory.sh" "$memory" \
-    ctest --preset dev --output-on-failure -R "^($regex)\$" > "$LOGS/cargo-tests.log" 2>&1 9>&-
-  status=$?
+  # On a cluster node when one takes it (mitcad#2995): with the run's cargo
+  # jobs (the reserve above is this machine's), which the runner keeps
+  # within the step's memory limit there; the ctest step's builds of the
+  # same profiles here wait for it on the build's lock
+  # (core/cargo-tests.cmake), as on cargo's when it runs here. There only
+  # its time is measured (SCOPE_MEMORY_CGROUP=none).
+  status=75
+  on_node=0
+  if [ "$NODE_STEPS" = 1 ]; then
+    echo "== cargo-tests: ${builds[*]} beside the build, on a cluster node (check-logs/cargo-tests.log)"
+    node_try cargo-tests "$LOGS/cargo-tests.log" env MITCAD_CARGO_MESSAGES="$CARGO_MESSAGES" \
+      SCOPE_MEMORY_CGROUP=none bash "$PIPE/tools/scope-memory.sh" "$memory" \
+      ctest --preset dev --output-on-failure -R "^($regex)\$"
+    status=$?
+    [ "$status" = 75 ] || on_node=1
+  fi
+  if [ "$status" = 75 ]; then
+    echo "== cargo-tests: ${builds[*]} beside the build, $jobs cargo jobs${scope[*]:+, within ${cap}M}" \
+      "(check-logs/cargo-tests.log)"
+    CARGO_BUILD_JOBS=$jobs MITCAD_CARGO_MESSAGES=$CARGO_MESSAGES SCOPE_MEMORY_CGROUP=$cgroup ${scope[@]+"${scope[@]}"} \
+      bash "$PIPE/tools/scope-memory.sh" "$memory" \
+      ctest --preset dev --output-on-failure -R "^($regex)\$" > "$LOGS/cargo-tests.log" 2>&1 9>&-
+    status=$?
+  fi
   if [ "$status" = 0 ]; then
     echo ok > "$CARGO_PHASE"
     echo "   ok: the ctest step finds them built"
@@ -1808,6 +2437,8 @@ cargo_early() {
   if [ -n "$summary" ]; then
     echo "   memory: $summary (peak: the scope's memory.peak, page cache included;" \
       "working set: without the page cache, sampled each second; check-logs/cargo-tests-memory.txt)"
+  elif [ "$on_node" = 1 ]; then
+    summary="memory not measured (it ran on a cluster node)"
   elif [ ${#scope[@]} -eq 0 ]; then
     summary="memory not measured (no scope of its own: the check runs without its slice)"
   else
@@ -1830,6 +2461,19 @@ cargo_early_wanted() {
   [ "$OVERLAP" = auto ] && [ "$DRY" = 0 ] && wanted build && { wanted ctest || [ -n "$(ctest_named)" ]; }
 }
 if wanted build; then
+  # The heavy steps on the cluster's nodes (mitcad#2995) are started by this
+  # checkout's runner, built here first: an older build's runner would be
+  # replaced by the build step under the steps it runs (a pinned pipeline's
+  # runner, MITCAD_TESTRUN_BIN, is built already). Without it they run here.
+  if [ "$NODE_STEPS_MODE" = auto ] && [ "$DRY" = 0 ] && cluster_switched_on; then
+    [ -n "$RUNNER_FIRST" ] ||
+      echo "== the test runner first, for the heavy steps on the cluster's nodes (check-logs/build-runner.log)"
+    if runner_first; then
+      node_steps_check
+    else
+      echo "   it did not build: the build and the crates' test build run here (check-logs/build-runner.log)"
+    fi
+  fi
   if cargo_early_wanted; then
     bg_start cargo-tests cargo_early
   else
@@ -1841,7 +2485,8 @@ if wanted build; then
   # which reads the build step's state.
   echo running > "$BUILD_PHASE"
   ctest_beside_build
-  step build cmake --build --preset dev || {
+  # On a cluster node when one takes it (mitcad#2995, node_step), else here.
+  node_step build cmake --build --preset dev || {
     echo "build failed"
     pipeline_mark build-failed
     build_failed
@@ -1866,6 +2511,9 @@ else
   pipeline_mark links-done
   pipeline_mark rust-done
 fi
+# The heavy steps from here on (clippy, the corpus run) on the cluster's
+# nodes with the runner the build made, or the one there is (mitcad#2995).
+node_steps_check
 # clippy's own target directory, kept with the build (the sync scripts
 # remove anything else that is not in the working tree); where the build
 # keeps cargo's builds in a persistent folder (MITCAD_CARGO_TARGET_DIR:
@@ -1891,7 +2539,9 @@ lint() {
     step clippy bash "$MITCAD_NODE_STEP" --tree "$ROOT" --wait-min 10 --gate-mib 8192 \
       --fallback "$clippy_cmd" "$clippy_cmd"
   elif wanted clippy; then
-    step clippy env CARGO_TARGET_DIR="$CLIPPY_DIR" \
+    # Without MITCAD_NODE_STEP: on a cluster node when one takes it
+    # (mitcad#2995, node_step), else here.
+    node_step clippy env CARGO_TARGET_DIR="$CLIPPY_DIR" \
       cargo clippy --manifest-path core/Cargo.toml --all-targets -- -D warnings
   fi
   if wanted deps; then
@@ -1951,8 +2601,10 @@ fi
 # corpus_run: the corpus group's tests (the fingerprint of their sources
 # in `fingerprint`, kept when they pass in a run that built).
 corpus_run() {
-  local tests_given jobs_given corpus_runner corpus_at_once
+  local tests_given jobs_given corpus_runner corpus_at_once on_node=""
   [ -n "$fingerprint" ] || fingerprint=$(corpus_fingerprint)
+  # On a cluster node when one takes it (mitcad#2995, test_step).
+  [ "$NODE_STEPS" = 0 ] || on_node=1
   tests_given=$CORPUS_TESTS_AT_ONCE
   jobs_given=$CORPUS_JOBS
   corpus_plan
@@ -1975,7 +2627,7 @@ corpus_run() {
   # The runner takes the tests at once as its most when they are fixed
   # (a test's children are within its own scope's limit).
   if MITCAD_CORPUS_JOBS=$CORPUS_JOBS MITCAD_CORPUS_MEMORY=$CORPUS_MEMORY MITCAD_CORPUS_TIMEOUT=$CORPUS_TIMEOUT \
-    TESTRUN_JOBS=$corpus_at_once TESTRUN_CORPUS=$corpus_runner \
+    TESTRUN_JOBS=$corpus_at_once TESTRUN_CORPUS=$corpus_runner TESTRUN_ON_NODE=$on_node \
     test_step corpus "$CORPUS_TESTS_AT_ONCE" -R "$CORPUS_TESTS" &&
     [ "$BUILT" = 1 ]; then
     mkdir -p "$(dirname "$CORPUS_PASSED")"
@@ -2016,18 +2668,82 @@ ctest_corpus() {
   corpus_step here
 }
 
-# Each UI test within UI_TIMEOUT; each language's walk is a test of its own
-# (ui-language-walk-<code>), so the limit applies to each language.
+# Each UI test within its time limit (ui_limit): UI_TIMEOUT, or the
+# smaller limit of its own; a long test runs in parts, each a UI test with
+# its own limit (mitcad#4802: each language, the command walk's parts, the
+# .rvt import's corpus project apart).
 run_ui_script() {
-  timeout -k 30 "$UI_TIMEOUT" bash "tools/ui-$1-test.sh"
+  timeout -k 30 "$(ui_limit "$1")" bash "tools/ui-$1-test.sh"
+}
+
+# ui_limit name: a UI test's time limit in seconds (mitcad#4802): the
+# seconds of its header line "# check-all time limit: SECONDS" (from its
+# known-good times, with the margin the line states) times the time scale,
+# never above UI_TIMEOUT; UI_TIMEOUT without such a line.
+ui_limit() {
+  local declared
+  declared=$(sed -n 's/^# check-all time limit: *\([0-9][0-9]*\).*/\1/p' "tools/ui-$1-test.sh" 2> /dev/null | head -n 1)
+  if [ -n "$declared" ] && [ $((declared * TIME_SCALE)) -lt "$UI_TIMEOUT" ]; then
+    echo $((declared * TIME_SCALE))
+  else
+    echo "$UI_TIMEOUT"
+  fi
+}
+
+# walk_lookups: the command walk's translation lookups (mitcad#2755) from
+# its parts (tools/ui-command-walk-<part>-test.sh, mitcad#4802), which
+# under check-all only write their lists (check-logs/ui-command-walk-
+# <part>.lookups.tsv, emptied at the UI step's start). When every part ran
+# in this step and passed, their lists together refresh
+# app/translations/lookups.tsv (tools/translations/check-lookups.py
+# --refresh, as the walk in one piece did): a changed list leaves the
+# refresh's lines in LOOKUPS_CHANGED, which the step names in its row. When
+# only some ran or one failed, the list is not refreshed (a part's lookups
+# alone would drop the others'), and the step says so.
+walk_lookups() {
+  local test part ran=() missing=() lists=() status merged=$LOGS/ui-command-walk.lookups.tsv
+  local refresh=$LOGS/ui-command-walk.lookups-refresh.txt
+  for test in tools/ui-command-walk-*-test.sh; do
+    [ -f "$test" ] || continue
+    part=${test#tools/ui-}
+    part=${part%-test.sh}
+    if [ -s "$LOGS/ui-$part.lookups.tsv" ] && [ "$(cut -d' ' -f1 "$LOGS/ui-$part.status" 2> /dev/null)" = 0 ]; then
+      ran+=("$part")
+      lists+=("$LOGS/ui-$part.lookups.tsv")
+    else
+      missing+=("$part")
+    fi
+  done
+  [ ${#ran[@]} -gt 0 ] || return 0
+  if [ ${#missing[@]} -gt 0 ]; then
+    echo "== app/translations/lookups.tsv not refreshed: the command walk's parts ${missing[*]} did not" \
+      "run or pass in this step (mitcad#4802)"
+    return 0
+  fi
+  LC_ALL=C sort -u "${lists[@]}" > "$merged"
+  python3 -I tools/translations/check-lookups.py app/translations --refresh "$merged" > "$refresh" 2>&1
+  status=$?
+  case $status in
+    0) echo "== app/translations/lookups.tsv is the list of the command walk's lookups (${#ran[@]} parts)" ;;
+    3) cp -f "$refresh" "$LOOKUPS_CHANGED" ;;
+    *)
+      echo "== the command walk's translation lookups could not be refreshed: $(tail -n 1 "$refresh")"
+      record "translation-lookups list" 0 "FAIL(refresh)"
+      ;;
+  esac
 }
 
 # run_ui name: one UI test, with its exit status and time in <log>.status.
 # The logs of a run that failed (the test's, and the application's that a
 # failed test keeps, ui_keep_log) are kept as ui-<name>.failed.log and
 # ui-<name>[.<instance>].failed.app.log when the test runs again (mitcad#102).
+# Its CPU time (user and system, seconds; empty when not measured) goes to
+# ui-<name>.cpu (mitcad#4803): on a node the runner's --on-node leaves it in
+# <log>.usage, here bash's time gives it for the processes the test waited
+# for. ui_run_line hands it to the runner, whose queue then books the test's
+# measured cores on its host instead of one.
 run_ui() {
-  local start status kept host=${UI_HOST[$1]:-local}
+  local start status kept host=${UI_HOST[$1]:-local} cpu="" TIMEFORMAT='%3U %3S'
   if [ -f "$LOGS/ui-$1.status" ] && [ "$(cut -d' ' -f1 "$LOGS/ui-$1.status")" != 0 ]; then
     mv -f "$LOGS/ui-$1.log" "$LOGS/ui-$1.failed.log" 2> /dev/null
     for kept in "$LOGS/ui-$1".app.log "$LOGS/ui-$1".*.app.log; do
@@ -2041,8 +2757,11 @@ run_ui() {
     # its output into the same log; 75: the node was lost, so the test runs
     # again here, once, and the node takes no more.
     MITCAD_UI_LOG_DIR=$LOGS "$TESTRUN_BIN" --on-node "$host" --log "$LOGS/ui-$1.log" -- \
-      timeout -k 30 "$UI_TIMEOUT" bash "tools/ui-$1-test.sh" 2> "$LOGS/ui-$1.node.log" 9>&-
+      timeout -k 30 "$(ui_limit "$1")" bash "tools/ui-$1-test.sh" 2> "$LOGS/ui-$1.node.log" 9>&-
     status=$?
+    if [ "$status" != 75 ] && [ -s "$LOGS/ui-$1.log.usage" ]; then
+      read -r cpu _ < "$LOGS/ui-$1.log.usage" || cpu=""
+    fi
     if [ "$status" = 75 ]; then
       echo "$host" >> "$LOGS/ui-nodes-lost.txt"
       echo "   ui-$1: its node ${UI_HOST_NAME[$host]:-$host} was lost (check-logs/ui-$1.node.log); again here"
@@ -2051,10 +2770,12 @@ run_ui() {
     fi
   fi
   if [ "$host" = local ]; then
-    MITCAD_UI_LOG_DIR=$LOGS run_ui_script "$1" > "$LOGS/ui-$1.log" 2>&1 9>&-
+    { time MITCAD_UI_LOG_DIR=$LOGS run_ui_script "$1" > "$LOGS/ui-$1.log" 2>&1 9>&-; } 2> "$LOGS/ui-$1.time"
     status=$?
+    cpu=$(awk 'NF == 2 { printf "%.3f", $1 + $2 }' "$LOGS/ui-$1.time" 2> /dev/null)
   fi
   echo "$status $(seconds_since "$start")" > "$LOGS/ui-$1.status"
+  echo "$cpu" > "$LOGS/ui-$1.cpu"
 }
 
 # The hosts the UI tests run on (mitcad#2843): "local" (this machine) and the
@@ -2228,22 +2949,53 @@ ui_admits() {
   done
   return 0
 }
-# ui_run_line name status seconds: one run for the test runner's --record-ui.
+# ui_run_line name status seconds: one run for the test runner's --record-ui,
+# with the host it ran on last (local: this machine, else the node's address;
+# for the check history's per-test hosts, mitcad_private#353) and its CPU
+# time (run_ui's ui-<name>.cpu, empty when not measured; mitcad#4803).
 ui_run_line() {
-  printf 'ui-%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "${UI_BESIDE[$1]:-0}" >> "$LOGS/ui-runs.tsv"
+  local cpu=""
+  [ -s "$LOGS/ui-$1.cpu" ] && read -r cpu < "$LOGS/ui-$1.cpu"
+  printf 'ui-%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "${UI_BESIDE[$1]:-0}" "${UI_HOST[$1]:-local}" \
+    "$cpu" >> "$LOGS/ui-runs.tsv"
 }
-# reap_ui: waits for a UI test to end and records it; a pass in a run that
-# built is kept for the test's fingerprint. A failure among the others
-# that is not a crash is not recorded yet: the test runs again after them
-# with fewer beside it (UI_AGAIN), and its second result counts,
-# "ok-again" for a pass.
+# reap_ui: waits for a background job to end, then records every UI test
+# that has ended (ui_ended), not only the job the wait returned
+# (mitcad#4569): `wait -n` collects one job a pass, and when that is the
+# queue round's one-second sleep or another job of this script, the UI tests
+# that had ended stayed counted as running and held the nodes' room.
 reap_ui() {
-  local pid="" name status seconds result=ok crashed=0
+  local pid=""
   wait -n -p pid
-  [ -n "$pid" ] || return
-  # Another background job of this script (not a UI test) may end first.
+  [ -z "$pid" ] || ui_ended "$pid"
+  step_order_reap_ended ui_ended "${!UI_PIDS[@]}"
+}
+# ui_failure_line name result status seconds [tsv]: a failed UI test's
+# failure line and its crash reports' first frames, in the check's own
+# output right below its FAIL or TIMEOUT line (mitcad#4881): its first
+# "TestDriver: FAIL" or "FAIL" line, else why it stopped (its time limit, a
+# crash, no window), never a graphics driver's notice at the app's end
+# (tools/ui-failure-line.py says how it chooses). With a TSV file, its row
+# there too (check-logs/ui-failures.tsv, a row per test that failed in the
+# end), for the check history.
+ui_failure_line() {
+  local limit=""
+  [ "$2" = TIMEOUT ] && limit=$(ui_limit "$1")
+  python3 -I "$PIPE/tools/ui-failure-line.py" --logs "$LOGS" --name "$1" --result "$2" --status "$3" \
+    --seconds "$4" ${limit:+--limit "$limit"} ${5:+--tsv "$5"} 2>&1 ||
+    echo "   ui-$1 ($2): no failure line (tools/ui-failure-line.py failed)"
+}
+
+# ui_ended pid: records the UI test of the background job that has ended and
+# been waited for (nothing for a job that is not a UI test, such as the
+# queue round's sleep); a pass in a run that built is kept for the test's
+# fingerprint. A failure among the others that is not a crash is not
+# recorded yet: the test runs again after them with fewer beside it
+# (UI_AGAIN), and its second result counts, "ok-again" for a pass.
+ui_ended() {
+  local pid=$1 name status seconds result=ok crashed=0
   name=${UI_PIDS[$pid]:-}
-  [ -n "$name" ] || return
+  [ -n "$name" ] || return 0
   unset "UI_PIDS[$pid]"
   UI_RUNNING=$((UI_RUNNING - 1))
   UI_ON[${UI_HOST[$name]:-local}]=$((${UI_ON[${UI_HOST[$name]:-local}]:-1} - 1))
@@ -2258,17 +3010,27 @@ reap_ui() {
     crashed=1
   fi
   ui_run_line "$name" "$status" "$seconds"
+  # A test stopped by its own limit (mitcad#4802) names the limit and the
+  # part it was in (its log's last "---" line).
+  if [ "$result" = TIMEOUT ]; then
+    echo "   ui-$name: stopped at its time limit of $(ui_limit "$name") s, in:" \
+      "$(grep -E '^--- ' "$LOGS/ui-$name.log" 2> /dev/null | tail -n 1 | cut -c5-)"
+  fi
   if [ "$result" != ok ] && [ "$crashed" = 0 ] && [ "$UI_RETRYING" = 0 ]; then
     echo "   $result ui-$name ($seconds s, ${UI_BESIDE[$name]:-0} beside it): again after the others," \
       "with fewer beside it"
+    ui_failure_line "$name" "$result" "$status" "$seconds"
     tail -n 40 "$LOGS/ui-$name.log"
     UI_AGAIN+=("$name")
     UI_FIRST_BESIDE[$name]=${UI_BESIDE[$name]:-0}
-    return
+    return 0
   fi
   [ "$result" = ok ] && [ "$UI_RETRYING" = 1 ] && result=ok-again
   echo "   $result ui-$name ($seconds s)"
-  [ "$result" = ok ] || [ "$result" = ok-again ] || tail -n 40 "$LOGS/ui-$name.log"
+  if [ "$result" != ok ] && [ "$result" != ok-again ]; then
+    ui_failure_line "$name" "$result" "$status" "$seconds" "$LOGS/ui-failures.tsv"
+    tail -n 40 "$LOGS/ui-$name.log"
+  fi
   record "ui-$name" "$seconds" "$result"
   # A crash (the app's crash handler logged its stack) runs the test once
   # more under gdb, for gdb's backtrace with lines; the test stays failed.
@@ -2381,7 +3143,7 @@ ui_queue_state() {
 # tests too. When it stops answering, the rest go on by ui_round. Returns
 # when all have ended.
 ui_round_queue() {
-  local pending=("$@") grants name host i hosts beside
+  local pending=("$@") grants name host i hosts beside tick=""
   while [ ${#pending[@]} -gt 0 ] || [ "$UI_RUNNING" -gt 0 ]; do
     hosts=()
     for host in "${UI_HOSTS[@]:1}"; do
@@ -2412,8 +3174,12 @@ ui_round_queue() {
     done <<< "$grants"
     pending=(${pending[@]+"${pending[@]}"})
     [ ${#pending[@]} -gt 0 ] || [ "$UI_RUNNING" -gt 0 ] || break
-    # A test ends, or a second passes (the queue may have room then).
-    sleep 1 9>&- &
+    # A test ends, or a second passes (the queue may have room then): one
+    # sleep at a time, a new one once the last has ended.
+    if [ -z "$tick" ] || ! kill -0 "$tick" 2> /dev/null; then
+      sleep 1 9>&- &
+      tick=$!
+    fi
     reap_ui
   done
   "$TESTRUN_BIN" --queue-done --queue-pid $$ > /dev/null 2>> "$LOGS/ui-queue.log"
@@ -2421,6 +3187,10 @@ ui_round_queue() {
 
 UI_TESTS=()
 UI_SKIPPED=()
+# The UI tests left out by their category, and those of another category run
+# since their own files changed (mitcad#4909).
+UI_CATEGORY_OUT=()
+UI_CATEGORY_OWN=()
 UI_BASE_FINGERPRINT=""
 UI_COMMON_FINGERPRINT=""
 UI_LAYOUT_FINGERPRINT=""
@@ -2434,7 +3204,7 @@ UI_CLI_FINGERPRINT=""
 # (mitcad#2886).
 UI_PLANNED=0
 ui_plan() {
-  local test name source sources=()
+  local test name source sources=() own
   [ "$UI_PLANNED" = 0 ] || return 0
   UI_PLANNED=1
   for test in tools/ui-*-test.sh; do
@@ -2452,6 +3222,19 @@ ui_plan() {
         record "ui-$name sources" - "FAIL($source)"
       fi
     done
+    # Its category (--categories, mitcad#4909) before the mode: left out
+    # unless named in --only or its own files changed (then it runs).
+    own=0
+    if ! ui_named "$name" && ui_category_out "$name"; then
+      if ui_own_changed "$name"; then
+        own=1
+        UI_CATEGORY_OWN+=("$name")
+      else
+        UI_CATEGORY_OUT+=("$name")
+        record "ui-$name" 0 skipped
+        continue
+      fi
+    fi
     if [ -z "$UI_BASE_FINGERPRINT" ]; then
       ui_test_deps
       UI_OCCT_MODELLING=$(ui_occt_modelling)
@@ -2474,7 +3257,7 @@ ui_plan() {
     fi
     UI_FINGERPRINTS[$name]=$(ui_fingerprint "$name" "$UI_BASE_FINGERPRINT" "$UI_COMMON_FINGERPRINT" \
       "$UI_LAYOUT_FINGERPRINT")
-    if [ "$UI" = auto ] && ! ui_named "$name" && [ "$UI_LAYOUT_FINGERPRINT" != unknown ] &&
+    if [ "$UI" = auto ] && ! ui_named "$name" && [ "$own" = 0 ] && [ "$UI_LAYOUT_FINGERPRINT" != unknown ] &&
       grep -qxF "${UI_FINGERPRINTS[$name]}" "$UI_PASSED/$name" 2> /dev/null; then
       UI_SKIPPED+=("$name")
       record "ui-$name" 0 skipped
@@ -2484,6 +3267,10 @@ ui_plan() {
   done
   if [ ${#UI_SKIPPED[@]} -gt 0 ]; then
     echo "== UI tests skipped, their sources are those of a run in which they passed: ${UI_SKIPPED[*]}"
+  fi
+  if [ -n "$CATEGORIES" ]; then
+    echo "== ui: categories: ${#UI_CATEGORY_OUT[@]} tests of another category left out," \
+      "${#UI_CATEGORY_OWN[@]} run as their own files changed${UI_CATEGORY_OWN[*]:+: ${UI_CATEGORY_OWN[*]}}"
   fi
 }
 
@@ -2519,7 +3306,13 @@ ui_step() {
     done < <("$TESTRUN_BIN" --ui-rooms 2> /dev/null)
   fi
   : > "$LOGS/ui-runs.tsv"
+  : > "$LOGS/ui-failures.tsv"
   : > "$LOOKUPS_CHANGED"
+  # The command walk's parts write their lookups anew (walk_lookups).
+  for test in tools/ui-command-walk-*-test.sh; do
+    name=${test#tools/ui-}
+    [ ! -f "$test" ] || : > "$LOGS/ui-${name%-test.sh}.lookups.tsv"
+  done
   ui_nodes
   echo "== UI tests, $UI_JOBS at once${rooms:+; rooms (the most other UI tests beside):${rooms%,}}"
   if [ -n "$UI_LOCAL_AFTER" ]; then
@@ -2597,7 +3390,9 @@ ui_step() {
   # The lookup list the command walk wrote (mitcad#3036): the walk passed
   # with it, so that it does not run again only to find the list it wrote
   # unchanged; the row names the written list, to be committed with the
-  # change, and passes as the walk's run again did before.
+  # change, and passes as the walk's run again did before. The walk runs in
+  # parts (mitcad#4802): the list is refreshed here from all of them.
+  walk_lookups
   if [ -s "$LOOKUPS_CHANGED" ]; then
     echo "== app/translations/lookups.tsv written with the command walk's lookups: commit it with the change" \
       "($(grep -c '^new lookup: ' "$LOOKUPS_CHANGED") new; check-logs/${LOOKUPS_CHANGED##*/}; mitcad#2755)"

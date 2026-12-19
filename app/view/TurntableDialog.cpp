@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <memory>
 #include <utility>
 
 #include <QCheckBox>
@@ -17,11 +18,14 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QSettings>
+#include <QShortcut>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStandardItemModel>
@@ -124,6 +128,15 @@ std::optional<TurntableChoice> askTurntable(QWidget* parent, const TurntableDial
   ffmpegRow->addWidget(ffmpegText, 1);
   ffmpegRow->addWidget(locate);
   form->addRow(QObject::tr("Video encoder:"), ffmpegRow);
+
+  // The video's quality (mitcad#5433): High is what the export made before.
+  auto* quality = new QComboBox;
+  quality->setObjectName(QStringLiteral("turntableQuality"));
+  quality->addItem(QObject::tr("Standard"), turntableQualityKey(TurntableQuality::Standard));
+  quality->addItem(QObject::tr("High"), turntableQualityKey(TurntableQuality::High));
+  quality->addItem(QObject::tr("Maximum"), turntableQualityKey(TurntableQuality::Maximum));
+  quality->setToolTip(QObject::tr("Higher quality keeps more detail in a larger video file"));
+  form->addRow(QObject::tr("&Quality:"), quality);
 
   // What the frames animate (mitcad#3840): the camera's turn, or an
   // exploded view's or a motion study's animation, the turn on or off.
@@ -235,7 +248,11 @@ std::optional<TurntableChoice> askTurntable(QWidget* parent, const TurntableDial
   sizeRow->addWidget(new QLabel(QObject::tr("×")));
   sizeRow->addWidget(height);
   sizeRow->addStretch(1);
-  form->addRow(QObject::tr("&Width and height:"), sizeRow);
+  // A row of a layout gets no buddy from the form: its & would show
+  // (mitcad#4886).
+  auto* sizeLabel = new QLabel(QObject::tr("&Width and height:"));
+  sizeLabel->setBuddy(width);
+  form->addRow(sizeLabel, sizeRow);
 
   auto* style = new QComboBox;
   style->setObjectName(QStringLiteral("turntableStyle"));
@@ -247,14 +264,15 @@ std::optional<TurntableChoice> askTurntable(QWidget* parent, const TurntableDial
       items->item(1)->setToolTip(QObject::tr("No render worker next to MitCad"));
     }
   }
-  style->setToolTip(QObject::tr("Rendered frames use the render settings of Render Image"));
+  // In a Rendered view the view's style renders the frames too (mitcad#4886).
+  style->setToolTip(QObject::tr("Rendered, or the view's style in a rendered view: rendered as Render Image does"));
   form->addRow(QObject::tr("St&yle:"), style);
 
   auto* framing = new QComboBox;
   framing->setObjectName(QStringLiteral("turntableFraming"));
   framing->addItem(QObject::tr("The view's camera"), QStringLiteral("view"));
   framing->addItem(QObject::tr("Follow the parts"), QStringLiteral("follow"));
-  framing->setToolTip(QObject::tr("Follow the parts moves and zooms evenly from the first frame's fit to the last's"));
+  framing->setToolTip(QObject::tr("Follow the parts keeps the moving parts in the frame"));
   auto* framingLabel = new QLabel(QObject::tr("Framin&g:"));
   framingLabel->setBuddy(framing);
   form->addRow(framingLabel, framing);
@@ -267,6 +285,15 @@ std::optional<TurntableChoice> askTurntable(QWidget* parent, const TurntableDial
   QPushButton* exportButton = buttons->button(QDialogButtonBox::Ok);
   exportButton->setText(QObject::tr("Export"));
   exportButton->setObjectName(QStringLiteral("turntableExport"));
+  // Preview (mitcad#5433): the frames played once in the 3D view.
+  QPushButton* previewButton = buttons->addButton(QObject::tr("&Preview"), QDialogButtonBox::ActionRole);
+  previewButton->setObjectName(QStringLiteral("turntablePreview"));
+  previewButton->setToolTip(QObject::tr("Plays the frames once in the 3D view in its visual style; Esc stops it"));
+  mac::auxiliaryButton(previewButton);
+  previewButton->setVisible(static_cast<bool>(input.preview));
+  // Esc stops a playing preview instead of closing the dialog.
+  auto* escape = new QShortcut(QKeySequence(Qt::Key_Escape), &dialog);
+  escape->setEnabled(false);
   QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
   QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
   layout->addWidget(buttons);
@@ -289,6 +316,8 @@ std::optional<TurntableChoice> askTurntable(QWidget* parent, const TurntableDial
   pick(animate, store.value(kGroup + QStringLiteral("animate"), turntableAnimateKey(TurntableAnimate::Camera)).toString(),
        0);
   pick(framing, store.value(kGroup + QStringLiteral("framing"), QStringLiteral("view")).toString(), 0);
+  pick(quality, store.value(kGroup + QStringLiteral("quality"), turntableQualityKey(TurntableQuality::High)).toString(),
+       1);
 
   const auto chosenAnimate = [animate] {
     return turntableAnimateOf(animate->currentData().toString()).value_or(TurntableAnimate::Camera);
@@ -399,6 +428,10 @@ std::optional<TurntableChoice> askTurntable(QWidget* parent, const TurntableDial
   const auto follow = [=] {
     const TurntableOutput kind = chosenOutput();
     fileLabel->setText(turntableHasVideo(kind) ? QObject::tr("&File:") : QObject::tr("&Folder:"));
+    quality->setEnabled(turntableHasVideo(kind));
+    quality->setToolTip(turntableHasVideo(kind)
+                            ? QObject::tr("Higher quality keeps more detail in a larger video file")
+                            : QObject::tr("Only a video has a quality: PNG frames keep every pixel"));
     const bool custom = size->currentData().toString() == QLatin1String("custom");
     width->setEnabled(custom);
     height->setEnabled(custom);
@@ -478,6 +511,108 @@ std::optional<TurntableChoice> askTurntable(QWidget* parent, const TurntableDial
   QObject::connect(framing, &QComboBox::currentIndexChanged, &dialog, [framing] {
     qDebug().noquote() << QStringLiteral("Turntable dialog: framing = %1").arg(framing->currentData().toString());
   });
+  QObject::connect(quality, &QComboBox::currentIndexChanged, &dialog, [quality] {
+    qDebug().noquote() << QStringLiteral("Turntable dialog: quality = %1").arg(quality->currentData().toString());
+  });
+
+  // The choice the fields make, without its files, and what keeps it from
+  // playing, in words (empty: nothing): the export's and the Preview's.
+  const auto collect = [&input, &ffmpeg, chosenOutput, chosenAnimate, axis, angle, frames, fps, size, width, height,
+                        style, turn, content, spanFrom, spanTo, framing, quality](TurntableChoice& choice) {
+    choice.output = chosenOutput();
+    choice.axis = axis->currentData().toString();
+    choice.angle = angle->value();
+    choice.frames = frames->value();
+    choice.fps = fps->value();
+    choice.sizeKey = size->currentData().toString();
+    choice.size = turntableFrameSize(sizeOf(choice.sizeKey, input.view, QSize(width->value(), height->value())),
+                                     choice.output);
+    choice.rendered = style->currentData().toString() == QLatin1String("rendered");
+    choice.ffmpeg = ffmpeg;
+    choice.quality = turntableQualityOf(quality->currentData().toString()).value_or(TurntableQuality::High);
+    choice.animate = chosenAnimate();
+    choice.turn = choice.animate == TurntableAnimate::Camera || turn->isChecked();
+    if (choice.animate != TurntableAnimate::Camera) {
+      choice.content = content->currentData().toString();
+      choice.from = spanFrom->value();
+      choice.to = spanTo->value();
+      choice.followParts = framing->currentData().toString() == QLatin1String("follow");
+      if (choice.content.isEmpty()) {
+        return choice.animate == TurntableAnimate::Study ? QObject::tr("Choose the motion study to play.")
+                                                         : QObject::tr("Choose the exploded view to play.");
+      }
+      if (choice.from == choice.to) {
+        return QObject::tr("Give a span to play: From and to are the same.");
+      }
+      if (!choice.turn) {
+        choice.angle = 0.0;
+      }
+    }
+    if (choice.turn && choice.angle == 0.0) {
+      return choice.animate == TurntableAnimate::Camera
+                 ? QObject::tr("Give an angle to turn.")
+                 : QObject::tr("Give an angle to turn, or clear Turn the camera too.");
+    }
+    return QString();
+  };
+
+  // The Preview playing (mitcad#5433): the function that stops it, empty
+  // while none plays; shared, as its end may come after the dialog.
+  auto playing = std::make_shared<TurntablePreviewStop>();
+  const auto stopPreview = [playing](const QString& why) {
+    if (*playing) {
+      const TurntablePreviewStop stop = *playing; // the end clears *playing
+      stop(why);
+    }
+  };
+  const QPointer<QPushButton> previewGuard(previewButton);
+  const QPointer<QShortcut> escapeGuard(escape);
+  const QPointer<QLabel> messageGuard(message);
+  QObject::connect(previewButton, &QPushButton::clicked, &dialog, [&input, collect, playing, stopPreview, message,
+                                                                   previewButton, escape, previewGuard, escapeGuard,
+                                                                   messageGuard] {
+    if (*playing) {
+      stopPreview(QStringLiteral("Stop Preview"));
+      return;
+    }
+    TurntableChoice choice;
+    const QString problem = collect(choice);
+    if (!problem.isEmpty()) {
+      message->setText(problem);
+      return;
+    }
+    message->clear();
+    previewButton->setText(QObject::tr("Stop &Preview"));
+    escape->setEnabled(true);
+    qDebug().noquote() << QStringLiteral("Turntable dialog: preview, %1 frames of %2 deg about %3 at %4 fps, %5")
+                              .arg(choice.frames)
+                              .arg(choice.angle)
+                              .arg(choice.axis)
+                              .arg(choice.fps)
+                              .arg(turntableAnimateKey(choice.animate));
+    // Whether it ended before the call gave back its stop (it could not start).
+    auto ended = std::make_shared<bool>(false);
+    TurntablePreviewStop stop =
+        input.preview(choice, [playing, ended, previewGuard, escapeGuard, messageGuard](const QString& why) {
+          *ended = true;
+          *playing = nullptr;
+          if (previewGuard) {
+            previewGuard->setText(QObject::tr("&Preview"));
+          }
+          if (escapeGuard) {
+            escapeGuard->setEnabled(false);
+          }
+          if (messageGuard && !why.isEmpty()) {
+            messageGuard->setText(why);
+          }
+          qDebug().noquote() << QStringLiteral("Turntable dialog: preview ended%1")
+                                    .arg(why.isEmpty() ? QString() : QStringLiteral(": ") + why);
+        });
+    if (!*ended) {
+      *playing = std::move(stop);
+    }
+  });
+  QObject::connect(escape, &QShortcut::activated, &dialog, [stopPreview] { stopPreview(QStringLiteral("Esc")); });
   QObject::connect(browse, &QPushButton::clicked, &dialog, [&dialog, file, chosenOutput] {
     const TurntableOutput kind = chosenOutput();
     QString picked;
@@ -520,13 +655,15 @@ std::optional<TurntableChoice> askTurntable(QWidget* parent, const TurntableDial
                             .arg(fps->value())
                             .arg(size->currentData().toString(), style->currentData().toString(),
                                  ffmpeg.isEmpty() ? QStringLiteral("none") : ffmpeg);
+  // The file or folder proposed (mitcad#4886: beside the last one).
+  qDebug().noquote() << QStringLiteral("Turntable dialog file: %1").arg(file->text());
   // Where the inputs are, in the dialog's own coordinates.
   qDebug().noquote() << QStringLiteral("Turntable dialog animate: %1, %2 exploded view(s), %3 motion stud(ies)")
                             .arg(animate->currentData().toString())
                             .arg(input.explodeViews.size())
                             .arg(input.studies.size());
   TestSync::singleShot(200, &dialog, [&dialog, output, file, axis, angle, frames, fps, size, style, buttons, animate,
-                                      content, framing] {
+                                      content, framing, quality, previewButton] {
     QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
     const auto at = [&dialog](const QWidget* widget) {
       const QPoint p = widget->mapTo(&dialog, widget->rect().center());
@@ -536,58 +673,37 @@ std::optional<TurntableChoice> askTurntable(QWidget* parent, const TurntableDial
                                                        {"angle", angle},   {"frames", frames}, {"fps", fps},
                                                        {"size", size},     {"style", style},
                                                        {"animate", animate}, {"content", content},
-                                                       {"framing", framing}};
+                                                       {"framing", framing}, {"quality", quality}};
     for (const auto& [name, widget] : places) {
       qDebug().noquote() << QStringLiteral("Turntable dialog %1 at %2").arg(QLatin1String(name), at(widget));
     }
     if (QPushButton* ok = buttons->button(QDialogButtonBox::Ok)) {
       qDebug().noquote() << QStringLiteral("Turntable dialog Export at %1").arg(at(ok));
     }
+    if (previewButton->isVisible()) {
+      qDebug().noquote() << QStringLiteral("Turntable dialog Preview at %1").arg(at(previewButton));
+    }
   });
 
   prepareModal(&dialog);
-  while (execDialog(&dialog) == QDialog::Accepted) {
+  for (;;) {
+    const int result = execDialog(&dialog);
+    // A preview playing stops as the dialog closes: the camera and the
+    // design are as they were before an export starts (mitcad#5433).
+    stopPreview(QStringLiteral("the dialog closed"));
+    if (result != QDialog::Accepted) {
+      break;
+    }
     TurntableChoice choice;
-    choice.output = chosenOutput();
-    choice.axis = axis->currentData().toString();
-    choice.angle = angle->value();
-    choice.frames = frames->value();
-    choice.fps = fps->value();
-    choice.sizeKey = size->currentData().toString();
-    choice.size = turntableFrameSize(sizeOf(choice.sizeKey, input.view, QSize(width->value(), height->value())),
-                                     choice.output);
-    choice.rendered = style->currentData().toString() == QLatin1String("rendered");
-    choice.ffmpeg = ffmpeg;
+    const QString problem = collect(choice);
     const QString path = file->text().trimmed();
     if (path.isEmpty()) {
       message->setText(turntableHasVideo(choice.output) ? QObject::tr("Give the video file to write.")
                                                         : QObject::tr("Give the folder for the frames."));
       continue;
     }
-    choice.animate = chosenAnimate();
-    choice.turn = choice.animate == TurntableAnimate::Camera || turn->isChecked();
-    if (choice.animate != TurntableAnimate::Camera) {
-      choice.content = content->currentData().toString();
-      choice.from = spanFrom->value();
-      choice.to = spanTo->value();
-      choice.followParts = framing->currentData().toString() == QLatin1String("follow");
-      if (choice.content.isEmpty()) {
-        message->setText(choice.animate == TurntableAnimate::Study ? QObject::tr("Choose the motion study to play.")
-                                                                   : QObject::tr("Choose the exploded view to play."));
-        continue;
-      }
-      if (choice.from == choice.to) {
-        message->setText(QObject::tr("Give a span to play: From and to are the same."));
-        continue;
-      }
-      if (!choice.turn) {
-        choice.angle = 0.0;
-      }
-    }
-    if (choice.turn && choice.angle == 0.0) {
-      message->setText(choice.animate == TurntableAnimate::Camera
-                           ? QObject::tr("Give an angle to turn.")
-                           : QObject::tr("Give an angle to turn, or clear Turn the camera too."));
+    if (!problem.isEmpty()) {
+      message->setText(problem);
       continue;
     }
     if (turntableHasVideo(choice.output)) {
@@ -626,6 +742,10 @@ std::optional<TurntableChoice> askTurntable(QWidget* parent, const TurntableDial
     store.setValue(kGroup + QStringLiteral("style"), choice.rendered ? QStringLiteral("rendered") : QStringLiteral("view"));
     store.setValue(kGroup + QStringLiteral("animate"), turntableAnimateKey(choice.animate));
     store.setValue(kGroup + QStringLiteral("framing"), framing->currentData().toString());
+    store.setValue(kGroup + QStringLiteral("quality"), quality->currentData().toString());
+    if (turntableHasVideo(choice.output)) {
+      qDebug().noquote() << QStringLiteral("Turntable dialog: video quality %1").arg(turntableQualityKey(choice.quality));
+    }
     qDebug().noquote() << QStringLiteral("Turntable dialog: %1, %2 frames of %3 deg about %4 at %5 fps, %6 x %7, %8, "
                                          "video %9, frames %10")
                               .arg(turntableOutputKey(choice.output))

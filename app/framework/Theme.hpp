@@ -157,6 +157,22 @@ enum class ColorRole {
   CamLeftThin,
   CamLeftThick,
   CamGouge,
+  // Simulate's stock compared with the part (S6): left, within the
+  // tolerance, more removed than the leftover, cut into the part, not
+  // judged; with the legend (mitcad#4262).
+  CamCompareLeft,
+  CamCompareOver,
+  CamCompareGouge,
+  CamCompareNotJudged,
+  // Simulate's stock in its Stock Material's colour (S6-4): aluminium (also
+  // when none is set), steel, stainless, plastic, wood, brass, copper.
+  CamStockAluminium,
+  CamStockSteel,
+  CamStockStainless,
+  CamStockPlastic,
+  CamStockWood,
+  CamStockBrass,
+  CamStockCopper,
   // Draft Analysis' classes (mitcad#2166): draft towards the pull, too
   // little draft either way, draft against the pull; with the legend.
   DraftPositive,
@@ -265,6 +281,27 @@ enum class ColorRole {
   CamToolHolder,
   CamToolSpindle,
   CamToolInsert,
+  // A hidden Browser row's name in the Docked layout (mitcad#4676, GitHub
+  // mitcad/Mitcad#1612): darker (on a dark theme) or lighter (on a light
+  // one) than TextHidden, whose value the Floating row card pins, so that
+  // a hidden row reads apart from a shown one across its whole name; at
+  // least 4.5:1 on every solid Docked surface and the Rows background's
+  // hover tint.
+  TextHiddenDocked,
+  // The machine's table in Simulate (FX1, view/CamTableOverlay.cpp) and its
+  // holes' rings.
+  CamTable,
+  CamTableHole,
+  // The fixtures in Simulate (FX2, OcctViewer::setCamFixtures).
+  CamFixture,
+  // The edges behind the faces of the body Shaded with Hidden Edges on
+  // Hover reveals under the pointer (mitcad#5425, GitHub
+  // mitcad/Mitcad#1712): a deep indigo apart from the body's edges and the
+  // Hover color's tint, at least 3:1 on the body's faces and on the hovered
+  // face's tint (the default Hover color's and a light one's). One value:
+  // the lines always lie on the body's light faces, whatever the
+  // background.
+  HoverHiddenEdge,
   // Not a role: the number of roles, which the color roles test compares
   // with the table, so that a role added to the enum without its row is
   // found whichever branch adds it. New roles go before it.

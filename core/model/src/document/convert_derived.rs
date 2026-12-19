@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Convert to Features (mitcad#1815, `commands.md`, "Convert to
+//! Convert to Features (mitcad#1815, `reference/linked-designs.md`, "Convert to
 //! Features"): a placed library part (`derived_part`) replaced in its
 //! component by its source's own features, evaluated with the part's
 //! configuration row and parameters, in one undo step. The design is left
@@ -1290,6 +1290,7 @@ impl<K: Kernel> Document<K> {
         }
         next.feature_visibility.remove(&part);
         next.datum_display_sizes.remove(&part);
+        next.datum_screen_sizes.remove(&part);
         next.import_notes.remove(&part);
         if let Some(condition) = next.bindings.suppressed_when.remove(&part) {
             next.bindings.suppressed_when.insert(itself, condition);

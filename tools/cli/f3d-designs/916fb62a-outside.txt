@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# The mount of 916fb62a from its copy outside the reference folder
+# (mitcad#4243): neither the part it derives (#0) a body of nor the
+# design the derive was made in is beside it, so the derived body has
+# no placement and its document is not found; the derive comes in as a
+# base feature of the bodies the file stores for it (parametric, read),
+# by another route than the folder's copy, and the items after it as
+# there. Its final bodies as the folder's copy's (mitcad#4794,
+# mitcad#4941, mitcad#4936): the file's faces, the derived body measured
+# by its points, and the rounding #7's four corner faces as the file's,
+# within 0.001 mm (port patch 4991; they were 0.067 mm off, mitcad#4941,
+# and a reading reaching their points found one 0.0729 mm off, which the
+# row allowed with 0.08 mm, mitcad#5355), which the final comparison now
+# measures both ways, every face first (mitcad#4992; see 916fb62a.txt).
+parametric: #0,#1,#2,#3,#4,#5,#6,#7,#8,#9,#10
+inferred: #5
+check time: 36

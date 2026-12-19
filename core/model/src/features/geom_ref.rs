@@ -526,6 +526,9 @@ pub enum Want {
     /// What Extend continues a surface up to (mitcad#3666): curves of a
     /// sketch, an edge, a face, a body or a plane.
     Bound,
+    /// A body (mitcad#4148: Point at Body Center of Mass); whether it is a
+    /// solid is only known when it is evaluated.
+    Body,
 }
 
 impl Want {
@@ -541,6 +544,7 @@ impl Want {
             Self::Tool => "a plane, a face, a body or sketch curves",
             Self::Surface => "a plane, a face or a body",
             Self::FaceOrPlane => "a face or a plane",
+            Self::Body => "a solid body",
         }
     }
 
@@ -551,7 +555,7 @@ impl Want {
             }
             Self::Line | Self::Axis => Some(DatumKind::Axis),
             Self::Point => Some(DatumKind::Point),
-            Self::Face | Self::EdgeOrFace => None,
+            Self::Face | Self::EdgeOrFace | Self::Body => None,
         }
     }
 
@@ -578,7 +582,7 @@ impl Want {
                 Self::Line | Self::Axis | Self::Point | Self::EdgeOrFace | Self::Bound
             ),
             G::Vertex { .. } | G::SketchPoint { .. } | G::FixedPoint(_) => self == Self::Point,
-            G::Body(_) => matches!(self, Self::Tool | Self::Surface | Self::Bound),
+            G::Body(_) => matches!(self, Self::Tool | Self::Surface | Self::Bound | Self::Body),
             G::SketchCurves { .. } => {
                 matches!(self, Self::Line | Self::Axis | Self::Tool | Self::Bound)
             }
@@ -1168,16 +1172,17 @@ impl PathRef {
                 }
                 Ok(())
             }
-            // Intersection curves (mitcad#1405).
+            // A feature's curve (mitcad#1405, mitcad#1777): every feature
+            // that makes one is taken (`FeatureDef::makes_curve`).
             Self::FeatureCurve(feature) => {
                 let entry = ctx.feature(*feature)?;
-                // Or a Helix Curve (mitcad#1777).
                 if entry.def.makes_curve() {
                     Ok(())
                 } else {
                     Err(format!(
-                        "{} ({feature}) makes no curve: a path names an intersection curve \
-                         or a helix curve",
+                        "{} ({feature}) makes no curve: a path names a feature that makes one, \
+                         a curve feature (an intersection, helix, equation, offset or composite \
+                         curve and the other curve tools), a cosmetic weld or a Move of curves",
                         entry.name
                     ))
                 }
@@ -2556,7 +2561,7 @@ impl<K: Kernel> EvalContext<'_, K> {
     /// from that component's coordinates into the feature's. None without
     /// a link; an error when the link's source shows another component than
     /// the datum's or sketch's.
-    fn datum_placement(&mut self, uid: FeatureUid) -> Result<Option<Transform>, String> {
+    pub(crate) fn datum_placement(&mut self, uid: FeatureUid) -> Result<Option<Transform>, String> {
         let Some(link) = self.datum_links.get(&uid).cloned() else {
             return Ok(None);
         };

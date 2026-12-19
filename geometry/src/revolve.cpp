@@ -21,6 +21,7 @@
 #include <gp_Lin.hxx>
 #include <TopoDS.hxx>
 
+#include "face_join.hpp"
 #include "history.hpp"
 #include "sweep.hpp"
 #include "util.hpp"
@@ -76,6 +77,15 @@ void check_axis(const std::vector<detail::SweepFace>& faces, const Frame& frame,
       throw std::invalid_argument(placed_error("the revolve axis passes through a profile",
                                                "the revolve axis passes through profile " + face.regions.front()));
     }
+  }
+  // Square to the sketch plane: every point turns within that plane, so the
+  // turn sweeps no volume. Its "solid" is flat (all its faces in one plane,
+  // the sides built from circles about the axis), and a boolean with it
+  // did not return (mitcad#5352: a replay's guessed origin axis).
+  if (std::abs(direction.Dot(normal)) > 1.0 - 1.0e-9) {
+    throw std::invalid_argument(placed_error("the revolve axis is square to the profile's plane",
+                                             "the revolve axis is square to the plane of profile " +
+                                                 faces.front().regions.front()));
   }
 }
 
@@ -263,7 +273,12 @@ ShapePtr revolve(const RevolveSpec& spec) {
                                          total, two ? end : start, two ? start : end));
       }
     }
-    return detail::finished(*detail::fused(parts, "the revolution"), "the revolution");
+    // (The faces on one surface joined, as after an extrusion: a profile
+    // side along two sketch lines that run on one another, one ending where
+    // the other starts on the same line, revolved into two pieces of one
+    // plane, cylinder or cone where the bodies stored in files keep one
+    // face, mitcad#4831.)
+    return detail::join_same_surfaces(detail::finished(*detail::fused(parts, "the revolution"), "the revolution"));
   });
 }
 

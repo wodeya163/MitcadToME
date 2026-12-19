@@ -25,6 +25,8 @@ class QTreeWidget;
 class QTreeWidgetItem;
 class QWidget;
 
+class QMenu;
+
 namespace mitcad {
 
 // What expression fields ask of the window whose design they edit
@@ -80,7 +82,7 @@ struct ParameterFieldOptions {
   bool naming = false;
   // The field's own parameter is offered too, as kept as a user parameter
   // (mitcad#1535): a sketch dimension's value that uses its own parameter
-  // keeps that parameter as a user parameter (commands.md, Values), so the
+  // keeps that parameter as a user parameter (reference/core.md, Values), so the
   // parameters that use it are no cycle there either. A command panel's
   // value field too (a feature's value, mitcad#1536); the list's words name
   // a dimension where `sketch` is set, else the field.
@@ -122,6 +124,15 @@ struct ParameterFieldOptions {
   // 1 then 1 in the design's length or angle unit); empty or `none`: a
   // plain number.
   QString variableUnit;
+  // More actions at the end of the right-click menu (D16: a panel's Make
+  // Default and Back to Built-in Default); added to the menu shown, each
+  // with its own triggered connection.
+  std::function<void(QMenu* menu)> extendMenu;
+  // A single click on a parameter's row in the Parameters window puts its
+  // name in while this field is the keyboard's place in its window
+  // (mitcad#4577, GitHub mitcad/Mitcad#1593; insertFromParameterRow): the
+  // sketch's drawing fields and its dimension value editor.
+  bool rowInsert = false;
 };
 
 // The parameter suggestions of an expression field (mitcad#567): typing
@@ -204,6 +215,20 @@ public:
   // parameter that loses its name, not as a parameter to switch to.
   bool nameRemovedByBackspace() const { return m_nameBackspaced; }
   void close(const QString& why = QString());
+
+  // A parameter's row clicked in the Parameters window (mitcad#4577,
+  // ParameterFieldOptions::rowInsert): its name put in as the fx list puts
+  // a choice in, at the caret the field kept or in place of its selection
+  // (a `name =` before the value stays), with the list's checks first: a
+  // parameter of another kind as the whole value, one that uses the
+  // field's own parameter (a cycle), the field's own parameter, a driven
+  // dimension's of the same sketch. A longer expression's units are the
+  // field's own check's, as when it is typed. Returns why the field cannot
+  // take it, the field left as it was; empty when the name went in and
+  // the field has the keyboard of its window again (logged `Parameter row
+  // inserted <name> into <label>: <text>` or `Parameter row <name>
+  // refused for <label>: <why>`).
+  QString insertFromParameterRow(const QString& name);
 
   // Stepping a value (mitcad#1254, ValueStep.hpp), the rules every field
   // that steps follows, also the AppKit frontend's value fields

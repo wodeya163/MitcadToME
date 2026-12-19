@@ -22,6 +22,7 @@
 #include <QtGlobal>
 #include <QtLogging>
 
+#include "CompactCaret.hpp"
 #include "GlassCard.hpp"
 #include "MenuBarReveal.hpp"
 #include "QuickAccessGroup.hpp"
@@ -62,10 +63,13 @@ protected:
 
 // A text button of the Floating row (File, ?, the document tabs' +), as
 // high as the row's icon buttons, painted as they are: no bevel, a rounded
-// highlight on hover, a darker one pressed. With a menu it opens it.
+// highlight on hover, a darker one pressed. With a menu it opens it. A caret
+// button (the open designs' ˅, mitcad#5008) paints the indicators' caret
+// at its middle instead of its text, whose width it keeps.
 class RowTextButton : public QToolButton {
 public:
-  RowTextButton(const QString& text, int height, QWidget* parent = nullptr) : QToolButton(parent) {
+  RowTextButton(const QString& text, int height, QWidget* parent = nullptr, bool caret = false)
+      : QToolButton(parent), m_caret(caret) {
     setText(text);
     setToolButtonStyle(Qt::ToolButtonTextOnly);
     setAutoRaise(true);
@@ -91,9 +95,16 @@ protected:
       painter.setBrush(tint(pal, isDown() ? 36 : 20));
       painter.drawRoundedRect(box, kControlRadius, kControlRadius);
     }
+    if (m_caret) {
+      paintCompactCaret(painter, pal, QRectF(rect()).center(), isEnabled());
+      return;
+    }
     painter.setPen(isEnabled() ? pal.color(QPalette::WindowText) : tint(pal, 90));
     painter.drawText(rect(), Qt::AlignCenter, text());
   }
+
+private:
+  bool m_caret = false;
 };
 
 // The title bar's search field: an outline of command search with its label.
@@ -204,6 +215,11 @@ TitleBar::~TitleBar() {
     m_documentTabs->removeEventFilter(this);
     m_documentTabs->hide();
     m_documentTabs->setParent(nullptr);
+  }
+  // The open designs' ˅ is the frame's too (mitcad#4515).
+  if (m_documentsList != nullptr && m_documents != nullptr && m_documentsList->parentWidget() == m_documents) {
+    m_documentsList->hide();
+    m_documentsList->setParent(nullptr);
   }
 }
 
@@ -660,7 +676,15 @@ void TitleBar::setRowControls(const RowControls& controls) {
   update();
 }
 
-void TitleBar::hostDocumentTabs(QTabBar* tabs) {
+QToolButton* TitleBar::createRowTextButton(const QString& text, QWidget* parent) {
+  return new RowTextButton(text, uiIconSize(18) + 10, parent);
+}
+
+QToolButton* TitleBar::createRowCaretButton(QWidget* parent) {
+  return new RowTextButton(QStringLiteral("˅"), uiIconSize(18) + 10, parent, true);
+}
+
+void TitleBar::hostDocumentTabs(QTabBar* tabs, QWidget* list) {
   if (m_documentsRow == nullptr || tabs == nullptr) {
     return;
   }
@@ -668,6 +692,15 @@ void TitleBar::hostDocumentTabs(QTabBar* tabs) {
     // Taken from the frame or from another design's row.
     m_documentsRow->insertWidget(0, tabs, 0, Qt::AlignVCenter);
   }
+  if (list != nullptr && (list->parentWidget() != m_documents ||
+                          m_documentsRow->indexOf(list) != m_documentsRow->indexOf(tabs) + 1)) {
+    // The open designs' ˅ right after the tabs (mitcad#4515), its width
+    // its own.
+    m_documentsRow->removeWidget(list);
+    m_documentsRow->insertWidget(m_documentsRow->indexOf(tabs) + 1, list, 0, Qt::AlignVCenter);
+    list->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+  }
+  if (list != nullptr) m_documentsList = list;
   if (m_documentTabs != tabs) {
     m_documentTabs = tabs;
     tabs->installEventFilter(this);

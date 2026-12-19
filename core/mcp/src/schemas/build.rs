@@ -24,6 +24,15 @@ pub(super) const COMMANDS: &[&str] = &[
     "build_end_cap",
     // Panel joints (mitcad#2604).
     "build_panel_joint",
+    // Mount Component (mitcad#4345): the setup and the holes brought along.
+    "build_mount_setup",
+    "build_mount_refresh",
+    // A mount dissolved into separate features (mitcad#4578).
+    "build_mount_dissolve",
+    // A mount removed, its component kept (mitcad#4578).
+    "build_mount_remove",
+    // A shaft mounted into a hole (mitcad#4605).
+    "build_mount_shaft",
 ];
 
 /// Where BUILD's reference describes the fields.
@@ -258,6 +267,63 @@ pub(super) fn spec(name: &str) -> Option<Value> {
                 {"cmd": "build_panel_joint", "panel": "C4", "into": "C3", "kind": "dado", "depth": 6},
                 {"cmd": "build_panel_joint", "panel": "C5", "into": "C3", "kind": "tongue_and_groove", "depth": 8, "thickness": 6}
             ]
+        }),
+        // Mount Component (mitcad#4345).
+        "build_mount_setup" => json!({
+            "description": "Gives a component of the design its mount setup for Mount Component: the flat face it lies on and its mount holes, picked on its bodies, stored as mount:<name> joint origins of the component (a face frame, and hole frames with their diameters). One undo step. Result: component, face (feature, name), holes (feature, name, diameter). Refusals in words: no bodies or only meshes, a face that is not flat, a hole not square to the face, a hole picked twice, a face name in use. The build_mount_holes query lists the face's holes. model_reference {\"section\": \"Mount Component\"}.",
+            "properties": {
+                "component": id("The component (uid or name)"),
+                "face": {"type": "object", "description": "The flat face it lies on: {\"body\", \"face\"} of one of its bodies"},
+                "holes": {"type": "array", "minItems": 1, "description": "Its mount holes on that face: each a round edge (its rim, {\"body\", \"edge\"}) or a hole's face ({\"body\", \"face\"})", "items": {"type": "object"}},
+                "name": text("The face frame's name; left out: base (the holes are hole_1, hole_2, ...)")
+            },
+            "required": ["component", "face", "holes"],
+            "examples": [
+                {"cmd": "build_mount_setup", "component": "Bracket", "face": {"body": "F2.b0", "face": "F2:bottom"}, "holes": [{"body": "F2.b0", "face": "F3:side1"}]}
+            ]
+        }),
+        "build_mount_refresh" => json!({
+            "description": "Brings a mounted component's holes along after a later timeline step moved it: its linked points and holes move to the marker, so that they are cut where it is now. One undo step. Result: component. The build_mounts query says which mounts are out of date. model_reference {\"section\": \"Mount Component\"}.",
+            "properties": {
+                "component": id("The mounted component (uid or name)")
+            },
+            "required": ["component"],
+            "examples": [{"cmd": "build_mount_refresh", "component": "Bracket"}]
+        }),
+        // A mount dissolved (mitcad#4578).
+        "build_mount_dissolve" => json!({
+            "description": "Dissolves a mount: the mounted component's Build record is dropped and everything the mount made is kept as it is (the component's joint, the linked points, the holes, the screws, washers and nuts as fasteners of their own), so that each can be edited on its own; Mount Component no longer edits them and build_mount_edit refuses the component. A mount of a repeated set dissolves the whole set. One undo step. Result: component, dissolved (the components), features (those kept), hardware. Refused in words for a component that is not mounted. model_reference {\"section\": \"Mount Component\"}.",
+            "properties": {
+                "component": id("The mounted component (uid or name)")
+            },
+            "required": ["component"],
+            "examples": [{"cmd": "build_mount_dissolve", "component": "Bracket"}]
+        }),
+        // A mount removed (mitcad#4578).
+        "build_mount_remove" => json!({
+            "description": "Removes a mount and keeps its component: everything the mount made goes (the joint that placed the component, the linked points, the holes cut into the profile, the screws, washers and nuts), with the features that depend on them; the component stays where it was, unmounted. A mount of a repeated set is removed for the whole set. One undo step. Result: component, unmounted (the components), removed {features, components}. Refused in words for a component that is not mounted. model_reference {\"section\": \"Mount Component\"}.",
+            "properties": {
+                "component": id("The mounted component (uid or name)")
+            },
+            "required": ["component"],
+            "examples": [{"cmd": "build_mount_remove", "component": "Bracket"}]
+        }),
+        // A shaft mounted into a hole (mitcad#4605).
+        "build_mount_shaft" => json!({
+            "description": "Mounts a component as a shaft into a hole of any body of the design: its round face (or its shaft mount frame) goes coaxially into the hole's round wall or rim, its tip into the hole from the side the hole opens on, flush with the mouth at depth 0. One joint in the Build host (revolute by default, rigid with an angle about the axis); nothing is cut. A component mounted as a shaft already is mounted again (its edit), its shaft and hole kept when left out. One undo step. Result: component, occurrence, joint, warnings (a shaft larger than the hole, or smaller by more than the clearance; deeper than a blind hole). The build_mount_shaft_preview query previews it. model_reference {\"section\": \"Mount Component: a shaft into a hole\"}.",
+            "properties": {
+                "component": id("The component to mount (uid or name)"),
+                "shaft": object("The shaft's round face on the component ({\"body\", \"face\"}); left out: its shaft mount frame, or in an edit the face its record keeps"),
+                "hole": object("The hole: {\"occurrence\" (the path from the Build host to the hole's component, \"\" for the host's own bodies), \"geometry\" (the hole's round face or its rim), \"point\" (the click in the Build host, which picks the end of a hole open at both ends)}; an edit keeps its record's when left out"),
+                "depth": value_input("How far the tip goes into the hole past its mouth, mm; negative: out of it; 0 (flush) when left out"),
+                "joint": {"type": "string", "enum": ["revolute", "rigid"], "description": "revolute (the shaft turns freely about its axis, the default) or rigid"},
+                "angle": value_input("A rigid joint's turn about the axis (a number in radians or a text with its unit)"),
+                "flip": flag(false, "The round face's other end into the hole"),
+                "clearance": value_input("How much smaller than the hole the shaft may be without a warning, mm (0.5 when left out)"),
+                "point": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "The preview's only; the command refuses it"}
+            },
+            "required": ["component"],
+            "examples": [{"cmd": "build_mount_shaft", "component": "Rod", "shaft": {"body": "F4.b0", "face": "F4:side0"}, "hole": {"occurrence": "Block:1", "geometry": {"body": "F2.b0", "face": "F3:wall"}}, "depth": 5}]
         }),
         _ => return None,
     };

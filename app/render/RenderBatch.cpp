@@ -14,6 +14,9 @@
 #include <QTimer>
 #include <QtLogging>
 
+#include <gp_Pnt.hxx>
+#include <gp_XYZ.hxx>
+
 #include "render/RenderDevice.hpp"
 #include "render/RenderMesh.hpp"
 #include "render/RenderProtocol.hpp"
@@ -63,10 +66,12 @@ MaterialData materialOf(const Appearance& a) {
     const auto fileOf = [](const QString& file) { return QDir::toNativeSeparators(file).toStdString(); };
     // The images that were found (mitcad#314): a missing one is left out.
     m.texture = a.texture.file.isEmpty() ? std::string() : fileOf(a.texture.file);
-    std::string* const maps[kTextureMapCount] = {&m.normalMap, &m.roughnessMap, &m.metalnessMap, &m.occlusionMap};
+    std::string* const maps[kTextureMapCount] = {&m.normalMap, &m.roughnessMap, &m.metalnessMap, &m.occlusionMap,
+                                                 &m.displacementMap};
     // The channel of each grey map in an image that packs several
-    // (mitcad#1862); the normal map has none.
-    int* const channels[kTextureMapCount] = {nullptr, &m.roughnessChannel, &m.metalnessChannel, &m.occlusionChannel};
+    // (mitcad#1862); the normal and displacement maps have none.
+    int* const channels[kTextureMapCount] = {nullptr, &m.roughnessChannel, &m.metalnessChannel, &m.occlusionChannel,
+                                             nullptr};
     for (std::size_t i = 0; i < a.texture.maps.size(); ++i) {
       const AppearanceMap& map = a.texture.maps[i];
       if (map.present && !map.file.isEmpty()) {
@@ -82,6 +87,10 @@ MaterialData materialOf(const Appearance& a) {
     }
     if (!m.metalnessMap.empty()) {
       m.metalnessFactor = static_cast<float>(a.texture.maps[2].factor);
+    }
+    // The displacement's height (mitcad#4093).
+    if (!m.displacementMap.empty()) {
+      m.displacementAmount = static_cast<float>(a.texture.maps[kDisplacementMap].amount);
     }
     // The base colour image's tint (mitcad#3712).
     if (!m.texture.empty()) {
@@ -133,7 +142,8 @@ QStringList missingTextures(const std::vector<const Appearance*>& appearances) {
     if (a == nullptr || !a->hasTexture) {
       continue;
     }
-    if (a->texture.file.isEmpty()) {
+    // A set without a base colour image (mitcad#4093) misses none.
+    if (a->texture.hasBase() && a->texture.file.isEmpty()) {
       add(QObject::tr("%1: %2, its base color is shown").arg(a->name, a->texture.missing));
     }
     // The other maps of the set (mitcad#314): each left out alone.
@@ -215,6 +225,47 @@ Camera namedViewCamera(const QJsonObject& view, double aspect) {
   camera.aspect = aspect > 0.0 ? aspect : 1.0;
   camera.halfHeight = height / 2.0;
   return camera;
+}
+
+Camera fittedCamera(const gp_Dir& direction, const gp_Dir& up, const Bnd_Box& box, double aspect) {
+  Camera camera;
+  gp_Pnt center(0, 0, 0);
+  double radius = 50.0;
+  if (!box.IsVoid()) {
+    center = gp_Pnt((box.CornerMin().XYZ() + box.CornerMax().XYZ()) / 2.0);
+    radius = std::max(1e-3, std::sqrt(box.SquareExtent()) / 2.0);
+  }
+  const gp_XYZ eye = center.XYZ() - direction.XYZ() * (radius * 4.0);
+  camera.eye = {eye.X(), eye.Y(), eye.Z()};
+  camera.target = {center.X(), center.Y(), center.Z()};
+  camera.up = {up.X(), up.Y(), up.Z()};
+  camera.perspective = false;
+  camera.aspect = aspect;
+  // A little margin; a portrait image fits the width.
+  camera.halfHeight = radius * 1.05 * (aspect < 1.0 ? 1.0 / aspect : 1.0);
+  return camera;
+}
+
+bool standardViewAxes(const QString& name, gp_Dir& direction, gp_Dir& up) {
+  struct StandardView {
+    const char* name;
+    gp_Dir direction;
+    gp_Dir up;
+  };
+  static const StandardView views[] = {
+      {"front", gp_Dir(0, 1, 0), gp_Dir(0, 0, 1)},  {"back", gp_Dir(0, -1, 0), gp_Dir(0, 0, 1)},
+      {"left", gp_Dir(1, 0, 0), gp_Dir(0, 0, 1)},   {"right", gp_Dir(-1, 0, 0), gp_Dir(0, 0, 1)},
+      {"top", gp_Dir(0, 0, -1), gp_Dir(0, 1, 0)},   {"bottom", gp_Dir(0, 0, 1), gp_Dir(0, -1, 0)},
+      {"iso", gp_Dir(-1, 1, -1), gp_Dir(0, 0, 1)},
+  };
+  for (const StandardView& view : views) {
+    if (name == QLatin1String(view.name)) {
+      direction = view.direction;
+      up = view.up;
+      return true;
+    }
+  }
+  return false;
 }
 
 QSize outputSize(const QJsonObject& output, double viewAspect) {
@@ -397,11 +448,15 @@ bool FinalRender::start(const QString& worker, const QJsonObject& job, const QSt
 }
 
 void FinalRender::cancel() {
-  if (!isRunning() || m_cancelling) {
+  // Also a worker that has written its image and is still ending
+  // (mitcad#4556): none is left behind.
+  if (!hasProcess() || m_cancelling) {
     return;
   }
   m_cancelling = true;
-  m_process->write("{\"cmd\":\"stop\"}\n");
+  if (!m_done) {
+    m_process->write("{\"cmd\":\"stop\"}\n"); // after "done" its stdin is closed already
+  }
   m_process->closeWriteChannel();
   m_killTimer->start(kStopMilliseconds);
 }
@@ -409,6 +464,8 @@ void FinalRender::cancel() {
 bool FinalRender::isRunning() const {
   return m_process != nullptr && m_process->state() != QProcess::NotRunning && !m_done;
 }
+
+bool FinalRender::hasProcess() const { return m_process != nullptr && m_process->state() != QProcess::NotRunning; }
 
 qint64 FinalRender::processId() const { return m_process != nullptr ? m_process->processId() : 0; }
 
@@ -477,6 +534,11 @@ void FinalRender::handle(const QJsonObject& event) {
   } else if (name == QLatin1String("done")) {
     m_done = true;
     m_activity.stop();
+    // The end of stdin lets the worker end (mitcad#4556): its control
+    // reader, disarmed before "done", would otherwise hold the process's
+    // teardown, which waits for stdin's stream while the reader blocks in
+    // it, and exited() would never come.
+    m_process->closeWriteChannel();
     const QJsonArray size = event.value(QStringLiteral("size")).toArray();
     emit finished(event.value(QStringLiteral("path")).toString(), QSize(size.at(0).toInt(), size.at(1).toInt()),
                   event.value(QStringLiteral("samples")).toInt(), event.value(QStringLiteral("seconds")).toDouble());
@@ -496,6 +558,16 @@ void FinalRender::ended(int exitCode, bool crashed) {
     m_process = nullptr;
   }
   if (m_done) {
+    // The image was written; the worker is gone now (mitcad#4556). An end
+    // other than its own clean one after the image still says so, so that
+    // a caller does not go on as if all were well.
+    QString problem;
+    if (!m_cancelling && crashed) {
+      problem = tr("the render process crashed after writing the image");
+    } else if (!m_cancelling && exitCode != 0) {
+      problem = tr("the render process ended with exit code %1 after writing the image").arg(exitCode);
+    }
+    emit exited(problem);
     return;
   }
   if (m_cancelling) {

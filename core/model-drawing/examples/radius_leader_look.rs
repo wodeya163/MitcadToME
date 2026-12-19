@@ -78,6 +78,9 @@ fn main() {
                 view_box,
                 text: DIMENSION_TEXT,
                 standard: mitcad_model_drawing::Standard::Iso,
+                separator: mitcad_model_drawing::DecimalSeparator::Point,
+                extension_gap: mitcad_model_drawing::compose::EXTENSION_GAP,
+                marks: &[],
             };
             let (a, b) = (start * PI / 180.0, end * PI / 180.0);
             let r = RADIUS * SCALE;
@@ -126,6 +129,7 @@ fn main() {
         height,
         title,
         groups,
+        widths: Default::default(),
     };
     std::fs::write(&out, svg::write(&sheet)).unwrap_or_else(|e| panic!("{out}: {e}"));
     println!("{out}");

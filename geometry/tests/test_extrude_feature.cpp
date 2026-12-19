@@ -18,7 +18,9 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepCheck.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepCheck_Result.hxx>
@@ -42,10 +44,12 @@
 #include <IntCurvesFace_ShapeIntersector.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_IndexedMap.hxx>
+#include <Poly_Triangulation.hxx>
 #include <Precision.hxx>
 #include <TopAbs_State.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopLoc_Location.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
@@ -64,6 +68,7 @@
 
 #include "check.hpp"
 #include "mitcad/geometry/import.hpp"
+#include "mitcad/geometry/naming.hpp"
 #include "mitcad/geometry/user_error.hpp"
 #include "../src/sweep.hpp"
 
@@ -509,6 +514,100 @@ void test_taper_closing_profile() {
   spec.side1.distance = 8;
   const ShapePtr frustum_solid = extrude_feature(spec);
   CHECK(frustum_solid->face_count() == 6 && face_at_z(*frustum_solid, end_cap("F2", 1), 8));
+}
+
+// An arc of the circle of radius `radius` about (cx, cy), counter-clockwise
+// from `from` to `to` radians.
+Segment arc_of(const std::string& name, double cx, double cy, double radius, double from, double to) {
+  Segment arc;
+  arc.name = name;
+  arc.kind = SegmentKind::Arc;
+  arc.center = gp_Pnt2d(cx, cy);
+  arc.radius = radius;
+  arc.start_angle = from;
+  arc.end_angle = to;
+  return arc;
+}
+
+// The integral of `area` over [0, length] (the midpoint rule, fine enough
+// for the root-like end of a profile closing).
+template <typename Area>
+double integral(Area area, double length) {
+  constexpr int steps = 20000;
+  const double step = length / steps;
+  double sum = 0.0;
+  for (int i = 0; i < steps; ++i) {
+    sum += area((i + 0.5) * step);
+  }
+  return sum * step;
+}
+
+void test_taper_closing_rounded_profile() {
+  // mitcad#4080 (the extrusion of a stored design): a circle of radius 2
+  // cut by a line 1.5 from its centre, the 0.5 mm high part beyond the line
+  // the profile, leaning in by 0.3 degrees over 50 mm. The arc's cone and
+  // the line's leaned plane meet 0.25 / tan 0.3 = 47.75 mm from the start,
+  // before the end: the solid ends there in a point, as the stored design's
+  // does (its six such profiles add 103.090 mm3, 17.182 each). It failed as
+  // a taper closing the whole profile.
+  const double half = std::acos(0.75);
+  // The arc's ends, (1.5, +-2 sin(half)), are the line's.
+  const double end = 2.0 * std::sin(half);
+  Region segment;
+  segment.name = "r{c1[c2,c2],c2[c1,c1]}";
+  Segment line;
+  line.name = "c2";
+  line.kind = SegmentKind::Line;
+  line.start = gp_Pnt2d(1.5, end);
+  line.end = gp_Pnt2d(1.5, -end);
+  segment.loops.push_back(Loop{{arc_of("c1", 0, 0, 2, -half, half), line}});
+  const double angle = 0.3 * kPi / 180.0;
+  const double slope = std::tan(angle);
+  // The part of the circle of radius r beyond the line at b.
+  const auto segment_area = [](double r, double b) {
+    return b >= r ? 0.0 : r * r * std::acos(b / r) - b * std::sqrt(r * r - b * b);
+  };
+  const auto area_at = [&](double z) { return segment_area(2.0 - slope * z, 1.5 + slope * z); };
+  const double closes = 0.25 / slope;
+  ExtrudeFeatureSpec spec = spec_of({segment}, 50);
+  spec.side1.taper = -angle;
+  const ShapePtr point = extrude_feature(spec);
+  CHECK(BRepCheck_Analyzer(point->occt()).IsValid());
+  CHECK(near(closes, 47.746, 1e-4));
+  CHECK(near(volume(*point), integral(area_at, closes), 1e-6));
+  CHECK(near(volume(*point), 17.1817, 1e-4));
+  CHECK(near(bounding_box(*point).max.Z(), closes, 1e-6) && near(bounding_box(*point).min.Z(), 0.0));
+  CHECK(point->face_count() == 3);
+  CHECK(faces_named(*point, "F2:side(c1)") == 1 && faces_named(*point, "F2:side(c2)") == 1);
+  CHECK(faces_named(*point, "F2:start(" + segment.name + ")") == 1);
+  CHECK(faces_named(*point, "F2:end(" + segment.name + ")") == 0);
+  CHECK(edge_names_unique(*point));
+  // Not closing within the length: the ordinary draft, with its far cap.
+  spec.side1.distance = 40;
+  const ShapePtr cut_short = extrude_feature(spec);
+  CHECK(near(volume(*cut_short), integral(area_at, 40.0), 1e-6));
+  // (The far cap is named after this profile's region, not a rectangle's.)
+  CHECK(cut_short->face_count() == 4);
+  CHECK(face_at_z(*cut_short, "F2:end(" + segment.name + ")", 40));
+
+  // A lens of two arcs, circles of radius 2 whose centres lie 3 apart,
+  // leaning in by 5 degrees over 10 mm: the two cones meet in a point
+  // 0.5 / tan 5 from the start.
+  Region lens;
+  lens.name = "r{c1[c2,c2],c2[c1,c1]}";
+  lens.loops.push_back(
+      Loop{{arc_of("c1", -1.5, 0, 2, -half, half), arc_of("c2", 1.5, 0, 2, kPi - half, kPi + half)}});
+  const double five = 5.0 * kPi / 180.0;
+  const double lean = std::tan(five);
+  const auto lens_at = [&](double z) { return 2.0 * segment_area(2.0 - lean * z, 1.5); };
+  spec = spec_of({lens}, 10);
+  spec.side1.taper = -five;
+  const ShapePtr meeting = extrude_feature(spec);
+  CHECK(BRepCheck_Analyzer(meeting->occt()).IsValid());
+  CHECK(near(volume(*meeting), integral(lens_at, 0.5 / lean), 1e-6));
+  CHECK(near(bounding_box(*meeting).max.Z(), 0.5 / lean, 1e-6));
+  CHECK(faces_named(*meeting, "F2:side(c1)") == 1 && faces_named(*meeting, "F2:side(c2)") == 1);
+  CHECK(faces_named(*meeting, "F2:start(" + lens.name + ")") == 1 && edge_names_unique(*meeting));
 }
 
 void test_thin() {
@@ -1543,6 +1642,143 @@ void test_to_an_object_behind_the_start() {
   CHECK(throws_with([&] { extrude_feature(slot); }, "behind the start"));
 }
 
+// Every face of `shape` gets a triangulation (a copy meshed at sizes like
+// the 3D view's): a joined body whose face could not be meshed is drawn
+// without it (mitcad#4925). The faces left without one are printed.
+bool every_face_meshes(const TopoDS_Shape& shape, const char* what) {
+  const TopoDS_Shape copy = BRepBuilderAPI_Copy(shape, true, false).Shape();
+  const BRepMesh_IncrementalMesh mesher(copy, 0.05, false, 0.2, false);
+  bool all = true;
+  int index = 0;
+  for (TopExp_Explorer it(copy, TopAbs_FACE); it.More(); it.Next(), ++index) {
+    TopLoc_Location location;
+    if (BRep_Tool::Triangulation(TopoDS::Face(it.Current()), location).IsNull()) {
+      std::printf("%s: face %d has no triangulation\n", what, index);
+      all = false;
+    }
+  }
+  return all;
+}
+
+// The box of the only face named `name` in `shape`; empty when there is
+// not one such face.
+BoundingBox named_face_box(const Shape& shape, const std::string& name) {
+  const std::vector<int> found = shape.find_faces(name);
+  if (found.size() != 1) {
+    std::fprintf(stderr, "%zu faces named %s\n", found.size(), name.c_str());
+    return {};
+  }
+  return bounding_box(Shape(shape.face(found[0])));
+}
+
+// From an object with an offset up to a cylinder's side, joined (mitcad#4925,
+// MitCad Cloud report #1927, the reported settings on a design like the
+// report's): a pillar of radius 25 standing on the origin (z 0..65), and on
+// it a flange, a ring of radii 20 and 24 about the point 36 up the z axis,
+// sketched on XZ (its normal -y) and extruded from 36 mm along the normal
+// (y = -36) up to the pillar's side, joined. A pipe, a ring of radii 10 and
+// 14 about the same point on the same sketch, starts at the flange's start
+// face moved by Offset along the sketch normal, as Start: Offset moves the
+// profile, and runs up to the pillar's side, the side turned round toward
+// the pillar (mitcad#2118) or set to go there: Offset -8 starts it 8 mm
+// toward the pillar (y = -28) inside the flange's bore, 0 on the face and
+// 8 mm out of it (y = -44). Each pipe is one solid from its start to the
+// pillar, its start cap in the start plane, its volume the ring's area times
+// the offset more than from the face; joined, one valid body of both
+// volumes (the pipe lies in the bore, touching the pillar only), every face
+// of it meshed.
+void test_from_an_object_offset_to_a_cylinder() {
+  const double r = 25.0;
+  const ShapePtr pillar = extrude("F2", {circle(1, 0, 0, r)}, 0, 65);
+  Frame xz;
+  xz.x_axis = gp_Dir(1, 0, 0);
+  xz.y_axis = gp_Dir(0, 0, 1);
+  CHECK(xz.normal().IsEqual(gp_Dir(0, -1, 0), 1e-12));
+
+  Target side_face;
+  side_face.kind = Target::Kind::Face;
+  side_face.body = pillar;
+  side_face.face = "F2:side(c1)";
+  Region flange = circle(3, 0, 36, 24);
+  flange.loops.push_back(circle(4, 0, 36, 20).loops[0]);
+  ExtrudeFeatureSpec first;
+  first.feature = "F3";
+  first.frame = xz;
+  first.regions = {flange};
+  first.direction = xz.normal();
+  first.start_offset = 36;
+  first.side1.target = side_face;
+  const ShapePtr ring = extrude_feature(first);
+  CHECK(BRepCheck_Analyzer(ring->occt()).IsValid());
+  CHECK(std::abs(bounding_box(*ring).min.Y() + 36) < 1e-6);
+  const BooleanResult flanged = boolean(BooleanOp::Join, {pillar.get()}, *ring);
+  CHECK(flanged.pieces.size() == 1);
+  if (flanged.pieces.size() != 1) {
+    return;
+  }
+  const ShapePtr body = flanged.pieces[0].shape;
+  CHECK(BRepCheck_Analyzer(body->occt()).IsValid());
+  CHECK_NEAR(volume(*body), volume(*pillar) + volume(*ring));
+  CHECK(every_face_meshes(body->occt(), "the flanged pillar"));
+
+  Region pipe_ring = circle(5, 0, 36, 14);
+  pipe_ring.loops.push_back(circle(6, 0, 36, 10).loops[0]);
+  const std::string start_cap_name = face_name("F4", "start", pipe_ring.name);
+  const double area = kPi * (14.0 * 14.0 - 10.0 * 10.0);
+  // Where the pipe's outer circle meets the pillar farthest from the axis.
+  const double reach = -std::sqrt(r * r - 14.0 * 14.0);
+  Target start;
+  start.kind = Target::Kind::Face;
+  start.body = body;
+  start.face = face_name("F3", "start", flange.name);
+  CHECK(faces_named(*body, start.face) == 1);
+  Target end = side_face;
+  end.body = body;
+  ExtrudeFeatureSpec pipe;
+  pipe.feature = "F4";
+  pipe.frame = xz;
+  pipe.regions = {pipe_ring};
+  pipe.side1.target = end;
+
+  for (const gp_Dir& way : {xz.normal(), xz.normal().Reversed()}) {
+    pipe.direction = way;
+    std::map<int, double> volumes;
+    for (const int offset : {-8, 0, 8}) {
+      char what[96];
+      std::snprintf(what, sizeof what, "the pipe from Offset %d along %g", offset, way.Y());
+      std::printf("%s\n", what);
+      start.offset = offset;
+      pipe.start = start;
+      const ShapePtr tool = extrude_feature(pipe);
+      CHECK(BRepCheck_Analyzer(tool->occt()).IsValid());
+      // From the face moved along the sketch normal (-y) to the pillar.
+      const double from = -36.0 - offset;
+      const BoundingBox box = bounding_box(*tool);
+      CHECK(std::abs(box.min.Y() - from) < 1e-6);
+      // (Its end meets the pillar along curves the kernel approximates.)
+      CHECK(std::abs(box.max.Y() - reach) < 1e-3);
+      const BoundingBox cap = named_face_box(*tool, start_cap_name);
+      CHECK(!cap.empty && std::abs(cap.min.Y() - from) < 1e-6 && std::abs(cap.max.Y() - from) < 1e-6);
+      CHECK(faces_named(*tool, face_name("F4", "end", pipe_ring.name)) == 1);
+      volumes[offset] = volume(*tool);
+
+      const BooleanResult joined = boolean(BooleanOp::Join, {body.get()}, *tool);
+      CHECK(joined.pieces.size() == 1);
+      if (joined.pieces.size() != 1) {
+        continue;
+      }
+      const ShapePtr piped = joined.pieces[0].shape;
+      CHECK(BRepCheck_Analyzer(piped->occt()).IsValid());
+      CHECK_NEAR(volume(*piped), volume(*body) + volumes[offset]);
+      CHECK(every_face_meshes(piped->occt(), what));
+    }
+    // The start moved 8 mm along the normal either way: the ring's area
+    // times 8 less or more.
+    CHECK_NEAR_TOL(volumes[0] - volumes[-8], 8.0 * area, 1e-5);
+    CHECK_NEAR_TOL(volumes[8] - volumes[0], 8.0 * area, 1e-5);
+  }
+}
+
 // To Next (GitHub mitcad/Mitcad#674): the model hands the kernel the bodies
 // ahead of the profile as one compound body, up to whose first faces each
 // part of the profile ends.
@@ -2064,6 +2300,45 @@ void test_thin_along_splines() {
 // solid of that volume. Also the chains whose offset fell apart in
 // mitcad#2594 (a spline through points and a line at a small corner) and an
 // arc meeting a spline at a corner, as valid solids.
+// Through a body under a profile that spans a groove in the body's top
+// (mitcad#4068): a disc of radius 10, z = 0..6, with a ring groove 1 deep
+// whose walls lean 30 degrees (radii 7.5 and 9 at the top), and a ring of
+// radii 6.17 and 9.59 on the top across the groove, through the disc. The
+// profile is parted into columns along the groove's top edges; a column's
+// piece may hold the groove and the body under it in one, and a point of
+// such a ring lay in the groove: that column was left out. Every column
+// runs to the disc's far side.
+void test_through_a_body_across_a_groove() {
+  const ShapePtr disc = extrude("F2", {circle(1, 0, 0, 10)}, 0, 6);
+  Region opening = circle(3, 0, 0, 9.0);
+  opening.loops.push_back(circle(4, 0, 0, 7.5).loops[0]);
+  ExtrudeFeatureSpec groove;
+  groove.feature = "F3";
+  groove.frame.origin = gp_Pnt(0, 0, 6);
+  groove.regions = {opening};
+  groove.direction = gp_Dir(0, 0, -1);
+  groove.side1 = distance(1, 30.0 * kPi / 180.0);
+  const ShapePtr cutter = extrude_feature(groove);
+  const ShapePtr grooved = boolean(BooleanOp::Cut, {disc.get()}, *cutter).pieces.at(0).shape;
+  CHECK(volume(*grooved) < kPi * 100 * 6);
+
+  Region ring = circle(5, 0, 0, 9.59);
+  ring.loops.push_back(circle(6, 0, 0, 6.17).loops[0]);
+  ExtrudeFeatureSpec seal;
+  seal.feature = "F5";
+  seal.frame.origin = gp_Pnt(0, 0, 6);
+  seal.regions = {ring};
+  seal.direction = gp_Dir(0, 0, -1);
+  Target body;
+  body.kind = Target::Kind::Body;
+  body.body = grooved;
+  body.through = true;
+  seal.side1.target = body;
+  const ShapePtr through = extrude_feature(seal);
+  CHECK(near(volume(*through), kPi * (9.59 * 9.59 - 6.17 * 6.17) * 6));
+  CHECK(near(bounding_box(*through).min.Z(), 0) && near(bounding_box(*through).max.Z(), 6));
+}
+
 void test_thin_spline_corners() {
   const PathCurve arch =
       chain_spline("c1", 2, {gp_Pnt(0, 0, 0), gp_Pnt(20, 20, 0), gp_Pnt(40, 0, 0)}, {0, 0, 0, 1, 1, 1});
@@ -2182,6 +2457,13 @@ void extrude_feature_tests() {
   traced("test_thin_along_splines", test_thin_along_splines);
   // Thin walls where a spline meets a line at a sharp corner (mitcad#2730).
   traced("test_thin_spline_corners", test_thin_spline_corners);
+  // Through a body under a profile across a groove (mitcad#4068).
+  traced("test_through_a_body_across_a_groove", test_through_a_body_across_a_groove);
+  // A taper closing a circle cut by a line, and a lens (mitcad#4080).
+  traced("test_taper_closing_rounded_profile", test_taper_closing_rounded_profile);
+  // From an object with a negative offset up to a cylinder's side, joined
+  // (mitcad#4925).
+  traced("test_from_an_object_offset_to_a_cylinder", test_from_an_object_offset_to_a_cylinder);
 }
 
 } // namespace test

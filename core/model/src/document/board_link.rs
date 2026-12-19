@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use super::board_design::{
-    BoardDesign, ModelReach, board_design, board_model_folders, board_models,
+    BoardDesign, BoardSteps, ModelReach, board_design, board_model_folders, board_models,
 };
 use super::components::{check_transform, digest, file_label, followed_link, recorded_link_path};
 use super::copy::CopySource;
@@ -27,7 +27,7 @@ use crate::assembly::{BoardLink, ExternalLink};
 use crate::features::{BaseDef, FeatureDef};
 use crate::ids::{BodyUid, ComponentUid, FeatureUid, OccurrenceUid};
 use crate::kernel::Kernel;
-use crate::properties::{PropertyGroup, PropertyOwner, Source, same_name};
+use crate::properties::{PropertyGroup, PropertyOwner, Source};
 use crate::transform::Transform;
 
 /// Whether a path names a board file (`.kicad_pcb`).
@@ -209,39 +209,8 @@ impl DocState {
         component: ComponentUid,
         read: &[PropertyGroup],
     ) {
-        let owner = PropertyOwner::Component(component);
-        let given = |set: &str, key: &str| {
-            read.iter().any(|g| {
-                same_name(&g.name, set) && g.properties.iter().any(|p| same_name(&p.key, key))
-            })
-        };
-        let gone: Vec<(String, String)> = self
-            .properties
-            .sets(owner)
-            .iter()
-            .flat_map(|g| {
-                g.properties
-                    .iter()
-                    .filter(|p| p.source == Source::Pcb && !p.edited())
-                    .map(|p| (g.name.clone(), p.key.clone()))
-            })
-            .filter(|(set, key)| !given(set, key))
-            .collect();
-        for (set, key) in gone {
-            self.properties.remove(owner, &set, &key);
-        }
-        for group in read {
-            for property in &group.properties {
-                match self.properties.get(owner, &group.name, &property.key) {
-                    Some(old) if old.edited() => {
-                        let mut kept = old.clone();
-                        kept.imported = Some(property.value.clone());
-                        self.properties.put(owner, &group.name, kept);
-                    }
-                    _ => self.properties.put(owner, &group.name, property.clone()),
-                }
-            }
-        }
+        // As a linked design's (mitcad#4504), of source pcb.
+        self.follow_source_properties(component, read, Source::Pcb);
     }
 }
 
@@ -331,7 +300,10 @@ impl<K: Kernel> Document<K> {
             .read_board_within(&resolved, &insert.options, insert.model_folders.as_deref())
             .map_err(|e| invalid(format!("{label}: {e}")))?;
         let origin = CopySource::Document(resolved.parent());
+        // (The read's own steps timed inside it, board_design.)
+        let mut steps = BoardSteps::new();
         let mut tree = self.design_tree(&read.design.state, path, &origin, None, None, None)?;
+        steps.ended("design_built");
         let bodies = std::mem::take(&mut tree.root);
         let looks = std::mem::take(&mut tree.root_looks);
         let stem = Path::new(path)
@@ -379,6 +351,7 @@ impl<K: Kernel> Document<K> {
             });
             Ok((format!("Insert {label}"), (made, occurrence, name)))
         })?;
+        steps.ended("placed");
         Ok(BoardInserted {
             component,
             occurrence,

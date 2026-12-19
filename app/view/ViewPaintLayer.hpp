@@ -16,6 +16,7 @@
 #include <V3d_View.hxx>
 #include <gp_XYZ.hxx>
 
+#include "PictureRows.hpp"
 #include "ReplacedPictures.hpp"
 
 class QEvent;
@@ -64,7 +65,12 @@ struct PaintLayerProbe;
 // pointer move; the layer keeps its canvas and the one painted before it to
 // find them (PictureRows.hpp). A paint that changed nothing uploads nothing.
 // When most rows changed (a camera move) the whole picture goes up as
-// before. MITCAD_VIEWPORT_LAYER_UPLOAD=whole (a diagnostic override)
+// before. The rows are written into the picture only where the conversion
+// gave an image and the picture's pixels are its own and the ones OCCT
+// reads (writeRows, mitcad#4675); otherwise the whole picture goes up. A
+// canvas or whole picture that cannot be allocated keeps the picture drawn
+// before and paints again, whole, in a later frame (noMemory).
+// MITCAD_VIEWPORT_LAYER_UPLOAD=whole (a diagnostic override)
 // uploads the whole picture at every paint, for a comparison.
 //
 // Where the view cannot draw it (a GL error after its texture upload, also
@@ -160,6 +166,10 @@ private:
   };
   static Pose poseOf(const occ::handle<V3d_View>& view);
   void paint(const QSize& pixels);
+  // No memory for the canvas or the converted picture of `pixels`
+  // (mitcad#4675): painted again, whole, in a later frame; logged once
+  // until a paint succeeds.
+  void noMemory(const QSize& pixels);
   // The view's path failed: every layer becomes a widget (useWidget), the
   // reason logged once.
   void fallBack(const QString& why);
@@ -200,11 +210,13 @@ private:
   Pose m_pose;
   // The canvas it paints in and the one it painted before (premultiplied,
   // the view's size), kept while it is shown, to find the rows a paint
-  // changed (mitcad#2997, PictureRows.hpp).
-  QImage m_canvas;
-  QImage m_previous;
+  // changed (mitcad#2997, PictureRows.hpp; the one painted before kept
+  // across a new canvas, mitcad#4322).
+  PictureCanvases m_canvases;
   // The whole picture goes up at the next paint.
   bool m_wholeNext = false;
+  // A paint that found no memory was logged (noMemory, mitcad#4675).
+  bool m_noMemoryLogged = false;
   // Why the texture took no changed rows on their own ("" while it does):
   // the whole picture goes up at each change for the rest of the session.
   QString m_rowsRefused;

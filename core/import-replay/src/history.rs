@@ -111,6 +111,25 @@ pub trait StoredGeometry<S> {
         let _ = feature;
         Vec::new()
     }
+    // Stored copies of bodies (mitcad#4069).
+    /// The body a blob without a history (`.smb`) stores as `source`
+    /// (`<blob>#<record>`, as [`StoredBody::source`] names bodies), when
+    /// the file has it and it builds: the stored copy of a tool whose making
+    /// items the design no longer has (`_f3d.stored_copy`), or of a face no
+    /// state holds, as a body of that one face (mitcad#4225).
+    fn stored_copy(&mut self, source: &str) -> Option<StoredBody<S>> {
+        let _ = source;
+        None
+    }
+    // Flat patterns (mitcad#4318).
+    /// The flat patterns the file keeps in assets of their own, beside the
+    /// design: the developed blank of a sheet-metal component, each with
+    /// a history of its own. Their bodies are in no state and among no
+    /// final bodies: they are no bodies of the design (MitCad derives a
+    /// sheet-metal body's Flat Pattern from the body when it is asked for).
+    fn flat_patterns(&mut self) -> usize {
+        0
+    }
 }
 
 /// A mesh body the file stores (mitcad#1366): triangles that no history
@@ -350,6 +369,13 @@ pub(crate) const DIFFERENT: f64 = 10.0 * CHANGE;
 /// Volume differences below this part of the bodies' volume are the
 /// measures' noise: [`Change`] does not compare changes that small.
 pub(crate) const CHANGE_NOISE: f64 = 1e-6;
+
+/// Volume differences below this part of the bodies' volume are the
+/// rounding of their measures: two states of the same stored faces, whose
+/// integrals take fixed rules per face (`geometry/analysis`), measure apart
+/// by less. A tapped hole's widening below [`CHANGE_NOISE`] counts above it
+/// where its volume and area agree with the bores' (mitcad#4898).
+pub(crate) const WIDENING_NOISE: f64 = 1e-9;
 
 /// The volume an item adds or removes against the change of the file's
 /// history for it (mitcad#121). The bodies' measures are compared with a
@@ -923,6 +949,16 @@ impl<'g, S: Clone> Oracle<'g, S> {
     /// See [`StoredGeometry::take_meshes`] (mitcad#1366).
     pub fn take_meshes(&mut self, feature: Option<u64>) -> Vec<StoredMesh> {
         self.geometry.take_meshes(feature)
+    }
+
+    /// See [`StoredGeometry::stored_copy`] (mitcad#4069).
+    pub fn stored_copy(&mut self, source: &str) -> Option<StoredBody<S>> {
+        self.geometry.stored_copy(source)
+    }
+
+    /// See [`StoredGeometry::flat_patterns`] (mitcad#4318).
+    pub fn flat_patterns(&mut self) -> usize {
+        self.geometry.flat_patterns()
     }
 }
 

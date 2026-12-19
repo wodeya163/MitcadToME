@@ -24,6 +24,14 @@ rules.
   - `cam.rs`, `mesh_convert.rs` and `plastic.rs`: commit
     `0b787f8eae4244cd40f07dddccd2e1b27e4cf9f8` (19.10.2026, after release
     0.16.2).
+  - The format 76 step `through-all-side-by-direction`
+    (`crates/doc/src/format/v76/through-all-side-by-direction.rs`, commit
+    `212de3b4d248984c906d38b39fd9e4093df5a86d`, SHA-256
+    `dc12256362d123bc87c91f0ab03a8e94b77692c178daa50f073ce6723281e934`)
+    is adapted in `core/solidcraft/src/lib.rs`
+    (`through_all_side_by_direction`, mitcad#4458): it marks the Through
+    All extrudes of designs before format 52, which the upgrade to 63 does
+    not reach.
 - Licence: MIT OR Apache-2.0, Copyright (c) 2026 SolidCraft contributors;
   used under MIT. Both licence texts are here (`LICENSE-MIT`,
   `LICENSE-APACHE`, copied from the repository). `format.rs`, `cam.rs`
@@ -185,6 +193,10 @@ refused as drawings.
   the section's area times the height, and the fitted loops' nesting is
   certified geometrically (raw loops may not meet, a fitted circle may not
   reach across another loop) instead of by SolidCraft's planar booleans.
+  MitCad's own addition (mitcad#5013, in
+  `core/model/src/features/mesh_convert/outline.rs`): a loop that is no
+  whole circle gets an arc where a run of its corners lies on one circle
+  (`SectionLoop::Outline`, a loop of lines and arcs).
 - `plastic.rs` gives the rule library as the design file's JSON form of a
   rule (the form of a design's own rules), which the import maps onto
   MitCad's plastic rules.

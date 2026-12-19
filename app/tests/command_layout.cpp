@@ -124,9 +124,10 @@ void shippedDefaultTests() {
   // The tabs of mitcad#1975: Surface and Sheet Parts (Sheet Metal until
   // mitcad#2602) after Solid, Manage after Make's; the Make tab split into
   // 3D Print, Laser and CNC (the owner, 18.11.2026); the Render workspace's
-  // tab last (mitcad#1990); Assembly after Sheet Parts (mitcad#2690).
+  // tab last (mitcad#1990); Assembly after Sheet Parts (mitcad#2690); Mesh
+  // after Surface (mitcad#5250, tests/mesh_tab.cpp).
   CHECK(tabs == (QStringList{QStringLiteral("START"), QStringLiteral("SOLID"), QStringLiteral("SURFACE"),
-                             QStringLiteral("SHEET PARTS"), QStringLiteral("ASSEMBLY"), QStringLiteral("BUILD"),
+                             QStringLiteral("MESH"), QStringLiteral("SHEET PARTS"), QStringLiteral("ASSEMBLY"), QStringLiteral("BUILD"),
                              QStringLiteral("MAKE_PRINT"), QStringLiteral("MAKE_LASER"), QStringLiteral("MAKE_CNC"),
                              QStringLiteral("MANAGE"), QStringLiteral("SKETCH"), QStringLiteral("DRAWING"),
                              QStringLiteral("CUT SHEET"), QStringLiteral("RENDER")}));
@@ -154,7 +155,7 @@ void shippedDefaultTests() {
                                   QStringLiteral("assemble.as_built_joint"), QStringLiteral("assemble.joint_origin"),
                                   QStringLiteral("assemble.rigid_group"), QStringLiteral("assemble.constraint_one"),
                                   QStringLiteral("assemble.drive_joint"), QStringLiteral("assemble.animate_joint"),
-                                  QStringLiteral("assemble.explode")}));
+                                  QStringLiteral("assemble.explode"), QStringLiteral("assemble.mode")}));
     const QStringList ids = idsOf(&assemble->entries);
     for (const char* id : {"assemble.replace_component", "assemble.as_built_joint", "assemble.joint_origin",
                            "assemble.rigid_group", "assemble.constraint", "assemble.drive_joint",
@@ -213,6 +214,29 @@ void shippedDefaultTests() {
   CHECK(!layout.unplaced.contains(QStringLiteral("insert.mount_part")));
   CHECK(layout.hasButton(QStringLiteral("ASSEMBLY/INSERT"), QStringLiteral("insert.library_component")));
   CHECK(layout.hasButton(QStringLiteral("ASSEMBLY/INSERT"), QStringLiteral("insert.component")));
+  // Solid › Insert (mitcad#4193): Insert from Library its one button, the
+  // menu in five sections: the components, Import and Insert Mesh, the
+  // drawings and points, the references, Decal.
+  if (const std::vector<mitcad::LayoutEntry>* solidInsert = layout.entries(QStringLiteral("SOLID/INSERT"))) {
+    QStringList menu;
+    QStringList buttons;
+    for (const mitcad::LayoutEntry& entry : *solidInsert) {
+      menu << (entry.kind == mitcad::LayoutEntry::Kind::Separator ? QStringLiteral("-") : entry.id);
+      if (entry.button) {
+        buttons << entry.id;
+      }
+    }
+    CHECK(menu == (QStringList{QStringLiteral("insert.library_component"), QStringLiteral("insert.component"),
+                               QStringLiteral("insert.open_design"), QStringLiteral("insert.component_web"),
+                               QStringLiteral("insert.board"), QStringLiteral("-"), QStringLiteral("file.import"),
+                               QStringLiteral("insert.mesh"), QStringLiteral("-"), QStringLiteral("insert.dxf"),
+                               QStringLiteral("insert.svg"), QStringLiteral("insert.points"), QStringLiteral("-"),
+                               QStringLiteral("insert.image_reference"), QStringLiteral("insert.point_cloud"),
+                               QStringLiteral("-"), QStringLiteral("insert.decal")}));
+    CHECK(buttons == QStringList{QStringLiteral("insert.library_component")});
+  } else {
+    CHECK(false);
+  }
   CHECK(home("assemble.joint") == QStringLiteral("ASSEMBLY/ASSEMBLE"));
   CHECK(home("assemble.explode") == QStringLiteral("ASSEMBLY/ASSEMBLE"));
   CHECK(home("surface.thicken") == QStringLiteral("SURFACE/MODIFY"));
@@ -385,6 +409,8 @@ void shippedDefaultTests() {
   CHECK(home("cut_sheet.post") == QStringLiteral("CUT SHEET/CUTTING"));
   CHECK(home("make.cam_setup") == QStringLiteral("MAKE_CNC/SETUP"));
   CHECK(home("make.cam_machines") == QStringLiteral("MAKE_CNC/SETUP"));
+  // New Pattern beside New Setup (PT2).
+  CHECK(home("make.cam_pattern") == QStringLiteral("MAKE_CNC/SETUP"));
   // Nest Parts… and Export Nest PDF… (mitcad#3362).
   CHECK(home("make.cam_nest_parts") == QStringLiteral("MAKE_CNC/SETUP"));
   CHECK(home("make.cam_nest_pdf") == QStringLiteral("MAKE_CNC/SETUP"));
@@ -421,6 +447,8 @@ void shippedDefaultTests() {
   CHECK(home("sheet.face") == QStringLiteral("SHEET PARTS/CREATE"));
   CHECK(home("solid.parameters") == QStringLiteral("MANAGE/PARAMETERS"));
   CHECK(home("file.design_properties") == QStringLiteral("MANAGE/DESIGN"));
+  // Optimize Design… beside it (mitcad#5143).
+  CHECK(home("file.optimize_design") == QStringLiteral("MANAGE/DESIGN"));
   // Off the toolbar (mitcad#1975): acted on through their objects' menus.
   for (const char* id : {"inspect.remove_section", "inspect.flip_section", "insert.calibrate_image_reference",
                          "sketch.edit_text", "sketch.edit_equal_spacing", "sketch.explode_text"}) {
@@ -959,7 +987,8 @@ void fileMenuTests() {
   const CommandLayout layout = shippedLayout();
   CHECK(shape(layout.entries(QStringLiteral("menu/FILE"))) ==
         QStringLiteral("file.new_with_preset, file.new_project, file.open, {recent}, file.close, -, file.save, "
-                       "file.save_as, file.save_version, file.version_history, file.design_properties, -, "
+                       "file.save_as, file.save_version, file.version_history, file.design_properties, "
+                       "file.optimize_design, -, "
                        "[PROJECT: file.sync, file.remote_browser, file.project_settings, file.export_drawing_pack, "
                        "file.close_project], "
                        "[SHARE: cloud.publish_design, file.web_viewer, file.update_web_viewer], -, file.import, "

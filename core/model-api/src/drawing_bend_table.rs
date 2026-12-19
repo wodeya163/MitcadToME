@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! A bend table on a Flat Pattern view (mitcad#3124; commands.md, "Bend
+//! A bend table on a Flat Pattern view (mitcad#3124; reference/sheet-metal.md, "Bend
 //! Order"): the bends of the Flat Pattern the view shows, one row per bend
 //! in the order they are made in (the sheet's bend order,
 //! `mitcad_model::sheet::bend_order`), with its number, direction, angle
@@ -10,13 +10,13 @@
 
 use super::drawing_annotations::ViewAt;
 use super::drawing_flat::bend_numbers;
-use super::drawing_tables::sorted;
+use super::drawing_tables::{own_title, sorted};
 use super::prelude::*;
 use mitcad_model::Document;
 use mitcad_model::kernel::Kernel;
 use mitcad_model_drawing::Units;
-use mitcad_model_drawing::annotate::ViewAnnotation;
-use mitcad_model_drawing::tables::{BEND_COLUMNS, TableData, header};
+use mitcad_model_drawing::annotate::{AnnotationType, ViewAnnotation};
+use mitcad_model_drawing::tables::{BEND_COLUMNS, TableData};
 
 /// The document's methods of this module used across the api, as an
 /// extension trait (mitcad#777): the api can then live in a crate above
@@ -60,7 +60,7 @@ impl<K: Kernel> DrawingBendTableOps<K> for Document<K> {
         }
         let mut rows: Vec<(usize, Vec<String>)> = Vec::new();
         for s in flat {
-            let pattern = self.flat_pattern_of(s.body)?;
+            let pattern = self.flat_pattern_of(s.body, s.flipped)?;
             let Ok(pattern) = &*pattern else {
                 continue;
             };
@@ -98,11 +98,11 @@ impl<K: Kernel> DrawingBendTableOps<K> for Document<K> {
         Ok(TableData {
             title: settings
                 .and_then(|t| t.title.clone())
-                .unwrap_or_else(|| format!("BENDS ({})", units.symbol)),
-            header: columns.iter().map(|c| header(c.as_str())).collect(),
+                .unwrap_or_else(|| own_title(AnnotationType::BendTable, units)),
             rows: rows.into_iter().map(|(_, cells)| cells).collect(),
-            tags: Vec::new(),
-            origin: None,
-        })
+            ..TableData::default()
+        }
+        // Its columns' own widths, alignment and headers (mitcad#4704).
+        .formatted(settings, &columns))
     }
 }

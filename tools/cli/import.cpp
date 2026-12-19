@@ -107,19 +107,24 @@ bool parse_arguments(const std::vector<std::string>& args, const std::vector<std
   return true;
 }
 
-rust::Box<mitcad::Document> open_document(const std::string& path, const StoreOptions& store, std::ostream* log) {
+rust::Box<mitcad::Document> open_document(const std::string& path, const StoreOptions& store, std::ostream* log,
+                                          bool follow_links) {
   // A version 3 file's B-rep data comes from its project's store (P12a).
   rust::Box<mitcad::Document> document = mitcad::load_design(path);
   if (!store.dir.empty()) {
     document->set_result_store(store.dir, mitcad::geometry::kernel_build_id(),
                                std::filesystem::path(path).filename().string());
   }
-  // Linked components follow their files, relative to the design's.
-  std::string base = std::filesystem::path(path).parent_path().string();
-  if (base.empty()) {
-    base = ".";
+  // Linked components follow their files, relative to the design's; with
+  // --keep-links (mitcad#4331) they stay as saved, so that the links, the
+  // Update Link preview and a held update_link see what is pending.
+  if (follow_links) {
+    std::string base = std::filesystem::path(path).parent_path().string();
+    if (base.empty()) {
+      base = ".";
+    }
+    document->command(R"({"cmd": "update_links", "base": )" + json_string(base) + "}");
   }
-  document->command(R"({"cmd": "update_links", "base": )" + json_string(base) + "}");
   const auto start = std::chrono::steady_clock::now();
   const std::string recomputed(document->command(R"({"cmd": "recompute"})"));
   const std::chrono::duration<double, std::milli> recompute_ms = std::chrono::steady_clock::now() - start;
@@ -171,9 +176,16 @@ void warn_dropped_fields(const mitcad::Document& document, const std::string& pa
   }
 }
 
-void save_document(const mitcad::Document& document, const std::string& path) {
+std::string save_document(mitcad::Document& document, const std::string& path, const std::string& format) {
   warn_dropped_fields(document, path);
-  document.save_design(path, "auto");
+  // A design without a preview gets one drawn (mitcad#5009), so that file
+  // managers show a thumbnail; when none can be drawn the design is saved
+  // without one and the warning says why.
+  const mitcad::PreviewedSave saved = document.save_design_drawing_preview(path, format);
+  if (!saved.warning.empty()) {
+    std::cerr << "warning: " << path << ": " << std::string(saved.warning) << "\n";
+  }
+  return std::string(saved.text);
 }
 
 int import(const std::vector<std::string>& args) {
@@ -244,6 +256,18 @@ int import_f3d_timeline(const Arguments& a) {
   }
   if (const std::string* seconds = a.option("--hang-limit")) {
     add(R"("hang_limit": )" + std::to_string(std::atof(seconds->c_str())));
+  }
+  // The last timeline item replayed (mitcad#4951): the items after it take
+  // the file's bodies, as after a stop.
+  if (const std::string* index = a.option("--last-item")) {
+    bool valid = !index->empty() && index->size() <= 9;
+    for (const char c : *index) {
+      valid = valid && c >= '0' && c <= '9';
+    }
+    if (!valid) {
+      return usage("--last-item needs a timeline index (0 or more)");
+    }
+    add(R"("last_item": )" + std::to_string(std::stol(*index)));
   }
   // A factor on the time an item is tried from its own start (mitcad#847):
   // a debug build's checks give their slowdown.
@@ -383,7 +407,7 @@ int import_f3d(const std::vector<std::string>& args) {
   if (!parse_arguments(args,
                        {"--save", "--report", "--dump", "--design", "--time-limit", "--hang-limit", "--threads",
                         "--learn", "--references", "--geometric-tolerance", "--retry-bodies",
-                        "--accept-deviations", "--own-start-time-scale", "--set"},
+                        "--accept-deviations", "--own-start-time-scale", "--set", "--last-item"},
                        {"--bodies-only", "--history", "--owners", "--json", "--no-verify", "--no-fallback",
                         "--no-compare", "--no-references", "--count-items"},
                        a, problem)) {
@@ -548,7 +572,7 @@ int import_ipt(const std::vector<std::string>& args) {
 int import_iam(const std::vector<std::string>& args) {
   Arguments a;
   std::string problem;
-  if (!parse_arguments(args, {"--save", "--report", "--search", "--time-limit", "--file", "--locate"},
+  if (!parse_arguments(args, {"--save", "--report", "--search", "--time-limit", "--hang-limit", "--file", "--locate"},
                        {"--json", "--history", "--no-verify", "--no-fallback", "--no-compare", "--list-files"}, a,
                        problem)) {
     return usage(problem);
@@ -596,6 +620,14 @@ int import_iam(const std::vector<std::string>& args) {
       return usage("--time-limit needs a number");
     }
     options += R"(, "time_limit": )" + *limit;
+  }
+  // Each part's replay watched as import-ipt's (mitcad#5352): the app gives
+  // its parts the same limit.
+  if (const std::string* limit = a.option("--hang-limit")) {
+    if (!is_number(*limit)) {
+      return usage("--hang-limit needs a number");
+    }
+    options += R"(, "hang_limit": )" + *limit;
   }
   if (const std::string* path = a.option("--report")) {
     options += R"(, "report_path": )" + json_string(*path);
@@ -941,6 +973,64 @@ int serp_test_file(const std::vector<std::string>& args) {
   const std::string* test_case = a.option("--case");
   mitcad::serp_write_test_file(a.positional[0], test_case != nullptr ? *test_case : std::string());
   return 0;
+}
+
+// A .sldprt part's bodies or a .sldasm assembly's components (mitcad#2929).
+int import_sldprt(const std::vector<std::string>& args) {
+  Arguments a;
+  std::string problem;
+  if (!parse_arguments(args, {"--save", "--report", "--configuration", "--search", "--write-test"},
+                       {"--json", "--check", "--list-files", "--no-history"}, a, problem)) {
+    return usage(problem);
+  }
+  // The reader's test files, for the tests.
+  if (const std::string* dir = a.option("--write-test")) {
+    mitcad::sldprt_write_test_files(*dir);
+    return 0;
+  }
+  if (a.positional.size() != 1) {
+    return usage(a.positional.empty() ? "no .sldprt or .sldasm file" : "more than one file");
+  }
+  const bool json = a.flag("--json");
+  std::string options = R"({"text": false)";
+  if (const std::string* path = a.option("--report")) {
+    options += R"(, "report_path": )" + json_string(*path);
+  }
+  if (const std::string* configuration = a.option("--configuration")) {
+    options += R"(, "configuration": )" + json_string(*configuration);
+  }
+  if (const std::string* folder = a.option("--search")) {
+    options += R"(, "search_paths": [)" + json_string(*folder) + "]";
+  }
+  if (a.flag("--list-files")) {
+    options += R"(, "list_files": true)";
+  }
+  // The stored bodies only, without replaying the feature history (a
+  // geometry run over many files, mitcad#2929).
+  if (a.flag("--no-history")) {
+    options += R"(, "no_history": true)";
+  }
+  options += "}";
+  rust::Box<mitcad::Document> document = mitcad::new_document();
+  const std::string json_report(document->import_sldprt(a.positional[0], options));
+  if (a.flag("--list-files")) {
+    std::cout << json_report << "\n";
+    return 0;
+  }
+  const bool pass = mitcad::sldprt_report_passes(json_report);
+  // The text form of the same report, without importing again.
+  const std::string report = json ? json_report : std::string(mitcad::sldprt_report_text(json_report));
+  if (const std::string* save = a.option("--save")) {
+    save_document(*document, *save);
+  }
+  if (json) {
+    std::cout << R"({"import": )" << report << R"(, "document": )"
+              << std::string(document->query(R"({"query": "report"})")) << "}\n";
+  } else {
+    std::cout << report << std::string(document->report(false));
+  }
+  // --check: the exit status says whether the report's checks pass.
+  return a.flag("--check") && !pass ? 1 : 0;
 }
 
 } // namespace mitcad::cli

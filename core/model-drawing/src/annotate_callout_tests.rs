@@ -17,6 +17,9 @@ fn frame(map: &ViewMap) -> Frame<'_> {
         view_box: Bounds::empty(),
         text: DIMENSION_TEXT,
         standard: Standard::Iso,
+        separator: crate::DecimalSeparator::Point,
+        extension_gap: crate::compose::EXTENSION_GAP,
+        marks: &[],
     }
 }
 
@@ -186,6 +189,8 @@ fn a_hole_callout_saved_before_keeps_its_text_where_it_was_drawn() {
         outline: None,
         extreme: None,
         bend: None,
+        crossing: None,
+        along: None,
     };
     let mut kept = callout();
     kept.picks = vec![pick.clone()];
@@ -231,6 +236,9 @@ fn a_hole_callout_on_a_round_face_seen_from_the_side_keeps_its_arrow() {
 fn frame_to(map: &ViewMap, standard: Standard) -> Frame<'_> {
     Frame {
         standard,
+        separator: crate::DecimalSeparator::Point,
+        extension_gap: crate::compose::EXTENSION_GAP,
+        marks: &[],
         ..frame(map)
     }
 }

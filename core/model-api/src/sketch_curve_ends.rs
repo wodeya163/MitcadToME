@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! The `sketch_curve_ends` query (mitcad#3116, see `commands.md`, "Blend
+//! The `sketch_curve_ends` query (mitcad#3116, see `reference/sketch-geometry.md`, "Blend
 //! Curve between sketch curve ends"): where a sketch curve starts and ends
 //! in space, as a Blend Curve takes its ends, so that the panel picks the
 //! end nearest a click and marks it.
@@ -9,15 +9,17 @@ use serde_json::{Value, json};
 
 use super::ApiError;
 use mitcad_model::Document;
-use mitcad_model::features::geom_ref::GeomRef;
+use mitcad_model::features::EndCurve;
 use mitcad_model::kernel::Kernel;
 
 /// `{"query": "sketch_curve_ends", "curve": {"sketch": "F1", "curve": "c3"}}`,
-/// or an edge of a body as `curve`, `{"body", "edge"}` (mitcad#3118).
+/// or an edge of a body as `curve`, `{"body", "edge"}` (mitcad#3118), or a
+/// free edge of a surface body, `{"body", "free_edges"}` (mitcad#4096), or
+/// a curve feature's whole curve, `{"feature"}` (mitcad#4332).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SketchCurveEndsQuery {
-    curve: GeomRef,
+    curve: EndCurve,
 }
 
 /// `{"start": [x, y, z], "end": [x, y, z]}` in the sketch's component's

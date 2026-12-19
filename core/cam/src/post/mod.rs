@@ -21,6 +21,8 @@ mod haas;
 mod linuxcnc;
 mod mach;
 mod reprap;
+// The MASSO G3 controller (mitcad#5414).
+mod masso;
 
 #[cfg(test)]
 mod tests;
@@ -28,6 +30,12 @@ mod tests;
 #[cfg(test)]
 mod haas_tests;
 
+#[cfg(test)]
+mod drill_cycle_tests;
+#[cfg(test)]
+mod manual_tests;
+#[cfg(test)]
+mod masso_tests;
 #[cfg(test)]
 mod preload_tests;
 
@@ -48,6 +56,7 @@ pub use grbl::{Grbl, GrblHal};
 pub use haas::HaasClassic;
 pub use linuxcnc::LinuxCnc;
 pub use mach::{Mach3, Mach4};
+pub use masso::Masso;
 pub use reprap::{MillenniumOs, RepRapFirmware};
 
 /// The units of the program's numbers.
@@ -165,7 +174,9 @@ pub enum CycleStyle {
     None,
     /// Modal: `G98` and the cycle with the first hole, the other holes by
     /// their X and Y, then `G80`; between holes the tool goes back to the
-    /// height it started from (the clearance height). Where the rapids do
+    /// height it started from (the clearance height), or with `G99` only to
+    /// the retract height where the toolpath goes on along it (B1; `G98`
+    /// again where it goes up, and after the last hole). Where the rapids do
     /// not go straight, a hole across in X and Y together is reached by a
     /// G1 that ends the cycle, and the cycle is given again there.
     Modal,
@@ -240,6 +251,25 @@ pub trait PostProcessor {
     fn start(&self, _out: &mut Output) {}
     /// The modes and the work offset, after the program's comments.
     fn header(&self, out: &mut Output, job: &Job) -> Result<(), CamError>;
+    /// Manual G-code (PT4): the control whose rules its lines keep
+    /// ([`crate::turning::post::manual_refusal`]); none: this post writes
+    /// none, and a program with some is refused in words.
+    fn manual_control(&self) -> Option<crate::turning::Control> {
+        None
+    }
+    /// The line that makes work offset `n` (1 to 6: G54 to G59) the one
+    /// in use, between operations (PT1, a pattern's work offset per copy);
+    /// none: this post changes no work offset within a program, and a
+    /// program that needs it is refused in words.
+    fn work_offset_change(&self, _n: u8) -> Option<String> {
+        None
+    }
+    /// The modes and the work offset again after a manual block (nothing
+    /// it did is assumed): the header's, which with every post that
+    /// writes manual G-code holds only those.
+    fn modes(&self, out: &mut Output, job: &Job) -> Result<(), CamError> {
+        self.header(out, job)
+    }
     /// The end of the program, after the spindle is stopped and the tool
     /// is up.
     fn footer(&self, out: &mut Output, job: &Job);
@@ -291,6 +321,11 @@ pub trait PostProcessor {
         Ok(())
     }
     /// A pause of `seconds`.
+    /// A drilling cycle's dwell word's number (G82 `P`, H2a): seconds, as
+    /// the dwell writes them.
+    fn cycle_dwell(&self, out: &Output, seconds: f64) -> String {
+        out.seconds(seconds)
+    }
     fn dwell(&self, out: &mut Output, seconds: f64) {
         out.line(format!("G4 P{}", out.seconds(seconds)));
     }
@@ -326,6 +361,28 @@ pub trait PostProcessor {
     fn retract_before_first_tool(&self, out: &mut Output, safe_z: f64) {
         out.rapid_z(safe_z);
     }
+    /// Whether the spindle goes straight up in machine coordinates (`G53
+    /// G0 Z`, to the machine's tool change Z) before every tool change and
+    /// at the end: then after a change the tool moves across first, at
+    /// that height, and only then down to the operation's clearance (the
+    /// usual order of the big CAM systems' posts, 2026-12-13). Otherwise
+    /// up to the safe height before a change and down to it after.
+    fn rises_in_machine_coordinates(&self) -> bool {
+        false
+    }
+    /// That move up, to machine Z `z` (the machine's tool change Z, 0
+    /// when it gives none).
+    fn rise(&self, out: &mut Output, z: f64) {
+        let z = out.len(z);
+        out.line(format!("G53 G0 Z{z}"));
+        out.forget_position();
+    }
+    /// Whether the header leaves the length offset as it finds it: then a
+    /// program written without offsets cancels it (G49) before its first
+    /// tool change, so that none is left over from the program before.
+    fn keeps_length_offset(&self) -> bool {
+        false
+    }
     // The next tool selected ahead of its change (mitcad#3014).
     /// Whether the controller selects the next tool ahead of its change
     /// ([`PostProcessor::preload`]) after a change by its own changer:
@@ -339,6 +396,16 @@ pub trait PostProcessor {
     fn preload(&self, out: &mut Output, tool: &Tool) -> Result<(), CamError> {
         out.line(format!("T{}", tool.number));
         Ok(())
+    }
+    // The first tool's clearance (mitcad#4319).
+    /// The height (mm, in the work offset) the tool length offset block
+    /// takes the tool to, when the block moves Z (`G43 H1 Z50.8`): after
+    /// the first tool's length offset the program then goes across to the
+    /// first operation's entry at that height and down there, with no
+    /// move to the safe height between. Later tool changes go up to the
+    /// safe height as before. `None`: the block does not move Z.
+    fn length_offset_height(&self) -> Option<f64> {
+        None
     }
 }
 
@@ -359,6 +426,8 @@ pub fn dialects() -> Vec<Box<dyn PostProcessor>> {
         Box::new(Estlcam),
         // Haas mills on the classic control (mitcad#2901).
         Box::new(HaasClassic),
+        // The MASSO G3 controller (mitcad#5414).
+        Box::new(Masso),
     ]
 }
 
@@ -375,6 +444,72 @@ pub const EXPERIMENTAL_NOTICE: &[&str] = &[
     "in a simulator, then run it first without stock, at a low",
     "feed, with a hand on the emergency stop, before cutting.",
 ];
+
+/// The most lines [`checks_notice`] gives the checks, the heading and the
+/// count of those left out included.
+pub const MAX_CHECK_LINES: usize = 24;
+
+/// The width the lines of [`checks_notice`] are wrapped to.
+const CHECK_LINE_WIDTH: usize = 60;
+
+/// The lines a program written in spite of failed safety checks starts
+/// with, after the [`EXPERIMENTAL_NOTICE`] (the post gate): a heading,
+/// then each check, wrapped, at most [`MAX_CHECK_LINES`] in all. Written
+/// even when comments are off. As the notice: nothing a controller acts on
+/// in a comment and no line starting with a command word, so each check
+/// starts with a dash and loses `;` and `%`. None without checks.
+pub fn checks_notice(checks: &[String]) -> Vec<String> {
+    if checks.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![
+        "WARNING: written although these safety checks failed.".to_owned(),
+        "Find each in Simulate before running this program.".to_owned(),
+    ];
+    let room = MAX_CHECK_LINES - lines.len() - 1;
+    let mut wrapped: Vec<Vec<String>> = Vec::new();
+    for check in checks {
+        let text: String = check
+            .chars()
+            .map(|c| match c {
+                ';' | '%' | '?' | '~' | '!' => ' ',
+                '(' => '[',
+                ')' => ']',
+                c if c.is_ascii() && !c.is_ascii_control() => c,
+                _ => ' ',
+            })
+            .collect();
+        let mut rows = Vec::new();
+        let mut row = String::from("-");
+        for word in text.split_whitespace() {
+            if row.len() + 1 + word.len() > CHECK_LINE_WIDTH && row.len() > 2 {
+                rows.push(std::mem::replace(&mut row, String::from(" ")));
+            }
+            row.push(' ');
+            row.push_str(word);
+        }
+        rows.push(row);
+        wrapped.push(rows);
+    }
+    let mut used = 0;
+    let mut shown = 0;
+    for rows in &wrapped {
+        let last = shown + 1 == wrapped.len();
+        let left = if last { room + 1 } else { room };
+        if used + rows.len() > left {
+            break;
+        }
+        used += rows.len();
+        shown += 1;
+    }
+    for rows in &wrapped[..shown] {
+        lines.extend(rows.iter().cloned());
+    }
+    if shown < wrapped.len() {
+        lines.push(format!("- and {} more.", wrapped.len() - shown));
+    }
+    lines
+}
 
 /// The dialect with the id.
 pub fn dialect(id: &str) -> Option<Box<dyn PostProcessor>> {
@@ -579,6 +714,12 @@ impl Output {
         number(s, 3)
     }
 
+    /// A dwell in whole milliseconds, for a controller whose dwell takes
+    /// them (MASSO, mitcad#5414).
+    pub fn milliseconds(&self, s: f64) -> String {
+        number((s * 1000.0).round(), 0)
+    }
+
     /// G21 or G20.
     pub fn units_code(&self) -> &'static str {
         if self.inches { "G20" } else { "G21" }
@@ -591,6 +732,22 @@ impl Output {
         self.words = [None, None, None];
         self.at = [None; 3];
         self.feed = None;
+    }
+
+    /// After a block of the dialect's own that took Z to `z` (mm), such as
+    /// a length offset with a Z word (mitcad#4319): Z is known there, X and
+    /// Y stay as they were.
+    pub fn assume_z(&mut self, z: f64) {
+        self.words[2] = Some(self.len(z));
+        self.at[2] = Some(z);
+    }
+
+    /// After a rise in machine coordinates, above anything in the work:
+    /// the next rapid goes across first and then down ([`Output::rapid`]),
+    /// its Z written as the place is not known.
+    pub fn assume_high(&mut self) {
+        self.forget_position();
+        self.at[2] = Some(f64::INFINITY);
     }
 
     fn axis_words(&mut self, to: P3, mask: [bool; 3], all: bool) -> String {
@@ -847,7 +1004,12 @@ fn fill(
 }
 
 /// The words of a drilling cycle at a hole.
-fn cycle_words(out: &Output, c: &DrillCycle, hole: [f64; 2]) -> String {
+fn cycle_words(
+    out: &Output,
+    c: &DrillCycle,
+    hole: [f64; 2],
+    dialect: &dyn PostProcessor,
+) -> String {
     let mut s = format!(
         "{} X{} Y{} Z{} R{}",
         c.kind.code(),
@@ -856,8 +1018,10 @@ fn cycle_words(out: &Output, c: &DrillCycle, hole: [f64; 2]) -> String {
         out.len(c.bottom),
         out.len(c.retract)
     );
-    if c.kind != CycleKind::Drill {
-        s.push_str(&format!(" Q{}", out.len(c.peck)));
+    match c.kind {
+        CycleKind::Drill => {}
+        CycleKind::Dwell => s.push_str(&format!(" P{}", dialect.cycle_dwell(out, c.dwell))),
+        CycleKind::Peck | CycleKind::ChipBreak => s.push_str(&format!(" Q{}", out.len(c.peck))),
     }
     s.push_str(&format!(" F{}", out.feed(c.feed)));
     s
@@ -872,11 +1036,15 @@ fn cycle_lines(
     moves: &[Move],
     style: CycleStyle,
     out: &Output,
+    dialect: &dyn PostProcessor,
 ) -> Option<(Vec<Vec<String>>, P3)> {
     let near = |a: P3, b: P3| (0..3).all(|k| (a[k] - b[k]).abs() <= 1e-9);
     let peck_ok = match c.kind {
         CycleKind::Drill => true,
         CycleKind::Peck | CycleKind::ChipBreak => c.peck.is_finite() && c.peck > 0.0,
+        // G82 (H2a) where the controller writes modal cycles; a per-hole
+        // controller's own cycles are not known to dwell: the moves.
+        CycleKind::Dwell => c.dwell.is_finite() && c.dwell > 0.0 && style == CycleStyle::Modal,
     };
     if style == CycleStyle::None
         || c.holes.is_empty()
@@ -898,30 +1066,77 @@ fn cycle_lines(
         return None;
     }
     if style == CycleStyle::PerHole {
-        return per_hole_lines(c, span, out, near).map(|l| (l, end));
+        return per_hole_lines(c, span, out, near, dialect).map(|l| (l, end));
     }
     let mut lines: Vec<Vec<String>> = vec![Vec::new(); span.len()];
+    // Each hole's cycle stands on the move down to the retract height
+    // above it.
+    let mut at: Vec<usize> = Vec::with_capacity(c.holes.len());
     let mut from = 0;
-    for (k, h) in c.holes.iter().enumerate() {
+    for h in &c.holes {
         let above = [h[0], h[1], c.retract];
         let j = (from..span.len()).find(|&j| near(span[j].to(), above))?;
+        at.push(j);
+        from = j + 1;
+    }
+    // Whether the tool goes on to the next hole along the retract height
+    // (B1): the move to above it starts where this hole ends.
+    let n = c.holes.len();
+    let low: Vec<bool> = (0..n)
+        .map(|k| {
+            k + 1 < n && at[k + 1] > at[k] + 1 && {
+                let h = c.holes[k];
+                near(span[at[k + 1] - 1].to(), [h[0], h[1], c.retract])
+            }
+        })
+        .collect();
+    // Controllers differ in how far G98 and G99 reach: Fanuc-like ones go
+    // across at the height the last hole left the tool at, LinuxCNC at the
+    // higher of that and the next hole's own return height. Both go the
+    // toolpath's way when the holes are G98 until the first hop along the
+    // retract height and G99 from the hole before it on, every later hop
+    // along it too, and the tool goes up to the clearance height after
+    // `G80` by its own line. Hops along it and then up again can't be said
+    // so: the moves are written.
+    let first_low = low.iter().position(|l| *l);
+    if let Some(f) = first_low
+        && !low[f..n - 1].iter().all(|l| *l)
+    {
+        return None;
+    }
+    let mode = |k: usize| {
+        if first_low.is_some_and(|f| k >= f) {
+            "G99"
+        } else {
+            "G98"
+        }
+    };
+    for (k, h) in c.holes.iter().enumerate() {
         let across = format!("X{} Y{}", out.len(h[0]), out.len(h[1]));
         // Where the controller's rapids do not go straight, the way to a
         // hole across in X and Y together is a G1 at the clearance height,
         // which ends the cycle; the cycle starts again at the hole.
         let prev = c.holes[k.saturating_sub(1)];
         let diagonal = k > 0 && (0..2).all(|a| out.len(h[a]) != out.len(prev[a]));
-        lines[j] = match out.reposition_feed() {
-            _ if k == 0 => vec![format!("G98 {}", cycle_words(out, c, *h))],
+        lines[at[k]] = match out.reposition_feed() {
+            _ if k == 0 => vec![format!("{} {}", mode(0), cycle_words(out, c, *h, dialect))],
+            // From the retract height the G1 starts the cycles again
+            // there; every hole after it is G99 (above), so no G98 goes
+            // back only to it.
             Some(feed) if diagonal => vec![
                 format!("G1 {across} F{}", out.feed(feed)),
-                format!("G98 {}", cycle_words(out, c, *h)),
+                format!("{} {}", mode(k), cycle_words(out, c, *h, dialect)),
             ],
+            _ if mode(k) != mode(k - 1) => vec![format!("{} {across}", mode(k))],
             _ => vec![across],
         };
-        from = j + 1;
     }
     lines[span.len() - 1].push("G80".to_string());
+    // After G99 holes the tool is at the retract height: up by its own
+    // line.
+    if first_low.is_some() {
+        lines[span.len() - 1].push(format!("G0 Z{}", out.len(c.clearance)));
+    }
     Some((lines, end))
 }
 
@@ -940,6 +1155,7 @@ fn per_hole_lines(
     span: &[Move],
     out: &Output,
     near: impl Fn(P3, P3) -> bool,
+    dialect: &dyn PostProcessor,
 ) -> Option<Vec<Vec<String>>> {
     let mut lines: Vec<Vec<String>> = vec![Vec::new(); span.len()];
     let mut k = 0;
@@ -973,7 +1189,7 @@ fn per_hole_lines(
             if !across {
                 return None;
             }
-            lines[i] = vec![cycle_words(out, c, *h)];
+            lines[i] = vec![cycle_words(out, c, *h, dialect)];
             drilled = true;
         }
     }
@@ -1070,6 +1286,63 @@ pub fn post_with_lines(
     })
 }
 
+/// Writes a manual block (PT4): before it the spindle and the coolant off
+/// and the tool at the safe Z; its lines as they are between the
+/// `MANUAL CODE BEGIN` and `END` comments (written even when comments are
+/// off); after it the modes and the work offset again, and nothing it did
+/// is assumed: the next operation starts with its tool change, its spindle,
+/// its coolant and a first move with every axis.
+fn write_manual(
+    out: &mut Output,
+    dialect: &dyn PostProcessor,
+    job: &Job,
+    block: &crate::turning::ManualBlock,
+    lift: bool,
+) -> Result<(), CamError> {
+    let control = dialect.manual_control().ok_or_else(|| {
+        CamError::new(format!(
+            "{} does not write manual G-code here.",
+            dialect.label()
+        ))
+    })?;
+    let lines: Vec<&str> = block
+        .lines
+        .iter()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .collect();
+    for (k, line) in lines.iter().enumerate() {
+        if let Some(why) = crate::turning::post::manual_refusal(line, control) {
+            return Err(CamError::new(format!(
+                "The manual G-code {} cannot be written for {}: its line {} has {why}.",
+                block.name,
+                dialect.label(),
+                k + 1
+            )));
+        }
+    }
+    dialect.spindle_off(out);
+    dialect.coolant(out, Coolant::Off)?;
+    // Only with a tool's length offset on: before the first tool and after
+    // another manual block it would take the gauge line there, the tip
+    // lower by the tool's length.
+    if lift {
+        out.rapid_z(job.program.safe_z);
+    }
+    out.notice(&format!(
+        "{}: {}, not simulated or read back",
+        crate::turning::MANUAL_BEGIN,
+        block.name
+    ));
+    for line in lines {
+        out.line(line);
+    }
+    out.notice(crate::turning::MANUAL_END);
+    out.forget_position();
+    dialect.modes(out, job)?;
+    Ok(())
+}
+
 /// Writes the program into an [`Output`].
 fn write(
     program: &Program,
@@ -1121,6 +1394,9 @@ fn write(
     for line in EXPERIMENTAL_NOTICE {
         out.notice(line);
     }
+    for line in checks_notice(&program.failed_checks) {
+        out.notice(&line);
+    }
     out.comment(&program.name);
     for t in program.tools() {
         out.comment(&format!(
@@ -1131,12 +1407,61 @@ fn write(
         ));
     }
     dialect.header(&mut out, &job)?;
-    dialect.retract_before_first_tool(&mut out, program.safe_z);
+    // Straight up in machine coordinates, before every change and at the
+    // end, where the post does so.
+    let rises = dialect.rises_in_machine_coordinates();
+    let change_z = machine.and_then(|m| m.tool_change_z).unwrap_or(0.0);
+    let machine_up = |out: &mut Output| dialect.rise(out, change_z);
+    if rises {
+        machine_up(&mut out);
+    } else {
+        dialect.retract_before_first_tool(&mut out, program.safe_z);
+    }
+    // A pattern's work offset per copy (PT1): refused up front where the
+    // post changes none.
+    if let Some(copy) = program.operations.iter().find_map(|o| o.copy)
+        && dialect.work_offset_change(copy.work_offset).is_none()
+    {
+        return Err(CamError::new(format!(
+            "{} does not change the work offset within a program: write the pattern with shifted \
+             coordinates (no work offset per copy).",
+            dialect.label()
+        )));
+    }
+    if !program.manual.is_empty() && dialect.manual_control().is_none() {
+        return Err(CamError::new(format!(
+            "{} does not write manual G-code here: take the manual blocks out, or post for another controller.",
+            dialect.label()
+        )));
+    }
     let mut tool: Option<&Tool> = None;
     let mut spindle: Option<(f64, SpindleDirection)> = None;
     let mut coolant = Coolant::Off;
+    // A tool was put in the spindle: the next change is no first one,
+    // also after a manual block (which forgets the tool).
+    let mut changed = false;
+    // Right after a manual block: the modes written again cancel the
+    // length offset (G49), so no Z move until the next tool's offset is
+    // on: the tool was at the safe Z before the block, and where the block
+    // left it is the block's own.
+    let mut after_manual = false;
+    // The work offset in use (PT1: a pattern's copy may have its own).
+    let mut offset = program.work_offset;
     for (index, op) in program.operations.iter().enumerate() {
+        for block in program.manual.iter().filter(|b| b.at == index) {
+            write_manual(&mut out, dialect, &job, block, tool.is_some())?;
+            tool = None;
+            spindle = None;
+            coolant = Coolant::Off;
+            after_manual = true;
+            // Its modes put the program's work offset back.
+            offset = program.work_offset;
+        }
         out.comment(&op.name);
+        // The user's notes, a comment line each (B4).
+        for line in op.notes.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            out.comment(line);
+        }
         let mut change_lines = None;
         if tool.is_none_or(|t| t.number != op.tool.number) {
             if spindle.take().is_some() {
@@ -1146,17 +1471,27 @@ fn write(
                 dialect.coolant(&mut out, Coolant::Off)?;
                 coolant = Coolant::Off;
             }
-            if tool.is_some() {
+            if rises && changed {
+                // Also after a manual block: no offset counts in machine
+                // coordinates.
+                machine_up(&mut out);
+            } else if tool.is_some() {
                 out.rapid_z(program.safe_z);
-            } else {
-                dialect.retract_before_first_tool(&mut out, program.safe_z);
+            } else if !tlo && dialect.keeps_length_offset() {
+                // Before the change, which may put its tool's offset on.
+                out.line("G49");
             }
+            after_manual = false;
+            // The program's first change, not one after a manual block
+            // (mitcad#4319: only the first keeps its length offset's height).
+            let first = !changed;
             let change = ToolChange {
                 tool: &op.tool,
                 previous: tool,
-                first: tool.is_none(),
+                first,
                 manual: false,
             };
+            changed = true;
             let unload_from = out.lines.len();
             let mut load_from = unload_from;
             let mut by_program = false;
@@ -1229,7 +1564,18 @@ fn write(
             {
                 dialect.preload(&mut out, next)?;
             }
-            out.rapid_z(program.safe_z);
+            // The first tool stays at the height its length offset took it
+            // to, across to its entry (mitcad#4319); a later one goes to the
+            // safe height after such a block. Otherwise, after a rise in
+            // machine coordinates, the tool is still up where the change
+            // left it: across first, then down (the operation's first rapid,
+            // Output::rapid). Else down to the safe height.
+            match dialect.length_offset_height() {
+                Some(z) if tlo && first => out.assume_z(z),
+                Some(_) if tlo => out.rapid_z(program.safe_z),
+                _ if rises && !by_program => out.assume_high(),
+                _ => out.rapid_z(program.safe_z),
+            }
             tool = Some(&op.tool);
         }
         out.changes.push(change_lines);
@@ -1254,16 +1600,68 @@ fn write(
             dialect.coolant(&mut out, op.coolant)?;
             coolant = op.coolant;
         }
-        let moves = &op.toolpath.moves;
+        // A copy in a work offset of its own (PT1): up to the safe height
+        // in the one in use, then the change; its moves written back where
+        // copy 1's are, which its work offset puts where they cut.
+        let wanted = op.copy.map_or(program.work_offset, |c| c.work_offset);
+        if wanted != offset {
+            // (Not down to it while still up after a change.)
+            if out.at[2] != Some(f64::INFINITY) {
+                out.rapid_z(program.safe_z);
+            }
+            let line = dialect.work_offset_change(wanted).ok_or_else(|| {
+                CamError::new(format!(
+                    "{} does not change the work offset within a program.",
+                    dialect.label()
+                ))
+            })?;
+            out.line(line);
+            out.forget_position();
+            offset = wanted;
+        }
+        let unshifted;
+        let toolpath = match &op.copy {
+            Some(c) => {
+                unshifted = crate::pattern::shifted(&op.toolpath, [-c.shift[0], -c.shift[1]]);
+                &unshifted
+            }
+            None => &op.toolpath,
+        };
+        let moves = &toolpath.moves;
+        // Moves a canned cycle stands for (to this index): their dwells
+        // are the cycle's own word (H2a).
+        let mut in_cycle = 0;
         for (i, m) in moves.iter().enumerate() {
             if style != CycleStyle::None
-                && let Some(c) = op.toolpath.cycles.iter().find(|c| c.first == i)
-                && let Some((lines, end)) = cycle_lines(c, moves, style, &out)
+                && let Some(c) = toolpath.cycles.iter().find(|c| c.first == i)
+                && let Some((lines, end)) = cycle_lines(c, moves, style, &out, dialect)
             {
                 out.replace_next(lines, end, c.feed);
+                in_cycle = c.first + c.count;
             }
             out.motion(m, arcs, settings.arc_tolerance)?;
+            if i >= in_cycle {
+                for d in toolpath.dwells.iter().filter(|d| d.after == i) {
+                    dialect.dwell(&mut out, d.seconds);
+                }
+            }
         }
+    }
+    // Back in the program's work offset for the end (PT1).
+    if offset != program.work_offset
+        && let Some(line) = dialect.work_offset_change(program.work_offset)
+    {
+        out.rapid_z(program.safe_z);
+        out.line(line);
+        out.forget_position();
+    }
+    let end = program.operations.len();
+    for block in program.manual.iter().filter(|b| b.at == end) {
+        let lift = tool.is_some() && !after_manual;
+        write_manual(&mut out, dialect, &job, block, lift)?;
+        spindle = None;
+        coolant = Coolant::Off;
+        after_manual = true;
     }
     if spindle.is_some() {
         dialect.spindle_off(&mut out);
@@ -1271,8 +1669,16 @@ fn write(
     if coolant != Coolant::Off {
         dialect.coolant(&mut out, Coolant::Off)?;
     }
-    out.rapid_z(program.safe_z);
-    if let Some(at) = machine.and_then(|m| m.park) {
+    // Not after a manual block: without the length offset a G0 Z to the
+    // safe height could take the tip down by the tool's length.
+    let park = machine.and_then(|m| m.park);
+    if rises && park.is_none() {
+        // The park goes up in machine coordinates by itself.
+        machine_up(&mut out);
+    } else if !after_manual {
+        out.rapid_z(program.safe_z);
+    }
+    if let Some(at) = park {
         dialect.park(&mut out, at);
     }
     dialect.footer(&mut out, &job);

@@ -34,6 +34,41 @@ cmake_minimum_required(VERSION 3.24)
 # saved ones without a note. A design whose archive is not there is left
 # out (said in the output); skipped when neither is there.
 #
+# The time goes into recomputing the designs: each run's open evaluates every
+# feature (about 10 s of a release build's work per open on the build
+# machine, the first Fillet the costliest), a letter's run adds its Fillet's
+# preview (1-2 s, the commit reuses it). The reopen scripts ask for no
+# Recompute All of their own: the open already evaluates every feature of
+# the loaded design, and the second recompute doubled each reopen
+# (mitcad#4854, about a third of the test's time). Port patch 4821's search
+# of three roundings meeting past their ends asked the curves' extrema of
+# every two stripes on a letter's end face once for every third stripe, in
+# every Fillet: it doubled the test's time until it compared the contacts'
+# boxes first and asked each pair once (mitcad#4916).
+#
+# Where the time goes (mitcad#4916): each of the ten runs has the timing
+# traces of slow-steps.cmake and run's --timings, its standard error and
+# output in WORK/steps-<script>.log (the reopens' steps-<reopen>-<letter>.log),
+# and prints its wall-clock time, how long its features' evaluations took
+# together (their count, the slowest) and its features, fillet tries and
+# script steps of 1 s or more; at the end the ten runs' total and the
+# slowest run. Every run, the bundle checks' included, so names the run
+# and the feature that take the time, with no run of its own to measure it.
+# Each run's line and the end also say how long its fillets took in the
+# kernel's roundings (their ways), in putting the walked faces on their
+# surfaces and in the results' joins, removal of pieces and check. In
+# bundle-dev-971 (on the build machine beside a build, with a branch that
+# converted the walked faces again after each face it refused) the
+# fillets' whole tries took 449 s of the ten runs: 195 s the kernel's
+# roundings, 72 s the results, and the 182 s between them went into
+# putting the walked faces on their surfaces (the try "faces put on their
+# surfaces" times that step on its own now); the text's Extrude2 took
+# 27 s. The check of a converted solid's volume (and the trace's volumes)
+# integrate the whole body once and the faces the conversion changed
+# (canonical.cpp, volume_change: the faces made and the faces gone, turned
+# inside out, as one closed set about one point), no longer the whole body
+# before and after.
+#
 # cmake -DCLI=<mitcad-cli> -DSCRIPTS=<tools/cli/tests> -DWORK=<folder> -P fillet-wrapped-text-reported-test.cmake
 
 foreach(var CLI SCRIPTS WORK)
@@ -41,6 +76,7 @@ foreach(var CLI SCRIPTS WORK)
     message(FATAL_ERROR "fillet-wrapped-text-reported-test.cmake needs -D${var}=...")
   endif()
 endforeach()
+include("${CMAKE_CURRENT_LIST_DIR}/slow-steps.cmake")
 
 # Content ids: each report's archive and the design in it.
 set(archive_995 "26663669")
@@ -100,10 +136,107 @@ function(export_body ok design path)
   endif()
 endfunction()
 
+# Milliseconds as seconds to the tenth (12345 -> 12.3).
+function(seconds_of out ms)
+  math(EXPR whole "${ms} / 1000")
+  math(EXPR tenth "(${ms} % 1000) / 100")
+  set(${out} "${whole}.${tenth}" PARENT_SCOPE)
+endfunction()
+
+# The milliseconds of the fillets' tries right inside each whole fillet
+# (MITCAD_DRESSUP_TRIES's lines two spaces in) whose words hold `what`,
+# taken together, from the standard error `err`.
+function(tries_ms out err what)
+  # (One list item a match: the semicolons of a try's marks taken out.)
+  string(REPLACE ";" "," text "${err}")
+  string(REGEX MATCHALL "dressup-tries:   [^ \n][^\n]* in [0-9]+\\.[0-9]+ s" lines "${text}")
+  set(total 0)
+  foreach(line IN LISTS lines)
+    string(FIND "${line}" "${what}" at)
+    if(at GREATER -1 AND line MATCHES " in ([0-9]+)\\.([0-9][0-9][0-9]) s$")
+      set(whole "${CMAKE_MATCH_1}")
+      string(REGEX REPLACE "^0+([0-9])" "\\1" part "${CMAKE_MATCH_2}")
+      math(EXPR total "${total} + ${whole} * 1000 + ${part}")
+    endif()
+  endforeach()
+  set(${out} "${total}" PARENT_SCOPE)
+endfunction()
+
+# Runs `mitcad-cli run <ARGN>` with the timing traces of slow-steps.cmake and
+# --timings (none of them changes a result), its standard error and output
+# in WORK/steps-<name>.log. Sets run_status, run_output, run_tail (the end of
+# its standard error, for a failure's message) and run_log in the caller's
+# scope. A run that succeeds prints its wall-clock time, its features'
+# evaluations taken together (their count and the slowest) and its slow
+# features, fillet tries and script steps (mitcad#4916), and adds its time to
+# the global property fillet_wrapped_runs.
+function(timed_run name)
+  mitcad_slow_steps_env(traced)
+  set(log "${WORK}/steps-${name}.log")
+  string(TIMESTAMP began "%s%f" UTC)
+  execute_process(COMMAND ${traced} "${CLI}" run ${ARGN} --timings
+                  RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err)
+  string(TIMESTAMP ended "%s%f" UTC)
+  math(EXPR ms "(${ended} - ${began}) / 1000")
+  file(WRITE "${log}" "${err}\n${out}")
+  mitcad_log_tail(tail "${err}")
+  set(run_status "${status}" PARENT_SCOPE)
+  set(run_output "${out}" PARENT_SCOPE)
+  set(run_tail "${tail}" PARENT_SCOPE)
+  set(run_log "${log}" PARENT_SCOPE)
+  if(NOT status EQUAL 0)
+    return()
+  endif()
+  # The features' evaluations (MITCAD_LOG_TIMING's "Timing evaluate <uid>
+  # <name>: <ms> ms" lines): the open's recompute of every feature, the
+  # preview's Fillet.
+  string(REGEX MATCHALL "Timing evaluate [^\n]*: [0-9]+(\\.[0-9]+)? ms" evaluations "${err}")
+  set(count 0)
+  set(total 0)
+  set(slowest_ms -1)
+  set(slowest "")
+  foreach(line IN LISTS evaluations)
+    if(line MATCHES "^Timing evaluate (.+): ([0-9]+)(\\.[0-9]+)? ms$")
+      math(EXPR count "${count} + 1")
+      math(EXPR total "${total} + ${CMAKE_MATCH_2}")
+      if(CMAKE_MATCH_2 GREATER slowest_ms)
+        set(slowest_ms "${CMAKE_MATCH_2}")
+        set(slowest "${CMAKE_MATCH_1}")
+      endif()
+    endif()
+  endforeach()
+  seconds_of(wall "${ms}")
+  seconds_of(evaluated "${total}")
+  set(said "${name}: ${wall} s of the wall clock, its features evaluated in ${evaluated} s (${count} evaluations")
+  if(count GREATER 0)
+    seconds_of(slowest_s "${slowest_ms}")
+    string(APPEND said ", the slowest ${slowest} in ${slowest_s} s")
+  endif()
+  string(APPEND said ")")
+  # Where the fillets' time went: the kernel's roundings (each fillet's
+  # ways), putting the walked faces on their surfaces and the result's
+  # joins, removal of pieces and check (mitcad#4916).
+  tries_ms(ways_ms "${err}" " fillet's way: ")
+  tries_ms(surfaces_ms "${err}" " fillet's faces put on their surfaces: ")
+  tries_ms(results_ms "${err}" " fillet's result: ")
+  seconds_of(ways_s "${ways_ms}")
+  seconds_of(surfaces_s "${surfaces_ms}")
+  seconds_of(results_s "${results_ms}")
+  string(APPEND said "; its fillets: the kernel's ways ${ways_s} s, faces put on their surfaces ${surfaces_s} s, "
+                     "results ${results_s} s")
+  message(STATUS "time ${said}")
+  mitcad_slow_steps("fillet wrapped text reported: ${name}" "${log}")
+  set_property(GLOBAL APPEND PROPERTY fillet_wrapped_runs "${name}=${ms}")
+  set_property(GLOBAL APPEND PROPERTY fillet_wrapped_ways "${ways_ms}")
+  set_property(GLOBAL APPEND PROPERTY fillet_wrapped_surfaces "${surfaces_ms}")
+  set_property(GLOBAL APPEND PROPERTY fillet_wrapped_results "${results_ms}")
+endfunction()
+
 # Rounds each letter of a design with its script and opens the saved
-# design again with the reopen script. With MITCAD_FILLET_WRAPPED_BODIES
-# naming a folder (a run to look into a failure, mitcad#3885), the design's
-# body is written there first; a rounding that fails writes it into WORK.
+# design again with the reopen script, each run timed (timed_run). With
+# MITCAD_FILLET_WRAPPED_BODIES naming a folder (a run to look into a
+# failure, mitcad#3885), the design's body is written there first; a
+# rounding that fails writes it into WORK.
 function(round_letters design prefix reopen)
   set(bodies "$ENV{MITCAD_FILLET_WRAPPED_BODIES}")
   if(NOT bodies STREQUAL "")
@@ -114,19 +247,18 @@ function(round_letters design prefix reopen)
   foreach(letter IN LISTS ARGN)
     set(script "${prefix}${letter}")
     set(saved "${WORK}/rounded-${script}.mitcad")
-    execute_process(COMMAND "${CLI}" run "${SCRIPTS}/${script}.json" --open "${design}" --save "${saved}"
-                    RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err)
-    if(NOT status EQUAL 0)
+    timed_run("${script}" "${SCRIPTS}/${script}.json" --open "${design}" --save "${saved}")
+    if(NOT run_status EQUAL 0)
       set(body "${WORK}/${script}-body.brep")
       export_body(ok "${design}" "${body}")
-      message(FATAL_ERROR "${script} failed (${status}); the body before the rounding: ${body} (written: ${ok})\n"
-                          "${out}${err}")
+      message(FATAL_ERROR "${script} failed (${run_status}); the body before the rounding: ${body} (written: ${ok})\n"
+                          "${run_output}${run_tail}\n(whole log: ${run_log})")
     endif()
     message(STATUS "ok   ${script}")
-    execute_process(COMMAND "${CLI}" run "${SCRIPTS}/${reopen}.json" --open "${saved}"
-                    RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err)
-    if(NOT status EQUAL 0)
-      message(FATAL_ERROR "${reopen} (${letter}) failed (${status}):\n${out}${err}")
+    timed_run("${reopen}-${letter}" "${SCRIPTS}/${reopen}.json" --open "${saved}")
+    if(NOT run_status EQUAL 0)
+      message(FATAL_ERROR "${reopen} (${letter}) failed (${run_status}):\n${run_output}${run_tail}\n"
+                          "(whole log: ${run_log})")
     endif()
     message(STATUS "ok   ${reopen} (${letter})")
   endforeach()
@@ -160,4 +292,36 @@ else()
   unpacked_design(design "${zip_1324}" "cloud-1324" "${design_1324}")
   round_letters("${design}" "fillet_wrapped_text_reported_1324_" "fillet_wrapped_text_reported_1324_reopen" t1 t2)
   message(STATUS "ok   report #1324: both t's end faces rounded with 0.25, saved and recomputed")
+endif()
+
+# The runs' time together and the slowest run (mitcad#4916).
+get_property(runs GLOBAL PROPERTY fillet_wrapped_runs)
+set(total 0)
+set(slowest_ms -1)
+set(slowest "")
+list(LENGTH runs count)
+foreach(run IN LISTS runs)
+  if(run MATCHES "^(.+)=([0-9]+)$")
+    math(EXPR total "${total} + ${CMAKE_MATCH_2}")
+    if(CMAKE_MATCH_2 GREATER slowest_ms)
+      set(slowest_ms "${CMAKE_MATCH_2}")
+      set(slowest "${CMAKE_MATCH_1}")
+    endif()
+  endif()
+endforeach()
+if(count GREATER 0)
+  seconds_of(total_s "${total}")
+  seconds_of(slowest_s "${slowest_ms}")
+  message(STATUS "time the ${count} runs: ${total_s} s of the wall clock, the slowest ${slowest} in ${slowest_s} s")
+  # Their fillets' time by step, taken together.
+  foreach(step ways surfaces results)
+    get_property(values GLOBAL PROPERTY fillet_wrapped_${step})
+    set(sum 0)
+    foreach(value IN LISTS values)
+      math(EXPR sum "${sum} + ${value}")
+    endforeach()
+    seconds_of(${step}_s "${sum}")
+  endforeach()
+  message(STATUS "time the ${count} runs' fillets: the kernel's ways ${ways_s} s, faces put on their surfaces "
+                 "${surfaces_s} s, results ${results_s} s")
 endif()

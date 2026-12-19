@@ -20,7 +20,9 @@
 #include <QString>
 #include <QStringList>
 
+#include <Bnd_Box.hxx>
 #include <TopoDS_Shape.hxx>
+#include <gp_Dir.hxx>
 #include <gp_Trsf.hxx>
 
 #include "framework/Appearances.hpp"
@@ -105,6 +107,18 @@ struct Camera {
 // view shows a named view (mitcad#959).
 Camera namedViewCamera(const QJsonObject& view, double aspect);
 
+// An orthographic camera along `direction` (from the eye to the design)
+// with `up` that fits `box` (its bounding sphere, with a little margin; a
+// portrait image fits the width) into an image of `aspect`; about the
+// origin when the box is void. `mitcad-cli render --view` and the Render
+// workspace's standard views in Render All Shots (mitcad#5432) share it.
+Camera fittedCamera(const gp_Dir& direction, const gp_Dir& up, const Bnd_Box& box, double aspect);
+
+// The standard views as the View menu has them, by their lower-case names
+// (front, back, left, right, top, bottom, iso): the direction from the eye
+// to the design and up. False for another name.
+bool standardViewAxes(const QString& name, gp_Dir& direction, gp_Dir& up);
+
 // The image's size in pixels for the render settings' `output` section:
 // width x height, or with aspect `view` as high as `viewAspect` makes it.
 QSize outputSize(const QJsonObject& output, double viewAspect);
@@ -151,11 +165,18 @@ public:
 
   // Writes `job` to `jobPath` and starts `worker` on it; false (and
   // failed() later) when the job cannot be written or there is no worker.
+  // A caller that writes the next job or scene into the same files waits
+  // for exited() of the last render first (mitcad#4556): its worker may
+  // still be ending after finished().
   bool start(const QString& worker, const QJsonObject& job, const QString& jobPath);
   // Asks the worker to stop, and ends it if it does not at once;
-  // cancelled() follows once it is gone.
+  // cancelled() follows once it is gone, or exited() when it had finished
+  // its image already.
   void cancel();
+  // Rendering: started and not done yet.
   bool isRunning() const;
+  // A worker process is there: rendering, or done and still ending.
+  bool hasProcess() const;
   qint64 processId() const;
   // The device the worker renders on (its "ready", then any "device": the
   // CPU took over; mitcad#50).
@@ -174,6 +195,10 @@ signals:
   void warning(const QString& message);
   // The image file is written.
   void finished(const QString& path, const QSize& size, int samples, double seconds);
+  // After finished(): the worker has exited, so the job and scene files it
+  // read are free again (mitcad#4556). `problem` is empty when it ended
+  // with exit status 0 or as cancel() asked, else says what went wrong.
+  void exited(const QString& problem);
   void failed(const QString& reason);
   void cancelled();
 

@@ -2077,6 +2077,76 @@ fn file_level_api() {
     assert_eq!(short_name(Path::new("x.f3d")), "x.f3d");
 }
 
+/// A document whose design segment's `BulkStream.dat` (the archive's
+/// first entry) is a deflate entry of `compressed` bytes that declares
+/// `size` bytes, in its local header and the central directory. The bytes
+/// are no valid deflate stream (0xff opens a block of the reserved type),
+/// so a read that gets past the size checks fails to inflate them with
+/// `ZipError::Decompress` (mitcad#5136).
+fn declared_bulk_document(compressed: usize, size: u32) -> F3dFile {
+    let bulk = vec![0xffu8; compressed];
+    let mut zip = mitcad_zip::stored_zip(&[
+        ("FusionAssetName[Active]/Design1/BulkStream.dat", &bulk),
+        ("FusionAssetName[Active]/Design1/MetaStream.dat", b"meta"),
+    ]);
+    let end = zip.len() - 22;
+    let central = u32::from_le_bytes(zip[end + 16..end + 20].try_into().unwrap()) as usize;
+    for (method_at, size_at) in [(8, 22), (central + 10, central + 24)] {
+        zip[method_at..method_at + 2].copy_from_slice(&8u16.to_le_bytes());
+        zip[size_at..size_at + 4].copy_from_slice(&size.to_le_bytes());
+    }
+    F3dFile::from_bytes(zip).unwrap()
+}
+
+/// mitcad#5136: a design's BulkStream over the zip reader's default limit
+/// of 256 MiB (a design with a long history or many components) is read
+/// with the large limit, in the import and in the listing of its
+/// references; the ratio check still refuses one that declares more than
+/// deflate can expand, with the zip reader's own message.
+#[test]
+fn reads_design_streams_above_the_default_limit() {
+    const BULK: &str = "FusionAssetName[Active]/Design1/BulkStream.dat";
+    // 300 MiB from 1 MiB (300:1): over the default limit, within the large
+    // one and the ratio. The read gets to the inflation, which fails on the
+    // invalid bytes: no limit refused it.
+    let doc = declared_bulk_document(1 << 20, 300 << 20);
+    match find_design_streams(&doc).err() {
+        Some(ZipError::Decompress(what)) => assert!(what.contains(BULK), "{what}"),
+        other => panic!("expected the read to pass the limit, got {other:?}"),
+    }
+    assert!(
+        doc.read_design_stream(BULK)
+            .is_err_and(|e| matches!(e, ZipError::Decompress(_)))
+    );
+    for message in [
+        decode_streams(&doc, "a.f3d").err().unwrap(),
+        referenced_documents(&doc).err().unwrap(),
+    ] {
+        assert!(!message.contains("limit"), "{message}");
+        assert!(message.contains("deflate"), "{message}");
+    }
+    // The other entries keep the default limit.
+    match doc.read(BULK) {
+        Err(ZipError::Unsupported(what)) => {
+            assert!(what.contains("more than the limit of 268435456"), "{what}")
+        }
+        other => panic!("expected the default limit to refuse it, got {other:?}"),
+    }
+    // 300 MiB from 64 KiB (4800:1): the ratio check refuses it before it is
+    // inflated, as it does any entry.
+    let doc = declared_bulk_document(64 << 10, 300 << 20);
+    match find_design_streams(&doc).err() {
+        Some(ZipError::Corrupt(what)) => assert!(what.contains("more than 1032:1"), "{what}"),
+        other => panic!("expected the ratio check to refuse it, got {other:?}"),
+    }
+    assert!(
+        referenced_documents(&doc)
+            .err()
+            .unwrap()
+            .contains("more than 1032:1")
+    );
+}
+
 /// An external dump (keys, `_error` values, references) reads
 /// into the IR and writes back unchanged.
 #[test]
@@ -4228,14 +4298,11 @@ fn recipe(kind: &str, entities: &[(&str, i32)], second: &[(&str, i32)]) -> Vec<u
     ])
 }
 
-#[test]
-fn fillet_tail_and_face_selections() {
-    // mitcad#96: a fillet that refers to a health object near its start
-    // too (its tail ends at the last one); its set of an edge and a face
-    // in two groups (8: edges, 16: faces) that share the holders after
-    // them; a group of a face the next group repeats (9) left out; an edge
-    // recipe with a second entity list; an edge named first by its own
-    // (negative) tag.
+/// The design of [`fillet_tail_and_face_selections`]: a fillet whose input
+/// list is `inputs` (of its set inputs 710, 720 and 730, its edge and face
+/// inputs 711, 712, 721 and 731, its parameter holders 740 and 741), as the
+/// dump gives it.
+fn fillet_selection_design(inputs: [u64; 9]) -> serde_json::Value {
     const FILLET: &str = "A07D5F17-68CB-464D-9935-BF68E98A865F";
     const RECIPE: &str = "7ACC2A03-0261-4879-A14A-A93D661A5BDC";
     const SELECTS: &str = "2DF7DA30-0000-0000-0000-000000000000";
@@ -4269,15 +4336,15 @@ fn fillet_tail_and_face_selections() {
             &[0, 1, 0, 0, 0],
             &r(710),
             &u32b(9),
-            &r(710),
-            &r(711),
-            &r(712),
-            &r(720),
-            &r(721),
-            &r(730),
-            &r(731),
-            &r(740),
-            &r(741),
+            &r(inputs[0]),
+            &r(inputs[1]),
+            &r(inputs[2]),
+            &r(inputs[3]),
+            &r(inputs[4]),
+            &r(inputs[5]),
+            &r(inputs[6]),
+            &r(inputs[7]),
+            &r(inputs[8]),
             &tail(9, "Fillet", 1, "", [0, 0, 0], 703),
         ]),
     );
@@ -4326,7 +4393,38 @@ fn fillet_tail_and_face_selections() {
     let p = parameter(30, Some(740), "1 mm", "Radius", "", "mm", "d30", 0.1);
     d.obj(742, PARAMETER, p);
     let (m, b) = d.streams();
-    let v = serde_json::to_value(Design::parse(&m, b).unwrap().dump("x", "Design1")).unwrap();
+    serde_json::to_value(Design::parse(&m, b).unwrap().dump("x", "Design1")).unwrap()
+}
+
+/// The edge set of the fillet of [`fillet_selection_design`]: its
+/// edges' kinds and recipes.
+fn fillet_selection_kinds(v: &serde_json::Value) -> Vec<(String, String)> {
+    let sets = v["timeline"]["items"][2]["detail"]["edgeSets"]
+        .as_array()
+        .unwrap();
+    assert_eq!(sets.len(), 1, "{sets:?}");
+    sets[0]["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["kind"].as_str().unwrap().to_owned(),
+                e["_f3d"]["recipe"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn fillet_tail_and_face_selections() {
+    // mitcad#96: a fillet that refers to a health object near its start
+    // too (its tail ends at the last one); its set of an edge and a face
+    // in two groups (8: edges, 16: faces) that share the holders after
+    // them; a group of a face the next group repeats (9) left out; an edge
+    // recipe with a second entity list; an edge named first by its own
+    // (negative) tag.
+    let v = fillet_selection_design([710, 711, 712, 720, 721, 730, 731, 740, 741]);
     let item = &v["timeline"]["items"][2];
     assert_eq!(item["objectType"], "FilletFeature");
     assert_eq!(item["name"], "Fillet1");
@@ -4355,6 +4453,30 @@ fn fillet_tail_and_face_selections() {
     assert_eq!(edges[0]["_f3d"]["producer"], 1);
     assert_eq!(edges[0]["_f3d"]["body_index"], 0);
     assert!(edges[1]["_f3d"].get("producer").is_none());
+}
+
+#[test]
+fn fillet_holders_before_its_selections() {
+    // mitcad#3992: the set's parameter holders before its groups of edges
+    // and of faces with their edges, none after them: one set of them all
+    // (before, the holders were taken for no group and the fillet had no
+    // edges).
+    let pairs = |v: &[(&str, &str)]| -> Vec<(String, String)> {
+        v.iter()
+            .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+            .collect()
+    };
+    let first = fillet_selection_design([740, 741, 710, 711, 712, 720, 721, 730, 731]);
+    assert_eq!(
+        fillet_selection_kinds(&first),
+        pairs(&[("edge", "edge"), ("edge", "edge"), ("face", "bounded_face")])
+    );
+    // As where they come after them.
+    let after = fillet_selection_design([710, 711, 712, 720, 721, 730, 731, 740, 741]);
+    assert_eq!(
+        fillet_selection_kinds(&after),
+        fillet_selection_kinds(&first)
+    );
 }
 
 #[test]
@@ -5352,6 +5474,16 @@ fn construction_points_planes_and_axes_by_their_inputs() {
 /// header: root part with two properties, then the members of
 /// [`sketch::parse_text`]'s layout up to the owning sketch's reference.
 fn text_record(slots: Option<(u64, u64)>, kind: u32, matrix: Option<[f64; 16]>) -> Vec<u8> {
+    text_record_of("1 mm", slots, kind, matrix)
+}
+
+/// [`text_record`] with its own string.
+fn text_record_of(
+    text: &str,
+    slots: Option<(u64, u64)>,
+    kind: u32,
+    matrix: Option<[f64; 16]>,
+) -> Vec<u8> {
     let attr = |key: &str, value: u64| {
         cat(&[
             &s8(key),
@@ -5379,7 +5511,7 @@ fn text_record(slots: Option<(u64, u64)>, kind: u32, matrix: Option<[f64; 16]>) 
         &slot(0),
         &u32b(3),
         &[0, 0, 0],
-        &s16("1 mm"),
+        &s16(text),
         &slot(1),
         &u32b(1),
         &[0],
@@ -5464,7 +5596,9 @@ fn text_path_constraint_records() {
     // The circle's reference direction points a little past the sketch's
     // y axis.
     let (rx, ry) = (-0.104_528_463_267_653_47, 0.994_521_895_368_273_3);
-    let build = |reversed: bool| {
+    // `normal_z`: the circle's normal along the sketch normal (1) or against
+    // it (-1, a circle turning clockwise, mitcad#5104).
+    let build = |reversed: bool, normal_z: f64| {
         let mut doc = Doc::default();
         for (g, p, v) in [
             (ROOT, "", 0),
@@ -5492,7 +5626,7 @@ fn text_path_constraint_records() {
                     0.0,
                     0.0,
                     0.0,
-                    1.0,
+                    normal_z,
                     rx,
                     ry,
                     0.0,
@@ -5557,7 +5691,7 @@ fn text_path_constraint_records() {
         );
         doc.segment()
     };
-    let seg = build(true);
+    let seg = build(true, 1.0);
     let o = seg.object(90).unwrap();
     let c = sketch::parse_constraint(&seg, o).unwrap();
     assert_eq!(
@@ -5581,11 +5715,160 @@ fn text_path_constraint_records() {
     let start = v["_f3d"]["pathStart"].as_f64().unwrap();
     assert!((start - (-ry).atan2(-rx)).abs() < 1e-12, "{start}");
     assert!((start.to_degrees() + 84.0).abs() < 1e-9, "{start}");
+    assert!(v["_f3d"].get("pathClockwise").is_none(), "{v}");
 
-    let seg = build(false);
+    let seg = build(false, 1.0);
     let t = sketch::parse_text(&seg, seg.object(82).unwrap()).unwrap();
     let v = sketch::text_value(&seg, 82, "t0", &t, &[90], &sketch::IdTable::default());
     assert_eq!(v["definition"]["isAbovePath"], true);
+
+    // A circle turning clockwise about the sketch normal starts as a path
+    // opposite its reference direction too, and says it turns clockwise.
+    let seg = build(false, -1.0);
+    let t = sketch::parse_text(&seg, seg.object(82).unwrap()).unwrap();
+    let v = sketch::text_value(&seg, 82, "t0", &t, &[90], &sketch::IdTable::default());
+    let start = v["_f3d"]["pathStart"].as_f64().unwrap();
+    assert!((start - (-ry).atan2(-rx)).abs() < 1e-12, "{start}");
+    assert_eq!(v["_f3d"]["pathClockwise"], true, "{v}");
+}
+
+/// mitcad#5379 (GitHub mitcad/Mitcad#1731): a reported jig's label of ten
+/// characters along a straight construction line. Its path constraint has
+/// an attribute (`EntityGenesis`) and then the byte 0, not 1, before the
+/// text; its ten placements put the sketch reference 1 393 bytes after the
+/// roles, past the 1 000 bytes the reader looked in. The text keeps its
+/// path and reads above it; where the placements do not read, the sketch
+/// is still found and the text keeps its path.
+#[test]
+fn a_longer_text_along_a_line_keeps_its_path() {
+    const LABEL: &str = "BOTTOM 25°";
+    let build = |readable: bool| {
+        let mut doc = Doc::default();
+        for (g, p, v) in [
+            (ROOT, "", 0),
+            (SKETCH, ROOT, 18),
+            (SKETCH_TEXT, ROOT, 0),
+            (USAGE, ROOT, 1),
+            (SKETCH_CURVE, ROOT, 1),
+            (SKETCH_ARC, SKETCH_CURVE, 2),
+            (SKETCH_CONSTRAINT, ROOT, 3),
+            (TEXT_PATH_CONSTRAINT, SKETCH_CONSTRAINT, 1),
+        ] {
+            doc.class(g, p, v);
+        }
+        doc.obj(40, SKETCH, vec![0, 0]);
+        doc.obj(82, SKETCH_TEXT, text_record_of(LABEL, None, 1, None));
+        // The path (the decoder reads no geometry of it here).
+        doc.obj(
+            83,
+            SKETCH_ARC,
+            cat(&[
+                &[0, 0],
+                &f64s(&[
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                    1.0,
+                    0.0,
+                    0.0,
+                    4.25,
+                    0.0,
+                    std::f64::consts::TAU,
+                ]),
+                &r(40),
+            ]),
+        );
+        // The file's placements: each character's baseline along +y, the
+        // next one further along it (cm).
+        let placed: Vec<u8> = (0..LABEL.chars().count())
+            .flat_map(|k| {
+                let mut m = [
+                    0.0,
+                    -1.0,
+                    0.0,
+                    -1.1853,
+                    1.0,
+                    0.0,
+                    0.0,
+                    -14.1166 + 0.6 * k as f64,
+                    0.0,
+                    0.0,
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                ];
+                if !readable && k == 4 {
+                    m[15] = 0.5;
+                }
+                cat(&[&u32b(16), &f64s(&m)])
+            })
+            .collect();
+        doc.obj(
+            90,
+            TEXT_PATH_CONSTRAINT,
+            cat(&[
+                &[1],
+                &u32b(2),
+                &r(83),
+                &u32b(0),
+                &r(82),
+                &u32b(0),
+                // One attribute, then the byte 0 before the text.
+                &[1],
+                &u32b(1),
+                &s8("EntityGenesis"),
+                &s8("IntrinsicMetaTypeuint64"),
+                &2u64.to_le_bytes(),
+                &[0],
+                &r(82),
+                &u32b(10),
+                &placed,
+                &r(40),
+                &0x200_0000_0000u64.to_le_bytes(),
+                &u32b(1),
+                &r(83),
+                &[0],
+            ]),
+        );
+        doc.segment()
+    };
+    let seg = build(true);
+    let o = seg.object(90).unwrap();
+    let c = sketch::parse_constraint(&seg, o).unwrap();
+    assert_eq!(
+        (c.sketch, c.mask, c.entities.clone()),
+        (40, 0x200_0000_0000, vec![83])
+    );
+    let placed = sketch::text_path(&seg, o).unwrap();
+    assert_eq!(placed.text, 82);
+    assert_eq!(placed.characters.len(), 10);
+    assert!((placed.characters[9][7] - (-14.1166 + 5.4)).abs() < 1e-9);
+    let t = sketch::parse_text(&seg, seg.object(82).unwrap()).unwrap();
+    assert_eq!((t.text.as_str(), t.kind), (LABEL, 1));
+    let v = sketch::text_value(&seg, 82, "t0", &t, &[90], &sketch::IdTable::default());
+    assert_eq!(v["definition"]["_type"], "AlongPathTextDefinition");
+    assert_eq!(v["definition"]["isAbovePath"], true);
+
+    // A placement that does not read: the sketch is still found (1 393
+    // bytes on), the text keeps its path, its side is not told.
+    let seg = build(false);
+    let o = seg.object(90).unwrap();
+    let c = sketch::parse_constraint(&seg, o).unwrap();
+    assert_eq!(
+        (c.sketch, c.mask, c.entities.clone()),
+        (40, 0x200_0000_0000, vec![83])
+    );
+    assert!(sketch::text_path(&seg, o).is_none());
+    let t = sketch::parse_text(&seg, seg.object(82).unwrap()).unwrap();
+    let v = sketch::text_value(&seg, 82, "t0", &t, &[90], &sketch::IdTable::default());
+    assert_eq!(v["definition"]["_type"], "AlongPathTextDefinition");
+    assert!(v["definition"].get("isAbovePath").is_none(), "{v}");
 }
 
 /// A reference to an object of another document through an assembly
@@ -6280,6 +6563,59 @@ fn a_slot_carries_the_placement_of_its_entitys_occurrence() {
     assert_eq!(found[2], [-1.0, 0.0, 0.0, 101.5]);
     assert_eq!(found[3], [0.0, 0.0, 0.0, 1.0]);
     assert!(!contexts.contains_key(&521));
+}
+
+/// A sketch's frame input holds the face the sketch is drawn on and a key
+/// of the input slots' kind, which carries the placement of the occurrence
+/// the face is in (mitcad#4313: a switch's top face in a board document
+/// placing the switch several times). A frame input of two faces gives
+/// neither of them one.
+#[test]
+fn a_sketch_s_frame_carries_the_placement_of_its_face_s_occurrence() {
+    const SLOT_KEY: &str = "2DF7DA30-A4E4-4260-AFD1-D9C7154CB44B";
+    let mut d = sample();
+    for (g, v) in [(FRAME_INPUT, 1), (FACE_REF, 1), (SLOT_KEY, 1)] {
+        d.class(g, ROOT, v);
+    }
+    let matrix = [
+        -1.0, 0.0, 0.0, -0.538, //
+        0.0, -1.0, 0.0, 0.181, //
+        0.0, 0.0, 1.0, 0.61, //
+        0.0, 0.0, 0.0, 1.0,
+    ];
+    d.obj(611, FACE_REF, vec![0, 0]);
+    d.obj(
+        610,
+        FRAME_INPUT,
+        cat(&[&[0, 0], &r(611), &[0; 6], &r(641), &[0; 4]]),
+    );
+    d.obj(
+        641,
+        SLOT_KEY,
+        cat(&[&[0, 0], &[0], &f64s(&matrix), &[1, 0]]),
+    );
+    // Two faces in one frame: no placement for either.
+    d.obj(621, FACE_REF, vec![0, 0]);
+    d.obj(622, FACE_REF, vec![0, 0]);
+    d.obj(
+        620,
+        FRAME_INPUT,
+        cat(&[&[0, 0], &r(621), &r(622), &[0; 6], &r(642), &[0; 4]]),
+    );
+    d.obj(
+        642,
+        SLOT_KEY,
+        cat(&[&[0, 0], &[0], &f64s(&matrix), &[1, 0]]),
+    );
+    let (mb, b) = d.streams();
+    let seg = Segment::parse(&mb, b).unwrap();
+    let contexts = decode::slot_contexts(&seg);
+    let found = contexts.get(&611).expect("the face's placement");
+    assert_eq!(found[0], [-1.0, 0.0, 0.0, -0.538]);
+    assert_eq!(found[1], [0.0, -1.0, 0.0, 0.181]);
+    assert_eq!(found[3], [0.0, 0.0, 0.0, 1.0]);
+    assert!(!contexts.contains_key(&621));
+    assert!(!contexts.contains_key(&622));
 }
 
 /// Occurrence light bulbs: one [`HIDDEN_OCCURRENCE`] object per hidden
@@ -7833,4 +8169,630 @@ fn construction_items_take_the_names_their_objects_keep() {
         decode::decode(&seg).timeline[0].name.as_deref(),
         Some("Plane1")
     );
+}
+
+/// A sketch drawn on a face (mitcad#4081): its plane is the face by its
+/// names (the face input's recipe), which the history then finds with its
+/// point, not a face without them (the import cannot tell the halves of a
+/// face split in two apart without the point).
+#[test]
+fn a_sketch_on_a_face_names_its_face() {
+    const RECIPE: &str = "7ACC2A03-0261-4879-A14A-A93D661A5BDC";
+    let mut d = sample();
+    for g in [FACE_REF, RECIPE] {
+        d.class(g, ROOT, 1);
+    }
+    d.objects.retain(|o| o.0 != 10);
+    d.obj(
+        10,
+        SKETCH_FEATURE,
+        cat(&[&[0, 0], &r(312), &tail(-1, "Sketch", 1, "", [0, 0, 0], 11)]),
+    );
+    d.obj(312, FACE_REF, cat(&[&[0, 0], &r(314)]));
+    d.obj(314, RECIPE, face_recipe("3", &[5]));
+    let (m, b) = d.streams();
+    let v = serde_json::to_value(Design::parse(&m, b).unwrap().dump("x", "Design1")).unwrap();
+    let plane = &v["timeline"]["items"][0]["detail"]["referencePlane"];
+    assert_eq!(plane["kind"], "face", "{plane}");
+    assert_eq!(plane["objectType"], "BRepFace", "{plane}");
+    assert_eq!(plane["_f3d"]["object_id"], 312, "{plane}");
+    assert_eq!(plane["_f3d"]["recipe"], "face", "{plane}");
+    assert!(
+        plane["_f3d"]["entities"]
+            .as_array()
+            .is_some_and(|e| !e.is_empty()),
+        "{plane}"
+    );
+}
+
+/// A mid plane between a face and the plane of a profile whose sketch was
+/// deleted afterwards (mitcad#4227): the profile source still keeps the
+/// sketch's object id, which names no object of the file. The plane is a
+/// mid plane of the face and a profile of no sketch, which the import
+/// places by the plane the file stores; an existing sketch's profile keeps
+/// its sketch.
+#[test]
+fn a_mid_plane_keeps_the_profile_of_a_deleted_sketch() {
+    const RECIPE: &str = "7ACC2A03-0261-4879-A14A-A93D661A5BDC";
+    let mut d = sample();
+    for (g, v) in [(CONSTRUCTION_PLANE, 3), (FACE_REF, 3), (RECIPE, 3)] {
+        d.class(g, ROOT, v);
+    }
+    d.objects.retain(|o| o.0 != 3);
+    let ids = [10, 20, 700, 800];
+    let mut timeline = cat(&[&[0, 0], &r(1), &u32b(ids.len() as u32)]);
+    for id in ids {
+        timeline.extend(r(id));
+    }
+    d.obj(3, TIMELINE, timeline);
+    let plane = |d: &mut Doc, id: u64, inputs: [u64; 2], index: u32| {
+        d.obj(
+            id,
+            CONSTRUCTION_PLANE,
+            cat(&[
+                &[0, 0],
+                &[1],
+                &u32b(3),
+                &u32b(2),
+                &r(inputs[0]),
+                &r(inputs[1]),
+                &tail(-1, "WorkPlane", index, "", [0, 0, 0], id + 1),
+            ]),
+        );
+        d.obj(id + 1, HEALTH, vec![0, 0]);
+    };
+    // Plane 700: a face and a profile of sketch 872, which the file does
+    // not have.
+    plane(&mut d, 700, [710, 720], 1);
+    d.obj(710, FACE_REF, cat(&[&[0, 0], &r(711)]));
+    d.obj(711, RECIPE, face_recipe("3", &[301]));
+    d.obj(720, PROFILE_SOURCE, cat(&[&[0, 0], &s16("872")]));
+    // Plane 800: the same face and a profile of the sample's sketch 40.
+    plane(&mut d, 800, [810, 820], 2);
+    d.obj(810, FACE_REF, cat(&[&[0, 0], &r(811)]));
+    d.obj(811, RECIPE, face_recipe("3", &[301]));
+    d.obj(820, PROFILE_SOURCE, cat(&[&[0, 0], &s16("40")]));
+
+    let (m, b) = d.streams();
+    let v = serde_json::to_value(Design::parse(&m, b).unwrap().dump("x", "Design1")).unwrap();
+    let items = v["timeline"]["items"].as_array().unwrap();
+    let by_object = |id: u64| {
+        items
+            .iter()
+            .find(|i| i["_f3d"]["object_id"] == id)
+            .unwrap_or_else(|| panic!("no item of object {id}: {items:?}"))
+    };
+    let def = &by_object(700)["detail"]["definition"];
+    assert_eq!(def["_type"], "ConstructionPlaneMidplaneDefinition", "{def}");
+    assert_eq!(def["planarEntityOne"]["kind"], "face", "{def}");
+    let gone = &def["planarEntityTwo"];
+    assert_eq!(gone["kind"], "profile", "{def}");
+    assert!(gone["sketch"].is_null(), "{def}");
+    assert!(gone["sketch_timeline_index"].is_null(), "{def}");
+    let def = &by_object(800)["detail"]["definition"];
+    assert_eq!(def["_type"], "ConstructionPlaneMidplaneDefinition", "{def}");
+    let kept = &def["planarEntityTwo"];
+    assert_eq!(kept["kind"], "profile", "{def}");
+    assert!(kept["sketch_timeline_index"].is_number(), "{def}");
+}
+
+/// Replaced faces (mitcad#4376), laid out as the reference models' replace
+/// faces: after the root part a flag (`0`, or `1` and a `u32` word), the
+/// tangent chain, the counted runs of the replacement's slots and of the
+/// replaced faces' slots, a null GUID, and the item's inputs (each slot and
+/// its members). Item 700 replaces face tag 2 by face tag 9 with the
+/// tangent chain; item 710 (flag 1) replaces face tag 3 by the XY plane
+/// without it; item 720's replacement slot has the role of replaced faces,
+/// so its replacement is left out.
+#[test]
+fn replace_faces_by_their_runs_and_slot_roles() {
+    const RECIPE: &str = "7ACC2A03-0261-4879-A14A-A93D661A5BDC";
+    const SLOT_KEY: &str = "2DF7DA30-A4E4-4260-AFD1-D9C7154CB44B";
+    let mut d = sample();
+    for (g, v) in [
+        (REPLACE_FACE, 1),
+        (RECIPE, 1),
+        (FACE_REF, 3),
+        (BODY_INPUT, 1),
+        (SLOT_KEY, 1),
+    ] {
+        d.class(g, ROOT, v);
+    }
+    d.objects.retain(|o| o.0 != 3);
+    d.obj(
+        3,
+        TIMELINE,
+        cat(&[
+            &[0, 0],
+            &r(1),
+            &u32b(5),
+            &r(10),
+            &r(20),
+            &r(700),
+            &r(710),
+            &r(720),
+        ]),
+    );
+    for (input, recipe_id, tag) in [(750, 760, "9"), (751, 761, "2"), (752, 762, "3")] {
+        d.obj(input, FACE_REF, cat(&[&[0, 0], &r(recipe_id)]));
+        d.obj(recipe_id, RECIPE, recipe("face", &[(tag, 301)], &[]));
+    }
+    let mut key = 800;
+    let mut slot = |d: &mut Doc, id: u64, inputs: &[u64], role: u32| {
+        let mut b = cat(&[&[0, 0], &u32b(inputs.len() as u32)]);
+        b.extend(inputs.iter().flat_map(|&i| r(i)));
+        b.extend(cat(&[&[0; 6], &r(key), &u32b(0), &u32b(role), &[0; 4]]));
+        d.obj(id, BODY_INPUT, b);
+        d.obj(key, SLOT_KEY, vec![0, 0]);
+        key += 1;
+    };
+    slot(&mut d, 740, &[750], 9);
+    slot(&mut d, 741, &[751], 16);
+    slot(&mut d, 742, &[60], 33);
+    slot(&mut d, 743, &[752], 16);
+    slot(&mut d, 744, &[750], 16);
+    let null = s16("00000000-0000-0000-0000-000000000000");
+    let item = |flag: &[u8], chain: u8, (a, ma): (u64, u64), (b, mb): (u64, u64), n: u32| {
+        cat(&[
+            &[0],
+            flag,
+            &[chain],
+            &u32b(1),
+            &r(a),
+            &u32b(1),
+            &r(b),
+            &null,
+            &[0, 0, 0],
+            &u32b(4),
+            &r(a),
+            &r(ma),
+            &r(b),
+            &r(mb),
+            &tail(6, "ReplaceFace", n, "", [0, 0, 0], 701),
+        ])
+    };
+    d.obj(700, REPLACE_FACE, item(&[0], 1, (740, 750), (741, 751), 1));
+    d.obj(
+        710,
+        REPLACE_FACE,
+        item(&[1, 0, 0, 0, 0], 0, (742, 60), (743, 752), 2),
+    );
+    d.obj(720, REPLACE_FACE, item(&[0], 0, (744, 750), (741, 751), 3));
+    d.obj(701, HEALTH, vec![0, 0]);
+
+    let (m, b) = d.streams();
+    let v = serde_json::to_value(Design::parse(&m, b).unwrap().dump("x", "Design1")).unwrap();
+    let items = v["timeline"]["items"].as_array().unwrap();
+    let tag = |x: &Value| x["_f3d"]["entities"][0][0]["tag"].clone();
+    for item in &items[2..5] {
+        assert_eq!(item["objectType"], "ReplaceFaceFeature", "{item}");
+    }
+    let by_face = &items[2]["detail"];
+    assert_eq!(by_face["isTangentChain"], true, "{by_face}");
+    let target = by_face["targetFaces"].as_array().unwrap();
+    assert_eq!(target.len(), 1, "{by_face}");
+    assert_eq!(target[0]["kind"], "face", "{by_face}");
+    assert_eq!(tag(&target[0]), "9", "{by_face}");
+    let source = by_face["sourceFaces"].as_array().unwrap();
+    assert_eq!(source.len(), 1, "{by_face}");
+    assert_eq!(tag(&source[0]), "2", "{by_face}");
+    let by_plane = &items[3]["detail"];
+    assert_eq!(by_plane["isTangentChain"], false, "{by_plane}");
+    assert_eq!(
+        by_plane["targetFaces"][0]["kind"], "construction_plane",
+        "{by_plane}"
+    );
+    assert_eq!(by_plane["targetFaces"][0]["origin"], "XY", "{by_plane}");
+    assert_eq!(tag(&by_plane["sourceFaces"][0]), "3", "{by_plane}");
+    let mismatched = &items[4]["detail"];
+    assert!(mismatched.get("targetFaces").is_none(), "{mismatched}");
+    assert_eq!(tag(&mismatched["sourceFaces"][0]), "2", "{mismatched}");
+}
+
+/// Scales whose factors are no parameters (mitcad#4376): the uniform
+/// factor stored right after the root part (the legacy and counted-group
+/// forms), and the diagonal of the matrix form's matrix (`u32 word | u32 n
+/// | n body groups | centre | four empty slots | u8 0 | f64[16]` and a null
+/// GUID), along the axes or alike along all of them. A matrix whose basis
+/// is not diagonal leaves the kind undecoded.
+#[test]
+fn scales_by_their_stored_factors() {
+    let mut d = sample();
+    for (g, v) in [(SCALE, 3), (KEY_POINT, 3), (BODY_INPUT, 1)] {
+        d.class(g, ROOT, v);
+    }
+    d.objects.retain(|o| o.0 != 3);
+    let ids = [10, 20, 200, 300, 400, 500];
+    let mut timeline = cat(&[&[0, 0], &r(1), &u32b(ids.len() as u32)]);
+    for id in ids {
+        timeline.extend(r(id));
+    }
+    d.obj(3, TIMELINE, timeline);
+    d.obj(
+        210,
+        KEY_POINT,
+        cat(&[&[0, 0], &[0; 21], &f64s(&[1.0, 2.0, 0.5]), &u32b(9)]),
+    );
+    d.obj(211, BODY_INPUT, cat(&[&[0, 0], &u32b(0)]));
+    d.obj(201, HEALTH, vec![0, 0]);
+    let null = s16("00000000-0000-0000-0000-000000000000");
+    // By 2.5, the factor after the root part.
+    d.obj(
+        200,
+        SCALE,
+        cat(&[
+            &[0, 0],
+            &f64s(&[2.5]),
+            &r(210),
+            &r(211),
+            &u32b(2),
+            &r(211),
+            &r(210),
+            &tail(5, "Scale", 1, "", [0, 0, 0], 201),
+        ]),
+    );
+    let matrix = |id: u64, m: [f64; 16], n: u32| {
+        cat(&[
+            &[0, 0],
+            &u32b(0),
+            &u32b(1),
+            &r(211),
+            &r(210),
+            &[0, 0, 0, 0],
+            &[0],
+            &f64s(&m),
+            &null,
+            &[0, 0, 0],
+            &u32b(2),
+            &r(211),
+            &r(210),
+            &tail(6 + id as i32, "Scale", n, "", [0, 0, 0], 201),
+        ])
+    };
+    // By 2, 1 and 0.5 along the axes about (1, 2, 0.5) cm.
+    let axes = [
+        2.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.25, 0.0, 0.0, 0.0, 1.0,
+    ];
+    d.obj(300, SCALE, matrix(1, axes, 2));
+    // By 1.5 alike along every axis.
+    let alike = [
+        1.5, 0.0, 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+    d.obj(400, SCALE, matrix(2, alike, 3));
+    // A sheared basis: no factors.
+    let mut sheared = alike;
+    sheared[1] = 0.5;
+    d.obj(500, SCALE, matrix(3, sheared, 4));
+
+    let (m, b) = d.streams();
+    let v = serde_json::to_value(Design::parse(&m, b).unwrap().dump("x", "Design1")).unwrap();
+    let items = v["timeline"]["items"].as_array().unwrap();
+    for item in &items[2..6] {
+        assert_eq!(item["objectType"], "ScaleFeature", "{item}");
+    }
+    let stored = &items[2]["detail"];
+    assert_eq!(stored["isUniform"], true, "{stored}");
+    assert_eq!(stored["scaleFactor"]["value"], 2.5, "{stored}");
+    assert!(stored["scaleFactor"].get("name").is_none(), "{stored}");
+    let along = &items[3]["detail"];
+    assert_eq!(along["isUniform"], false, "{along}");
+    for (key, value) in [("xScale", 2.0), ("yScale", 1.0), ("zScale", 0.5)] {
+        assert_eq!(along[key]["value"], value, "{along}");
+    }
+    assert_eq!(
+        along["point"]["geometry"]["origin"],
+        json!([1.0, 2.0, 0.5]),
+        "{along}"
+    );
+    let alike = &items[4]["detail"];
+    assert_eq!(alike["isUniform"], true, "{alike}");
+    assert_eq!(alike["scaleFactor"]["value"], 1.5, "{alike}");
+    let sheared = &items[5]["detail"];
+    assert!(sheared.get("isUniform").is_none(), "{sheared}");
+}
+
+// Fillets and chamfers without parameters (mitcad#4375).
+
+/// A fillet (or chamfer, `chamfer`) without parameters: its fixed scalar
+/// lanes `lanes` (`(ordinal, value)`, in the order the item lists their
+/// holders 740, 741, ...), one group (set input 710, selecting `selects`)
+/// of one member (711, recipe `kind`), its set record 730 linking the group
+/// and the holders. The item's detail as the dump gives it.
+fn fixed_dressup_detail(chamfer: bool, lanes: &[(u32, f64)], selects: u32, kind: &str) -> Value {
+    dressup_detail_of(fixed_dressup_doc(chamfer, lanes, selects, kind))
+}
+
+/// The detail of [`fixed_dressup_doc`]'s fillet or chamfer.
+fn dressup_detail_of(d: Doc) -> Value {
+    let (m, b) = d.streams();
+    let v = serde_json::to_value(Design::parse(&m, b).unwrap().dump("x", "Design1")).unwrap();
+    v["timeline"]["items"][2]["detail"].clone()
+}
+
+/// [`fixed_dressup_detail`]'s document: its one group's member is the
+/// input 711 with the recipe 751.
+fn fixed_dressup_doc(chamfer: bool, lanes: &[(u32, f64)], selects: u32, kind: &str) -> Doc {
+    const FILLET: &str = "A07D5F17-68CB-464D-9935-BF68E98A865F";
+    const CHAMFER: &str = "F757D611-217B-4B72-9C41-B617BDCE43DA";
+    const RECIPE: &str = "7ACC2A03-0261-4879-A14A-A93D661A5BDC";
+    const SELECTS: &str = "2DF7DA30-A4E4-4260-AFD1-D9C7154CB44B";
+    let (class, set_class, version) = if chamfer {
+        (CHAMFER, CHAMFER_SET, 2)
+    } else {
+        (FILLET, FILLET_SET, 10)
+    };
+    let mut d = sample();
+    for (g, v) in [
+        (class, 3),
+        (set_class, version),
+        (BODY_INPUT, 1),
+        (FACE_REF, 2),
+        (RECIPE, 1),
+        (SELECTS, 1),
+    ] {
+        d.class(g, ROOT, v);
+    }
+    d.objects.retain(|o| o.0 != 3);
+    d.obj(
+        3,
+        TIMELINE,
+        cat(&[&[0, 0], &r(1), &u32b(3), &r(10), &r(20), &r(700)]),
+    );
+    let holders: Vec<u64> = (0..lanes.len() as u64).map(|k| 740 + k).collect();
+    let leading = if chamfer {
+        cat(&[&u32b(1), &u32b(1), &r(730)])
+    } else {
+        cat(&[&u32b(1), &r(730), &u32b(0), &[1]])
+    };
+    let mut inputs = cat(&[&u32b(2 + holders.len() as u32), &r(710), &r(711)]);
+    for &h in &holders {
+        inputs.extend(r(h));
+    }
+    d.obj(
+        700,
+        class,
+        cat(&[
+            &[0, 0],
+            &leading,
+            &inputs,
+            &tail(9, "Dressup", 1, "", [0, 0, 0], 703),
+        ]),
+    );
+    d.obj(703, HEALTH, vec![0, 0]);
+    d.obj(709, SELECTS, vec![0, 0]);
+    d.obj(
+        710,
+        BODY_INPUT,
+        cat(&[
+            &[0, 0],
+            &u32b(1),
+            &r(711),
+            &[0, 0, 1, 0, 0, 0],
+            &r(709),
+            &u32b(0),
+            &u32b(selects),
+        ]),
+    );
+    d.obj(711, FACE_REF, cat(&[&[0, 0], &r(751)]));
+    let entities: &[(&str, i32)] = if kind == "edge" {
+        &[("3", 301), ("1", 301)]
+    } else {
+        &[("2", 301), ("3", 301), ("4", 301)]
+    };
+    d.obj(751, RECIPE, recipe(kind, entities, &[]));
+    let mut held = Vec::new();
+    for &h in &holders {
+        held.extend(r(h));
+    }
+    let record = if chamfer {
+        cat(&[&[0, 0], &[1, 0, 0], &held, &[0], &u32b(1), &r(710)])
+    } else {
+        cat(&[
+            &[0, 0],
+            &[0, 0, 1, 0, 0, 1, 0, 0],
+            &r(710),
+            &[0; 23],
+            &held,
+            &[0; 12],
+        ])
+    };
+    d.obj(730, set_class, record);
+    for (&h, &(ordinal, value)) in holders.iter().zip(lanes) {
+        d.obj(
+            h,
+            PARAMETER_HOLDER,
+            cat(&[
+                &[1],
+                &u32b(1),
+                &r(700),
+                &u32b(ordinal),
+                &[0],
+                &f64s(&[value]),
+                &[0],
+            ]),
+        );
+    }
+    d
+}
+
+#[test]
+fn fixed_fillet_radius_lanes() {
+    // One lane: a constant radius in centimetres, no parameter.
+    let detail = fixed_dressup_detail(false, &[(0, 0.25)], 8, "edge");
+    let sets = detail["edgeSets"].as_array().expect("sets");
+    assert_eq!(sets.len(), 1, "{detail}");
+    let s = &sets[0];
+    assert_eq!(s["_type"], "ConstantRadiusFilletEdgeSet", "{s}");
+    assert_eq!(s["radius"]["value"], 0.25, "{s}");
+    assert_eq!(s["radius"]["unit"], "mm", "{s}");
+    assert_eq!(s["radius"]["expression"], "2.5 mm", "{s}");
+    assert!(s["radius"].get("name").is_none_or(Value::is_null), "{s}");
+    assert!(s.get("tangencyWeight").is_none_or(Value::is_null), "{s}");
+    assert_eq!(s["edges"][0]["_f3d"]["object_id"], 711, "{s}");
+    // Its options from its set record, by the lanes' holders.
+    assert_eq!(s["continuity"], "TangentSurfaceContinuityType", "{s}");
+    assert_eq!(s["isTangentChain"], true, "{s}");
+    assert_eq!(detail["isRollingBallCorner"], true, "{detail}");
+    // Two lanes, listed against their ordinals: the tangency weight (lane
+    // 0), then the radius (lane 1).
+    let detail = fixed_dressup_detail(false, &[(1, 0.4), (0, 1.0)], 8, "edge");
+    let s = &detail["edgeSets"][0];
+    assert_eq!(s["_type"], "ConstantRadiusFilletEdgeSet", "{s}");
+    assert_eq!(s["tangencyWeight"]["value"], 1.0, "{s}");
+    assert_eq!(s["tangencyWeight"]["unit"], "", "{s}");
+    assert_eq!(s["radius"]["value"], 0.4, "{s}");
+    // A radius that is not positive is no size.
+    let detail = fixed_dressup_detail(false, &[(0, 0.0)], 8, "edge");
+    assert!(detail["edgeSets"].is_null(), "{detail}");
+    // Two lanes of one ordinal: not read.
+    let detail = fixed_dressup_detail(false, &[(0, 1.0), (0, 0.4)], 8, "edge");
+    assert!(detail["edgeSets"].is_null(), "{detail}");
+}
+
+#[test]
+fn fixed_fillet_variable_law() {
+    // A tangency weight, start and end radii, one intermediate radius and
+    // its position.
+    let lanes = [(0, 1.0), (1, 0.1), (2, 0.3), (3, 0.2), (4, 0.5)];
+    let detail = fixed_dressup_detail(false, &lanes, 8, "edge");
+    let s = &detail["edgeSets"][0];
+    assert_eq!(s["_type"], "VariableRadiusFilletEdgeSet", "{s}");
+    assert_eq!(s["tangencyWeight"]["value"], 1.0, "{s}");
+    assert_eq!(s["startRadius"]["value"], 0.1, "{s}");
+    assert_eq!(s["endRadius"]["value"], 0.3, "{s}");
+    assert_eq!(s["midRadii"][0]["value"], 0.2, "{s}");
+    assert_eq!(s["midRadii"][0]["unit"], "mm", "{s}");
+    assert_eq!(s["midPositions"][0]["value"], 0.5, "{s}");
+    assert_eq!(s["midPositions"][0]["unit"], "", "{s}");
+    // A position outside (0, 1): not read.
+    let lanes = [(0, 1.0), (1, 0.1), (2, 0.3), (3, 0.2), (4, 1.5)];
+    let detail = fixed_dressup_detail(false, &lanes, 8, "edge");
+    assert!(detail["edgeSets"].is_null(), "{detail}");
+    // Three lanes: a law without intermediate radii.
+    let detail = fixed_dressup_detail(false, &[(0, 1.0), (1, 0.1), (2, 0.0)], 8, "edge");
+    let s = &detail["edgeSets"][0];
+    assert_eq!(s["_type"], "VariableRadiusFilletEdgeSet", "{s}");
+    assert_eq!(s["endRadius"]["value"], 0.0, "{s}");
+    assert!(s.get("midRadii").is_none_or(Value::is_null), "{s}");
+}
+
+#[test]
+fn fixed_chamfer_distance_lanes() {
+    let detail = fixed_dressup_detail(true, &[(0, 0.1)], 8, "edge");
+    assert_eq!(
+        detail["chamferType"], "EqualDistanceChamferType",
+        "{detail}"
+    );
+    let s = &detail["edgeSets"][0];
+    assert_eq!(s["distance"]["value"], 0.1, "{s}");
+    assert_eq!(s["distance"]["unit"], "mm", "{s}");
+    assert_eq!(s["edges"][0]["_f3d"]["object_id"], 711, "{s}");
+    // The set record's tangent-chain byte, by the lane's holder.
+    assert_eq!(s["isTangentChain"], true, "{s}");
+    // Two lanes: the first face's and the second face's distances.
+    let detail = fixed_dressup_detail(true, &[(1, 0.2), (0, 0.1)], 8, "edge");
+    assert_eq!(detail["chamferType"], "TwoDistancesChamferType", "{detail}");
+    let s = &detail["edgeSets"][0];
+    assert_eq!(s["distanceOne"]["value"], 0.1, "{s}");
+    assert_eq!(s["distanceTwo"]["value"], 0.2, "{s}");
+    // A distance that is not positive: no size.
+    let detail = fixed_dressup_detail(true, &[(0, -0.1)], 8, "edge");
+    assert!(detail["edgeSets"].is_null(), "{detail}");
+}
+
+#[test]
+fn full_round_fillet_group() {
+    // No lanes, one role-4 group of one face: the face the round takes
+    // away, its side edges left to the history step.
+    let detail = fixed_dressup_detail(false, &[], 4, "bounded_face");
+    let s = &detail["edgeSets"][0];
+    assert_eq!(s["_type"], "FullRoundFilletEdgeSet", "{detail}");
+    assert_eq!(s["edges"][0]["kind"], "face", "{s}");
+    assert_eq!(s["edges"][0]["_f3d"]["recipe"], "bounded_face", "{s}");
+    assert!(s.get("radius").is_none_or(Value::is_null), "{s}");
+    assert_eq!(s["continuity"], "TangentSurfaceContinuityType", "{s}");
+    // A role-4 group of an edge is no full round.
+    let detail = fixed_dressup_detail(false, &[], 4, "edge");
+    assert!(detail["edgeSets"].is_null(), "{detail}");
+}
+
+#[test]
+fn fillet_face_group_after_its_edge_group_takes_its_radius() {
+    // mitcad#4375: the edge group (8) with the holders, the face group (16)
+    // of the same selection set after it without: one set of both.
+    let pairs = |v: &[(&str, &str)]| -> Vec<(String, String)> {
+        v.iter()
+            .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+            .collect()
+    };
+    let v = fillet_selection_design([710, 711, 712, 740, 741, 730, 731, 720, 721]);
+    assert_eq!(
+        fillet_selection_kinds(&v),
+        pairs(&[("edge", "edge"), ("edge", "edge"), ("face", "bounded_face")])
+    );
+}
+
+#[test]
+fn fillet_member_that_does_not_decode_keeps_its_group() {
+    // mitcad#4386: the group's one member has a recipe of another kind and
+    // a lineage key (the context GUID in braces): the set has no edges, as
+    // before, and keeps the member for the inputs' pass, marked, with its
+    // key.
+    const RECIPE: &str = "7ACC2A03-0261-4879-A14A-A93D661A5BDC";
+    const ASSET: &str = "0A1B2C3D-0000-4000-8000-00000000000A";
+    const CONTEXT: &str = "0A1B2C3D-0000-4000-8000-00000000000B";
+    let mut d = fixed_dressup_doc(false, &[(0, 0.25)], 8, "vertex");
+    d.objects.retain(|o| o.0 != 711);
+    d.obj(
+        711,
+        FACE_REF,
+        cat(&[
+            &[0, 0],
+            &r(751),
+            &s16(ASSET),
+            &s16(&format!("{{{CONTEXT}}}")),
+        ]),
+    );
+    let detail = dressup_detail_of(d);
+    let s = &detail["edgeSets"][0];
+    assert_eq!(s["_type"], "ConstantRadiusFilletEdgeSet", "{s}");
+    assert!(s.get("edges").is_none_or(Value::is_null), "{s}");
+    let m = &s["_f3d_members"][0]["_f3d"];
+    assert_eq!(m["object_id"], 711, "{s}");
+    assert_eq!(m["undecoded"], true, "{s}");
+    assert_eq!(
+        m["lineage"],
+        serde_json::json!([ASSET.to_lowercase(), CONTEXT.to_lowercase()]),
+        "{s}"
+    );
+    assert!(m.get("program").is_none_or(Value::is_null), "{s}");
+    // An edge recipe whose names do not decode (a count past every
+    // limit): the words after its type are its program.
+    let mut d = fixed_dressup_doc(false, &[(0, 0.25)], 8, "edge");
+    d.objects.retain(|o| o.0 != 751);
+    let program = [-1i32, -1, 2, 0, -1, 1, -1, 2, 7];
+    let words: Vec<u8> = program.iter().flat_map(|w| w.to_le_bytes()).collect();
+    d.obj(
+        751,
+        RECIPE,
+        cat(&[
+            &[0, 0],
+            &u32b(1),
+            &u32b(3),
+            &u32b(u32::MAX),
+            &s8("edge_recipe_data"),
+            &words,
+        ]),
+    );
+    let detail = dressup_detail_of(d);
+    let m = &detail["edgeSets"][0]["_f3d_members"][0]["_f3d"];
+    assert_eq!(m["undecoded"], true, "{detail}");
+    assert_eq!(m["recipe"], "edge", "{detail}");
+    assert_eq!(m["program"], serde_json::json!(program), "{detail}");
+    // A member that decodes is the set's edge, with the words after its
+    // type kept as its program where they are not the standard tail.
+    let detail = fixed_dressup_detail(false, &[(0, 0.25)], 8, "edge");
+    let e = &detail["edgeSets"][0]["edges"][0]["_f3d"];
+    assert!(e.get("undecoded").is_none_or(Value::is_null), "{detail}");
+    assert_eq!(e["program"], serde_json::json!([-1, -1]), "{detail}");
 }

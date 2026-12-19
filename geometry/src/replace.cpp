@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <map>
+#include <new>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -18,6 +20,7 @@
 #include <BRepAlgoAPI_Defeaturing.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
@@ -31,12 +34,15 @@
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
 #include <Geom2d_Curve.hxx>
+#include <GeomAPI_IntCS.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <GeomLib.hxx>
 #include <Geom_BoundedSurface.hxx>
+#include <Geom_ElementarySurface.hxx>
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <Geom_Surface.hxx>
+#include <Geom_TrimmedCurve.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_List.hxx>
 #include <Precision.hxx>
@@ -46,6 +52,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <gp_Cone.hxx>
 #include <gp_Cylinder.hxx>
 #include <gp_Lin.hxx>
@@ -54,8 +61,10 @@
 #include <gp_Torus.hxx>
 #include <gp_Vec.hxx>
 
+#include "face_join.hpp"
 #include "face_select.hpp"
 #include "history.hpp"
+#include "shell_cavity.hpp"
 #include "util.hpp"
 
 namespace mitcad::geometry::detail {
@@ -180,6 +189,180 @@ TopoDS_Face extended(const TopoDS_Face& face, const Bnd_Box& around) {
     return face;
   }
   return *result;
+}
+
+// A continued face that closes round its axis (a cylinder, cone, sphere or
+// torus going once round), in parts with no seam: two halves round the
+// axis, a torus's halves also split round its tube, all on the face's own
+// surface (mitcad#4427: the division of space lost the moved place in the
+// column the continued cone's seam ran through, beside a frustum's top,
+// wherever the seam was turned; on a torus, the piece of a flat beside its
+// seam). The halves part a quarter turn from the side of the axis towards
+// the centre of `others`, at the face's own seam when that is on the axis.
+// Each part lies on a copy of the surface of its own: where two parts meet
+// a whole turn apart in the parameters (the first half's start and the
+// second half's end), the edge the division makes common to both keeps one
+// curve per surface, so on one shared surface it would have one of the two
+// parts' parameters in both, and the other part's wire would not close
+// (mitcad#4427: the half ring's piece on the torus, from u 7.85 to 1.57 in
+// one wire; on the frustum, a whole column of space with no cell). The
+// halves also part away from `keep_off`, the points where the other walls
+// cross the edges of the replaced faces on this wall (wall_crossings): where
+// a quarter turn lies within a degree of one of them, the halves part at the
+// turn of the 32 nearest the quarter turn that lies farthest from them
+// (mitcad#4427: the half ring's pad turned 45 degrees with its corner
+// 0.00002 inside the flat's edge, its sides continued as chords of that edge
+// ending 0.00002 from the quarter turns: there the parts' edge, the chord's
+// plane, the flat and the ring met at one point, and the division left the
+// flat's middle and the -X half with one cell on both sides, so dropped
+// them). None for a face that does not close round.
+std::vector<TopoDS_Face> without_seams(const TopoDS_Face& whole, const Bnd_Box& others,
+                                       const std::vector<gp_Pnt>& keep_off) {
+  TopLoc_Location location;
+  const occ::handle<Geom_Surface> surface = BRep_Tool::Surface(whole, location);
+  const occ::handle<Geom_ElementarySurface> elementary = occ::down_cast<Geom_ElementarySurface>(surface);
+  if (elementary.IsNull() || !surface->IsUPeriodic()) {
+    return {};
+  }
+  double u0 = 0, u1 = 0, v0 = 0, v1 = 0;
+  BRepTools::UVBounds(whole, u0, u1, v0, v1);
+  const double period = surface->UPeriod();
+  if (u1 - u0 < period * (1.0 - 1.0e-9)) {
+    return {};
+  }
+  double start = u0;
+  if (!others.IsVoid()) {
+    double x0 = 0, y0 = 0, z0 = 0, x1 = 0, y1 = 0, z1 = 0;
+    others.Get(x0, y0, z0, x1, y1, z1);
+    // The centre in the surface's own frame (the face's location undone).
+    const gp_Pnt centre = gp_Pnt(0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (z0 + z1))
+                              .Transformed(location.Transformation().Inverted());
+    const gp_Ax3& position = elementary->Position();
+    const gp_Vec to(position.Location(), centre);
+    const double x = to.Dot(gp_Vec(position.XDirection()));
+    const double y = to.Dot(gp_Vec(position.YDirection()));
+    if (std::hypot(x, y) > 1.0e-9 * std::max(1.0, to.Magnitude())) {
+      start = std::atan2(y, x) + 0.25 * period;
+    }
+  }
+  // The angles of `keep_off` round the axis, in the surface's parameter.
+  std::vector<double> angles;
+  {
+    const gp_Ax3& position = elementary->Position();
+    for (const gp_Pnt& point : keep_off) {
+      const gp_Vec to(position.Location(), point.Transformed(location.Transformation().Inverted()));
+      const double x = to.Dot(gp_Vec(position.XDirection()));
+      const double y = to.Dot(gp_Vec(position.YDirection()));
+      if (std::hypot(x, y) > 1.0e-9 * std::max(1.0, to.Magnitude())) {
+        angles.push_back(std::atan2(y, x));
+      }
+    }
+  }
+  // How far the nearer of the halves' two edges (half a turn apart) lies
+  // from the nearest of them.
+  const double half_turn = 0.5 * period;
+  const auto clearance = [&](double at) {
+    double nearest = 0.5 * half_turn;
+    for (double angle : angles) {
+      nearest = std::min(nearest, std::abs(std::remainder(angle - at, half_turn)));
+    }
+    return nearest;
+  };
+  if (clearance(start) < period / 360.0) {
+    const double quarter = start;
+    double best = clearance(start);
+    for (int k = 1; k < 16; ++k) {
+      for (const int side : {1, -1}) {
+        const double at = quarter + side * k * period / 32.0;
+        if (const double clear = clearance(at); clear > best + 1.0e-12) {
+          best = clear;
+          start = at;
+        }
+      }
+    }
+    detail::shell_trace("region: the halves part " + std::to_string((start - quarter) / period * 360.0) +
+                        " degrees from the quarter turn, away from where the other walls cross the faces' edges");
+  }
+  std::vector<std::pair<double, double>> rounds{{v0, v1}};
+  if (surface->IsVPeriodic() && v1 - v0 >= surface->VPeriod() * (1.0 - 1.0e-9)) {
+    const double quarter = 0.25 * surface->VPeriod();
+    rounds = {{v0 + quarter, v0 + 3.0 * quarter}, {v0 + 3.0 * quarter, v0 + 5.0 * quarter}};
+  }
+  std::vector<TopoDS_Face> parts;
+  for (int half = 0; half < 2; ++half) {
+    for (const auto& [va, vb] : rounds) {
+      const occ::handle<Geom_Surface> own = occ::down_cast<Geom_Surface>(surface->Copy());
+      if (own.IsNull()) {
+        return {};
+      }
+      const std::optional<TopoDS_Face> made =
+          face_on(own, start + 0.5 * half * period, start + 0.5 * (half + 1) * period, va, vb, location);
+      if (!made) {
+        return {};
+      }
+      parts.push_back(*made);
+    }
+  }
+  return parts;
+}
+
+// The points the halves of wall `w` part away from (without_seams,
+// mitcad#4427): the ends of the edges the replaced faces (`sources`) share
+// with the neighbours on that wall, and where the other walls' surfaces
+// (`others`) cross those edges. Each of these points is where the division
+// meets three surfaces at once.
+std::vector<gp_Pnt> wall_crossings(const Shape& body, const std::set<int>& sources, const std::vector<int>& neighbours,
+                                   const std::vector<int>& wall_of, int w, const std::vector<TopoDS_Face>& others) {
+  ShapeMap on_wall;
+  for (std::size_t i = 0; i < neighbours.size(); ++i) {
+    if (wall_of[i] == w) {
+      TopExp::MapShapes(body.face(neighbours[i]), TopAbs_EDGE, on_wall);
+    }
+  }
+  std::vector<gp_Pnt> points;
+  ShapeMap seen;
+  for (int f : sources) {
+    for (TopExp_Explorer it(body.face(f), TopAbs_EDGE); it.More(); it.Next()) {
+      const TopoDS_Edge& edge = TopoDS::Edge(it.Current());
+      if (!on_wall.Contains(edge) || seen.Contains(edge) || BRep_Tool::Degenerated(edge)) {
+        continue;
+      }
+      seen.Add(edge);
+      TopoDS_Vertex a;
+      TopoDS_Vertex b;
+      TopExp::Vertices(edge, a, b);
+      for (const TopoDS_Vertex& end : {a, b}) {
+        if (!end.IsNull()) {
+          points.push_back(BRep_Tool::Pnt(end));
+        }
+      }
+      double first = 0.0;
+      double last = 0.0;
+      const occ::handle<Geom_Curve> curve = BRep_Tool::Curve(edge, first, last);
+      if (curve.IsNull() || !(last > first)) {
+        continue;
+      }
+      const occ::handle<Geom_Curve> trimmed = new Geom_TrimmedCurve(curve, first, last);
+      for (const TopoDS_Face& other : others) {
+        const occ::handle<Geom_Surface> surface = BRep_Tool::Surface(other);
+        if (surface.IsNull()) {
+          continue;
+        }
+        try {
+          GeomAPI_IntCS crossing(trimmed, surface);
+          if (!crossing.IsDone()) {
+            continue;
+          }
+          for (int k = 1; k <= crossing.NbPoints(); ++k) {
+            points.push_back(crossing.Point(k));
+          }
+        } catch (const Standard_Failure&) {
+          // No crossings known for this pair: the halves part as before.
+        }
+      }
+    }
+  }
+  return points;
 }
 
 // True for the surfaces whose faces the boolean operations' merge joins by
@@ -337,10 +520,11 @@ double inside_share(const Shape& body, const TopoDS_Shape& cell, double cell_vol
 }
 
 // The shape with the cells added (fuse) or removed (cut), names carried;
-// the coincident faces merge.
+// with `merge` the coincident faces merge (OCCT's SimplifyResult).
 ShapePtr apply(BRepAlgoAPI_BooleanOperation&& operation, const Shape& shape,
                const std::vector<ShapePtr>& cells,
-               const char* failure = "the body could not be joined with the region up to the target") {
+               const char* failure = "the body could not be joined with the region up to the target",
+               bool merge = true) {
   // On a copy of the shape and the cells, which share its faces, as a
   // boolean operation (boolean.cpp): the face merge writes into the
   // sub-shapes the boolean kept, and the shape may be the body itself.
@@ -362,7 +546,9 @@ ShapePtr apply(BRepAlgoAPI_BooleanOperation&& operation, const Shape& shape,
   if (!operation.IsDone() || operation.HasErrors()) {
     throw std::runtime_error(failure);
   }
-  operation.SimplifyResult();
+  if (merge) {
+    operation.SimplifyResult();
+  }
   FaceNamer namer(operation.Shape());
   namer.carry(operation, shape, copy);
   for (const ShapePtr& cell : cells) {
@@ -600,6 +786,235 @@ TopoDS_Shape trimmed_behind(const TopoDS_Shape& cell, const std::vector<Behind>&
   return compound;
 }
 
+// The levels of the replaced faces along the target plane's normal, from
+// the target plane, with the target's own (zero): the lowest and the
+// highest. None unless every replaced face is planar and parallel to the
+// target (faces moved along their normal, mitcad#4427).
+std::optional<std::pair<double, double>> source_levels(const Shape& body, const std::set<int>& sources,
+                                                       const gp_Pln& target) {
+  const gp_Dir normal = target.Axis().Direction();
+  double low = 0.0;
+  double high = 0.0;
+  for (int f : sources) {
+    const std::optional<gp_Pln> plane = face_plane(body.face(f));
+    if (!plane || !plane->Axis().Direction().IsParallel(normal, 1.0e-9)) {
+      return std::nullopt;
+    }
+    const double level = gp_Vec(target.Location(), plane->Location()).Dot(gp_Vec(normal));
+    low = std::min(low, level);
+    high = std::max(high, level);
+  }
+  return std::make_pair(low, high);
+}
+
+// True when the cell lies between the levels along the target plane's
+// normal (source_levels), its curved faces included.
+bool between_levels(const TopoDS_Shape& cell, const gp_Pln& target, const std::pair<double, double>& levels) {
+  gp_Trsf local;
+  local.SetTransformation(target.Position());
+  Bnd_Box box;
+  BRepBndLib::AddOptimal(BRepBuilderAPI_Transform(cell, local, true).Shape(), box, false, false);
+  if (box.IsVoid()) {
+    return false;
+  }
+  double x0 = 0, y0 = 0, z0 = 0, x1 = 0, y1 = 0, z1 = 0;
+  box.Get(x0, y0, z0, x1, y1, z1);
+  const double tolerance = 1.0e-3 * (levels.second - levels.first) + Precision::Confusion();
+  return z0 >= levels.first - tolerance && z1 <= levels.second + tolerance;
+}
+
+// True when the cell runs on past the target, on its side away from the
+// faces (source_levels, the faces all on one side of the target).
+bool past_target(const TopoDS_Shape& cell, const gp_Pln& target, const std::pair<double, double>& levels) {
+  gp_Trsf local;
+  local.SetTransformation(target.Position());
+  Bnd_Box box;
+  BRepBndLib::AddOptimal(BRepBuilderAPI_Transform(cell, local, true).Shape(), box, false, false);
+  if (box.IsVoid()) {
+    return false;
+  }
+  double x0 = 0, y0 = 0, z0 = 0, x1 = 0, y1 = 0, z1 = 0;
+  box.Get(x0, y0, z0, x1, y1, z1);
+  const double tolerance = 1.0e-3 * (levels.second - levels.first) + Precision::Confusion();
+  return levels.first < 0.0 ? z1 > tolerance : z0 < -tolerance;
+}
+
+// The shape's bounding box as text, for the trace (nothing without it).
+std::string box_text(const TopoDS_Shape& shape) {
+  if (!shell_tracing()) {
+    return {};
+  }
+  Bnd_Box box;
+  BRepBndLib::AddOptimal(shape, box, false, false);
+  if (box.IsVoid()) {
+    return "an empty box";
+  }
+  double x0 = 0, y0 = 0, z0 = 0, x1 = 0, y1 = 0, z1 = 0;
+  box.Get(x0, y0, z0, x1, y1, z1);
+  char text[200];
+  std::snprintf(text, sizeof text, "x %.6f..%.6f y %.6f..%.6f z %.6f..%.6f", x0, x1, y0, y1, z0, z1);
+  return text;
+}
+
+double face_area(const TopoDS_Shape& face) {
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(face, props);
+  return std::abs(props.Mass());
+}
+
+// With the shell trace on: what the checker finds wrong in `shape` after
+// `step`, the face it is about with its surface type, area, box and every
+// edge's ends in that face's parameters (an end that does not meet the
+// next edge's start is where its wire is open), mitcad#4427.
+void trace_validity(const std::string& step, const TopoDS_Shape& shape) {
+  if (!detail::shell_tracing()) {
+    return;
+  }
+  const std::optional<CheckFinding> finding = check_finding(shape);
+  if (!finding) {
+    detail::shell_trace("region: " + step + " is valid");
+    return;
+  }
+  detail::shell_trace("region: " + step + " is invalid" + finding->text);
+  // The edges of a shell in more than two of its faces (mitcad#4427: the
+  // half ring's shell with such an edge), with their faces' surface types.
+  int shown = 0;
+  for (TopExp_Explorer s(shape, TopAbs_SHELL); s.More() && shown < 8; s.Next()) {
+    NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> faces_of;
+    TopExp::MapShapesAndAncestors(s.Current(), TopAbs_EDGE, TopAbs_FACE, faces_of);
+    for (int e = 1; e <= faces_of.Extent() && shown < 8; ++e) {
+      const NCollection_List<TopoDS_Shape>& faces = faces_of(e);
+      if (faces.Extent() <= 2 || BRep_Tool::Degenerated(TopoDS::Edge(faces_of.FindKey(e)))) {
+        continue;
+      }
+      ++shown;
+      std::string types;
+      for (const TopoDS_Shape& f : faces) {
+        types += " " + std::to_string(static_cast<int>(BRepAdaptor_Surface(TopoDS::Face(f), false).GetType()));
+      }
+      detail::shell_trace("region: an edge in " + std::to_string(faces.Extent()) + " faces (surface types" + types +
+                          "), tolerance " + std::to_string(BRep_Tool::Tolerance(TopoDS::Edge(faces_of.FindKey(e)))) +
+                          ", " + box_text(faces_of.FindKey(e)));
+    }
+  }
+  const TopoDS_Shape face_shape = finding->face();
+  if (face_shape.IsNull()) {
+    return;
+  }
+  const TopoDS_Face face = TopoDS::Face(face_shape);
+  const BRepAdaptor_Surface surface(face, false);
+  double u0 = 0, u1 = 0, v0 = 0, v1 = 0;
+  BRepTools::UVBounds(face, u0, u1, v0, v1);
+  char text[256];
+  std::snprintf(text, sizeof text, "region: its face: surface type %d, u %.6f..%.6f, v %.6f..%.6f, area %.6f mm2, ",
+                static_cast<int>(surface.GetType()), u0, u1, v0, v1, face_area(face));
+  detail::shell_trace(text + box_text(face));
+  for (TopExp_Explorer w(face, TopAbs_WIRE); w.More(); w.Next()) {
+    detail::shell_trace("region: a wire");
+    for (TopExp_Explorer e(w.Current(), TopAbs_EDGE); e.More(); e.Next()) {
+      const TopoDS_Edge edge = TopoDS::Edge(e.Current());
+      double first = 0, last = 0;
+      const occ::handle<Geom2d_Curve> curve = BRep_Tool::CurveOnSurface(edge, face, first, last);
+      if (curve.IsNull()) {
+        detail::shell_trace("region:   an edge with no curve on the face, " + box_text(edge));
+        continue;
+      }
+      const bool forward = edge.Orientation() != TopAbs_REVERSED;
+      const gp_Pnt2d a = curve->Value(forward ? first : last);
+      const gp_Pnt2d b = curve->Value(forward ? last : first);
+      std::snprintf(text, sizeof text, "region:   edge (%.6f, %.6f) -> (%.6f, %.6f)%s%s, ", a.X(), a.Y(), b.X(),
+                    b.Y(), BRep_Tool::IsClosed(edge, face) ? " seam" : "",
+                    BRep_Tool::Degenerated(edge) ? " degenerate" : "");
+      detail::shell_trace(text + box_text(edge));
+    }
+  }
+}
+
+// The part of a cell of the second division that runs on past the target
+// (mitcad#4427: its piece of the target lost in the division, the plane
+// past the target closing it): the cell split by the target plane, the
+// pieces that hold a piece of the replaced faces (`source_images`). Their
+// faces on the target are added to `target_images`, those on the walls to
+// `wall_images`. None when the target does not divide the cell.
+std::optional<TopoDS_Shape> split_at_target(const TopoDS_Shape& cell, const gp_Pln& target,
+                                            const ShapeMap& source_images, ShapeMap& target_images,
+                                            std::vector<ShapeMap>& wall_images) {
+  Bnd_Box around = box_of(cell);
+  around.Enlarge(0.25 * std::max(1.0, diagonal(around)));
+  const TopoDS_Face cut = plane_face(target, around);
+  BRepAlgoAPI_Splitter splitter;
+  NCollection_List<TopoDS_Shape> arguments;
+  arguments.Append(cell);
+  NCollection_List<TopoDS_Shape> tools;
+  tools.Append(cut);
+  splitter.SetArguments(arguments);
+  splitter.SetTools(tools);
+  splitter.SetNonDestructive(true);
+  splitter.SetRunParallel(false);
+  detail::build(splitter);
+  if (!splitter.IsDone() || splitter.HasErrors()) {
+    detail::shell_trace("region: the split at the target failed");
+    return std::nullopt;
+  }
+  ShapeMap touching;
+  for (TopExp_Explorer f(cell, TopAbs_FACE); f.More(); f.Next()) {
+    if (source_images.Contains(f.Current())) {
+      for (const TopoDS_Shape& image : images_in(splitter, f.Current())) {
+        touching.Add(image);
+      }
+    }
+  }
+  int pieces = 0;
+  std::vector<TopoDS_Shape> kept;
+  for (TopExp_Explorer it(splitter.Shape(), TopAbs_SOLID); it.More(); it.Next()) {
+    ++pieces;
+    for (TopExp_Explorer f(it.Current(), TopAbs_FACE); f.More(); f.Next()) {
+      if (touching.Contains(f.Current())) {
+        kept.push_back(it.Current());
+        break;
+      }
+    }
+  }
+  if (kept.empty() || static_cast<int>(kept.size()) == pieces) {
+    detail::shell_trace("region: the target divides the cell into " + std::to_string(pieces) + " part(s), " +
+                        std::to_string(kept.size()) + " of them at the faces");
+    return std::nullopt;
+  }
+  ShapeMap kept_faces;
+  for (const TopoDS_Shape& piece : kept) {
+    TopExp::MapShapes(piece, TopAbs_FACE, kept_faces);
+  }
+  // The names' maps follow the faces into the pieces.
+  for (TopExp_Explorer f(cell, TopAbs_FACE); f.More(); f.Next()) {
+    for (ShapeMap& images : wall_images) {
+      if (images.Contains(f.Current())) {
+        for (const TopoDS_Shape& image : images_in(splitter, f.Current())) {
+          images.Add(image);
+        }
+        break;
+      }
+    }
+  }
+  // The pieces' faces on the target: the plane's pieces inside the cell
+  // (no replaced face or wall lies on it).
+  for (int i = 1; i <= kept_faces.Extent(); ++i) {
+    const TopoDS_Face& face = TopoDS::Face(kept_faces(i));
+    if (!touching.Contains(face) && lies_on(face, cut)) {
+      target_images.Add(face);
+    }
+  }
+  if (kept.size() == 1) {
+    return kept.front();
+  }
+  BRep_Builder builder;
+  TopoDS_Compound compound;
+  builder.MakeCompound(compound);
+  for (const TopoDS_Shape& piece : kept) {
+    builder.Add(compound, piece);
+  }
+  return TopoDS_Shape(compound);
+}
+
 } // namespace
 
 ShapePtr replace_by_slab(const Shape& body, const std::vector<int>& faces, const Tool& target,
@@ -729,41 +1144,202 @@ ShapePtr replace_by_slab(const Shape& body, const std::vector<int>& faces, const
     }
   }
 
-  // The cells the faces, the walls and the target divide space into.
-  BOPAlgo_MakerVolume maker;
-  for (int f : sources) {
-    maker.AddArgument(body.face(f));
-  }
-  for (const Wall& wall : walls) {
-    maker.AddArgument(wall.face);
-  }
-  for (const TopoDS_Shape& face : target_faces) {
-    maker.AddArgument(face);
-  }
-  maker.SetRunParallel(false);
-  maker.SetNonDestructive(true);
-  maker.SetAvoidInternalShapes(true);
-  maker.SetIntersect(true);
-  detail::interruptible([&](const Message_ProgressRange& range) { maker.Perform(range); });
-  if (maker.HasErrors()) {
-    throw std::runtime_error("the target and the neighbouring faces do not close a region");
-  }
-  ShapeMap source_images;
-  for (int f : sources) {
-    for (const TopoDS_Shape& image : images_in(maker, body.face(f))) {
-      source_images.Add(image);
+  // Planar faces moved along their normal: the levels between which a cell
+  // the walls close before the target lies (mitcad#4427).
+  const std::optional<std::pair<double, double>> slab_levels =
+      target.kind == Tool::Kind::Plane ? source_levels(body, sources, target.plane) : std::nullopt;
+
+  // The cells the faces, the walls and the target divide space into. The
+  // second division (mitcad#4427) is made where the first one lost pieces
+  // of the faces or of the target (planar faces moved along their normal,
+  // all on one side of the target): the target is built larger than the
+  // walls, so that no line where it meets a wall ends where the wall ends,
+  // and a plane past the target (`cap`) closes every column between the
+  // levels, so that a column whose piece of the target the division lost is
+  // still a cell, split at the target afterwards (split_at_target).
+  struct Division {
+    TopoDS_Shape cells;
+    ShapeMap source_images;
+    ShapeMap target_images;
+    ShapeMap cap_images;
+    std::vector<ShapeMap> wall_images;
+    bool second = false;
+  };
+  const auto divide = [&](bool second) {
+    Division division;
+    division.second = second;
+    std::vector<TopoDS_Shape> targets = target_faces;
+    std::optional<TopoDS_Face> cap;
+    if (second) {
+      Bnd_Box larger = around;
+      larger.Enlarge(0.5 * std::max(1.0, diagonal(around)));
+      targets = {plane_face(target.plane, larger)};
+      // Past the target, on the side away from the faces, half the faces'
+      // reach from it.
+      const gp_Dir normal = target.plane.Axis().Direction();
+      const double reach = slab_levels->second - slab_levels->first;
+      const double past = slab_levels->first < 0.0 ? 0.5 * reach : -0.5 * reach;
+      cap = plane_face(target.plane.Translated(gp_Vec(normal) * past), larger);
+    }
+    // The walls; in the second division a wall that closes round its axis
+    // is given in parts with no seam (without_seams): the division lost the
+    // target in the column the seam ran through.
+    std::vector<std::vector<TopoDS_Face>> wall_faces;
+    for (std::size_t w = 0; w < walls.size(); ++w) {
+      wall_faces.push_back({walls[w].face});
+      if (!second) {
+        continue;
+      }
+      Bnd_Box others;
+      for (std::size_t i = 0; i < neighbours.size(); ++i) {
+        if (wall_of[i] != static_cast<int>(w)) {
+          others.Add(box_of(body.face(neighbours[i])));
+        }
+      }
+      std::vector<TopoDS_Face> other_walls;
+      for (std::size_t o = 0; o < walls.size(); ++o) {
+        if (o != w) {
+          other_walls.push_back(walls[o].face);
+        }
+      }
+      const std::vector<gp_Pnt> crossings =
+          wall_crossings(body, sources, neighbours, wall_of, static_cast<int>(w), other_walls);
+      std::vector<TopoDS_Face> parts = without_seams(walls[w].face, others, crossings);
+      if (!parts.empty()) {
+        detail::shell_trace("region: wall " + std::to_string(w) + " in " + std::to_string(parts.size()) +
+                            " parts with no seam");
+        wall_faces.back() = std::move(parts);
+      }
+    }
+    BOPAlgo_MakerVolume maker;
+    for (int f : sources) {
+      maker.AddArgument(body.face(f));
+    }
+    for (const std::vector<TopoDS_Face>& faces : wall_faces) {
+      for (const TopoDS_Face& face : faces) {
+        maker.AddArgument(face);
+      }
+    }
+    for (const TopoDS_Shape& face : targets) {
+      maker.AddArgument(face);
+    }
+    if (cap) {
+      maker.AddArgument(*cap);
+    }
+    maker.SetRunParallel(false);
+    maker.SetNonDestructive(true);
+    maker.SetAvoidInternalShapes(true);
+    maker.SetIntersect(true);
+    detail::interruptible([&](const Message_ProgressRange& range) { maker.Perform(range); });
+    if (maker.HasErrors()) {
+      throw std::runtime_error("the target and the neighbouring faces do not close a region");
+    }
+    division.cells = maker.Shape();
+    for (int f : sources) {
+      for (const TopoDS_Shape& image : images_in(maker, body.face(f))) {
+        division.source_images.Add(image);
+      }
+    }
+    for (const TopoDS_Shape& face : targets) {
+      for (const TopoDS_Shape& image : images_in(maker, face)) {
+        division.target_images.Add(image);
+      }
+    }
+    if (cap) {
+      for (const TopoDS_Shape& image : images_in(maker, *cap)) {
+        division.cap_images.Add(image);
+      }
+    }
+    division.wall_images.resize(walls.size());
+    for (std::size_t w = 0; w < walls.size(); ++w) {
+      for (const TopoDS_Face& face : wall_faces[w]) {
+        for (const TopoDS_Shape& image : images_in(maker, face)) {
+          division.wall_images[w].Add(image);
+        }
+      }
+    }
+    return division;
+  };
+  Division division = divide(false);
+  // The first division lost pieces (mitcad#4427: the line where a pad's side
+  // meets the target missing between the pad's other side and the cone, the
+  // two-pad frustum's top): pieces of the faces in no cell (less area than
+  // the faces), or a cell of a piece that runs on past the target without
+  // meeting it.
+  if (slab_levels && !(slab_levels->first < 0.0 && slab_levels->second > 0.0)) {
+    double faces_area = 0.0;
+    for (int f : sources) {
+      faces_area += face_area(body.face(f));
+    }
+    double pieces_area = 0.0;
+    for (int s = 1; s <= division.source_images.Extent(); ++s) {
+      pieces_area += face_area(division.source_images(s));
+    }
+    bool lost = pieces_area < faces_area * (1.0 - 1.0e-6);
+    for (TopExp_Explorer it(division.cells, TopAbs_SOLID); it.More() && !lost; it.Next()) {
+      bool meets = false;
+      bool holds = false;
+      for (TopExp_Explorer f(it.Current(), TopAbs_FACE); f.More(); f.Next()) {
+        meets = meets || division.target_images.Contains(f.Current());
+        holds = holds || division.source_images.Contains(f.Current());
+      }
+      lost = holds && !meets && past_target(it.Current(), target.plane, *slab_levels);
+    }
+    if (lost) {
+      detail::shell_trace("region: the division lost pieces of the faces or of the target (faces " +
+                          std::to_string(faces_area) + ", pieces " + std::to_string(pieces_area) +
+                          " mm2); divided again with the target larger and a plane past it");
+      division = divide(true);
+      // With MITCAD_SHELL_TRACE: whether the second division kept every
+      // piece of the faces (mitcad#4427: the half ring's flat lost the half
+      // of it beyond the wall's first part).
+      if (detail::shell_tracing()) {
+        double second_area = 0.0;
+        for (int s = 1; s <= division.source_images.Extent(); ++s) {
+          second_area += face_area(division.source_images(s));
+        }
+        detail::shell_trace("region: the second division's pieces of the faces, " + std::to_string(second_area) +
+                            " of " + std::to_string(faces_area) + " mm2");
+      }
     }
   }
-  ShapeMap target_images;
-  for (const TopoDS_Shape& face : target_faces) {
-    for (const TopoDS_Shape& image : images_in(maker, face)) {
-      target_images.Add(image);
+  ShapeMap& source_images = division.source_images;
+  ShapeMap& target_images = division.target_images;
+  std::vector<ShapeMap>& wall_images = division.wall_images;
+  // With MITCAD_SHELL_TRACE (mitcad#4427): the walls, the pieces of the
+  // faces and every cell, to find the first cell that is not what the
+  // geometry gives.
+  if (detail::shell_tracing()) {
+    for (std::size_t w = 0; w < walls.size(); ++w) {
+      const GeomAbs_SurfaceType type = BRepAdaptor_Surface(walls[w].face, false).GetType();
+      detail::shell_trace("region: wall " + std::to_string(w) + " (" +
+                          (walls[w].names.empty() ? std::string("unnamed") : walls[w].names.front()) +
+                          ", surface type " + std::to_string(static_cast<int>(type)) + "), " +
+                          std::to_string(wall_images[w].Extent()) + " piece(s), " + box_text(walls[w].face));
     }
-  }
-  std::vector<ShapeMap> wall_images(walls.size());
-  for (std::size_t w = 0; w < walls.size(); ++w) {
-    for (const TopoDS_Shape& image : images_in(maker, walls[w].face)) {
-      wall_images[w].Add(image);
+    for (int s = 1; s <= source_images.Extent(); ++s) {
+      detail::shell_trace("region: piece " + std::to_string(s) + " of the faces, " + box_text(source_images(s)));
+    }
+    int solids = 0;
+    for (TopExp_Explorer it(division.cells, TopAbs_SOLID); it.More(); it.Next()) {
+      int on_target = 0;
+      int on_walls = 0;
+      int on_cap = 0;
+      std::string pieces;
+      for (TopExp_Explorer f(it.Current(), TopAbs_FACE); f.More(); f.Next()) {
+        on_target += target_images.Contains(f.Current()) ? 1 : 0;
+        on_cap += division.cap_images.Contains(f.Current()) ? 1 : 0;
+        for (const ShapeMap& images : wall_images) {
+          on_walls += images.Contains(f.Current()) ? 1 : 0;
+        }
+        if (const int s = source_images.FindIndex(f.Current()); s > 0) {
+          pieces += " " + std::to_string(s);
+        }
+      }
+      detail::shell_trace("region: cell " + std::to_string(++solids) + ": " + std::to_string(on_target) +
+                          " face(s) on the target, " + std::to_string(on_cap) + " on the plane past it, " +
+                          std::to_string(on_walls) + " on the walls, pieces [" + pieces + " ], " +
+                          box_text(it.Current()));
     }
   }
 
@@ -780,6 +1356,7 @@ ShapePtr replace_by_slab(const Shape& body, const std::vector<int>& faces, const
     double share = 0.0;       // of its volume inside the body
     bool inside = false;
     bool through = false;     // removed, reaching past the other faces
+    bool closed = false;      // closed by the walls before the target
     std::vector<int> sources; // indices into source_images
   };
   std::vector<Cell> cells;
@@ -793,7 +1370,7 @@ ShapePtr replace_by_slab(const Shape& body, const std::vector<int>& faces, const
       throw std::runtime_error("the region the faces sweep does not lie wholly inside or wholly outside the body");
     }
   };
-  for (TopExp_Explorer it(maker.Shape(), TopAbs_SOLID); it.More(); it.Next()) {
+  for (TopExp_Explorer it(division.cells, TopAbs_SOLID); it.More(); it.Next()) {
     Cell cell;
     cell.solid = it.Current();
     bool meets_target = false;
@@ -804,11 +1381,69 @@ ShapePtr replace_by_slab(const Shape& body, const std::vector<int>& faces, const
         cell.sources.push_back(s);
       }
     }
-    if (!meets_target || cell.sources.empty()) {
+    if (cell.sources.empty()) {
+      continue;
+    }
+    // The second division (mitcad#4427): a cell of pieces of the faces that
+    // runs on past the target (its piece of the target lost, closed by the
+    // plane past it) is split where the target cuts it; its part at the
+    // pieces is the cell.
+    if (division.second && past_target(cell.solid, target.plane, *slab_levels)) {
+      const std::optional<TopoDS_Shape> part =
+          split_at_target(cell.solid, target.plane, source_images, target_images, wall_images);
+      if (part && between_levels(*part, target.plane, *slab_levels)) {
+        detail::shell_trace("region: a cell past the target split at it, " + box_text(*part));
+        cell.solid = *part;
+        meets_target = true;
+      } else {
+        detail::shell_trace("region: a cell past the target could not be split at it, " + box_text(cell.solid));
+      }
+    }
+    if (!meets_target) {
+      // Closed by the walls before the target (mitcad#4427): planar faces
+      // moved along their normal over a surface that narrows that way (a
+      // cone frustum's top moved up, a pad near its edge) end where the
+      // walls meet; the piece of a face between the pad's sides and the
+      // edge vanishes there, and the pad's sides run on to the cone. Such
+      // a cell between the faces' level and the target's is swept as the
+      // others are, when it lies wholly on one side of the body's surface;
+      // any other cell that misses the target is no region of the move.
+      // With MITCAD_SHELL_TRACE: why such a cell is left out.
+      if (!slab_levels || !between_levels(cell.solid, target.plane, *slab_levels)) {
+        if (detail::shell_tracing()) {
+          detail::shell_trace(std::string(slab_levels ? "region: a cell short of the target reaches past the faces' "
+                                                        "levels "
+                                                      : "region: a cell short of the target, the faces not "
+                                                        "parallel to it ") +
+                              std::to_string(slab_levels ? slab_levels->first : 0.0) + ".." +
+                              std::to_string(slab_levels ? slab_levels->second : 0.0) + " from the target, " +
+                              std::to_string(cell.sources.size()) + " piece(s), " + box_text(cell.solid));
+        }
+        continue;
+      }
+      cell.volume = precise_volume(cell.solid);
+      const std::optional<double> inside = cell.volume > 0.0 ? volume_inside(body, cell.solid, true) : std::nullopt;
+      if (!inside) {
+        detail::shell_trace("region: a cell short of the target of volume " + std::to_string(cell.volume) +
+                            " could not be measured against the body");
+        continue;
+      }
+      cell.share = *inside / cell.volume;
+      if (detail::shell_tracing()) {
+        detail::shell_trace("region: a cell short of the target of volume " + std::to_string(cell.volume) +
+                            ", share inside the body " + std::to_string(cell.share) + ", " + box_text(cell.solid));
+      }
+      if (cell.share > kMixed && cell.share < 1.0 - kMixed) {
+        continue;
+      }
+      cell.closed = true;
+      cell.inside = cell.share >= 0.5;
+      cells.push_back(cell);
       continue;
     }
     cell.volume = whole_cells ? precise_volume(cell.solid) : volume_of(cell.solid);
     if (!(cell.volume > 0.0)) {
+      detail::shell_trace("region: a cell at the target has no volume, " + box_text(cell.solid));
       continue;
     }
     double share = 0.0;
@@ -824,24 +1459,33 @@ ShapePtr replace_by_slab(const Shape& body, const std::vector<int>& faces, const
       // Through the body's surface elsewhere: the target lies past the
       // body's other faces there.
       if (!on_material_side(body, cell.solid, source_images)) {
+        detail::shell_trace("region: a cell at the target passes through the body, share " + std::to_string(share) +
+                            ", " + box_text(cell.solid));
         through = true;
         continue;
       }
       cell.through = true;
     }
     cell.inside = cell.through || share >= 0.5;
+    if (detail::shell_tracing()) {
+      detail::shell_trace("region: a cell at the target of volume " + std::to_string(cell.volume) + ", share " +
+                          std::to_string(share) + ", " + std::to_string(cell.sources.size()) + " piece(s), " +
+                          box_text(cell.solid));
+    }
     cells.push_back(cell);
   }
   // A face piece between the target on both sides moves to the nearer
   // one: of two cells at a piece, the smaller; through the body only when
-  // no cell on either side stays within it.
+  // no cell on either side stays within it; a cell the walls close before
+  // the target only for a piece that has no cell at the target.
   std::vector<bool> kept(cells.size(), false);
+  const auto tier = [](const Cell& cell) { return cell.closed ? 2 : cell.through ? 1 : 0; };
   for (int s = 1; s <= source_images.Extent(); ++s) {
     int best = -1;
-    for (const bool through_cells : {false, true}) {
+    for (const int rank : {0, 1, 2}) {
       for (std::size_t c = 0; c < cells.size(); ++c) {
         const auto& own = cells[c].sources;
-        if (cells[c].through == through_cells && std::find(own.begin(), own.end(), s) != own.end() &&
+        if (tier(cells[c]) == rank && std::find(own.begin(), own.end(), s) != own.end() &&
             (best < 0 || cells[c].volume < cells[static_cast<std::size_t>(best)].volume)) {
           best = static_cast<int>(c);
         }
@@ -852,6 +1496,8 @@ ShapePtr replace_by_slab(const Shape& body, const std::vector<int>& faces, const
     }
     if (best >= 0) {
       kept[static_cast<std::size_t>(best)] = true;
+    } else {
+      detail::shell_trace("region: a piece of the faces has no cell, " + box_text(source_images(s)));
     }
   }
   if (whole_cells) {
@@ -923,6 +1569,8 @@ ShapePtr replace_by_slab(const Shape& body, const std::vector<int>& faces, const
     }
     const ShapePtr cell = std::make_shared<Shape>(cells[c].solid, named);
     (cells[c].inside ? removed : added).push_back(cell);
+    trace_validity(std::string("the cell to ") + (cells[c].inside ? "remove " : "add ") + box_text(cells[c].solid),
+                   cells[c].solid);
   }
   if (added.empty() && removed.empty()) {
     throw std::runtime_error(through ? "the target passes beyond the other faces of the body"
@@ -930,11 +1578,58 @@ ShapePtr replace_by_slab(const Shape& body, const std::vector<int>& faces, const
   }
 
   ShapePtr result = moves.empty() ? std::make_shared<Shape>(body) : on_surfaces(body, moves);
-  if (!added.empty()) {
-    result = apply(BRepAlgoAPI_Fuse(), *result, added);
-  }
-  if (!removed.empty()) {
-    result = apply(BRepAlgoAPI_Cut(), *result, removed);
+  trace_validity("the body before the cells", result->occt());
+  // The cells added and removed, the coincident faces merged after each
+  // boolean (SimplifyResult). Where the merge breaks the body, the booleans
+  // are made again without it, and the faces on one plane, cylinder, cone,
+  // sphere or torus are joined afterwards (join_same_surfaces, as boolean()
+  // does where the merge breaks a result; mitcad#4427: the half ring's
+  // cells lie on copies of the ring's surface, each half of the ring a copy
+  // of its own (without_seams); OCCT's merge joined the ring's half above
+  // the flat with the cells' strips below it into faces that shared the
+  // ring's equators and seam three and four times, an invalid shell). The
+  // second result is taken where it is valid.
+  const auto with_cells = [&](const ShapePtr& start, bool merge) {
+    ShapePtr made = start;
+    const std::string how = merge ? "" : " without the merge";
+    if (!added.empty()) {
+      made = apply(BRepAlgoAPI_Fuse(), *made, added, "the body could not be joined with the region up to the target",
+                   merge);
+      trace_validity("the body with the cells added" + how, made->occt());
+    }
+    if (!removed.empty()) {
+      made = apply(BRepAlgoAPI_Cut(), *made, removed, "the body could not be joined with the region up to the target",
+                   merge);
+      trace_validity("the body with the cells removed" + how, made->occt());
+    }
+    if (!merge) {
+      // The faces joined where that keeps the body valid; else they stay
+      // as the booleans left them (the same geometry, in more faces).
+      const ShapePtr joined = join_same_surfaces(made);
+      trace_validity("the body with its faces on one surface joined", joined->occt());
+      if (!check_finding(joined->occt()) || check_finding(made->occt())) {
+        made = joined;
+      }
+    }
+    return made;
+  };
+  {
+    const ShapePtr start = result;
+    result = with_cells(start, true);
+    if (check_finding(result->occt())) {
+      try {
+        const ShapePtr again = with_cells(start, false);
+        if (!check_finding(again->occt())) {
+          result = again;
+        }
+      } catch (const Cancelled&) {
+        throw;
+      } catch (const std::bad_alloc&) {
+        throw;
+      } catch (const std::exception& error) {
+        detail::shell_trace(std::string("region: the cells without the merge failed: ") + error.what());
+      }
+    }
   }
   FaceNamer namer(result->occt());
   for (int i = 0; i < result->face_count(); ++i) {
@@ -949,6 +1644,10 @@ ShapePtr replace_by_slab(const Shape& body, const std::vector<int>& faces, const
     for (const std::string& old : body.face_names(f)) {
       for (int i = 0; i < result->face_count(); ++i) {
         if (face_matches(result->face_names(i), old)) {
+          if (detail::shell_tracing()) {
+            detail::shell_trace("region: a part of " + old + " stays, area " +
+                                std::to_string(face_area(result->face(i))) + " mm2, " + box_text(result->face(i)));
+          }
           const std::string why = " could not be replaced: the target does not reach all of it";
           throw std::runtime_error(face_error(old, "a face" + why, "face " + old + why));
         }

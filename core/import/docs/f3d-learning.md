@@ -179,6 +179,14 @@ fillets, with no contradictory raw options. These are eligibility counts,
 not final `read` counts: the old dump does not retain every considered
 replay edge needed to establish uniqueness.
 
+A construction plane is `read` where its first definition, from the
+entities the file names outright, lies where the file has it. A plane
+along a path counts too (mitcad#4177; before, every such plane was
+`inferred`): its first definition is the path in the file's order from
+the start of its first entity at the file's distance; the path the other
+way round or the distance from its other end, which the import keeps when
+only they put the plane in the file's place, are `inferred`.
+
 Other paths remain `unknown` unless a known inference applies. In
 particular, no native extrusion in the snapshot has a decoded
 `isThinExtrude`, and the profile mapper combines exact and heuristic
@@ -353,7 +361,9 @@ a mirror's `isCombine`):
 | One or two directions | one or two direction inputs, a null byte instead of the second. A one-direction pattern keeps the second direction's quantity and distance (defaults), as the API reports them |
 | Axis kind | the direction input names the entity: an origin axis, an edge, or a sketch line (whose entity input has no target object: decoded from the sketch curve's tags, new in this change) |
 | Flip | no flag, and the stored vector does not change: the sign of the distance parameter (`-20 mm` in the API's and in the UI's pattern) |
-| Suppressed elements | `u32 s \| s` `u32` at the object's end. A circular pattern's numbers count the original as 1: the API's id 3 is stored as 4 (one variant). A rectangular pattern's element numbers follow no order the variants explain, so only an empty list is read. A reported design (mitcad#2899) suppresses 95 elements of a symmetric 12 × 11 grid with numbers from 14 to 222: beyond the grid's 132 cells, so they are no cell numbers, row by row or column by column; its pattern falls back |
+| Suppressed elements | `u32 s \| s` `u32` at the object's end. A circular pattern's numbers count the original as 1: the API's id 3 is stored as 4 (one variant). A rectangular pattern numbers its cells diagonal by diagonal: the cell at index `i` along direction one and `j` along direction two is `s (s + 1) / 2 + i + 1` with `s = i + j` (the original 1). The pairs before the elements list every copy's number: a reported design's (mitcad#2899) 3 × 4 pattern stores exactly 2–9, 12, 13 and 18, its 12 × 11 pattern 131 numbers up to 243, beyond the 132 cells, which no row-by-row or column-by-column order gives; its 95 suppressed numbers (14 to 222) are cells of that numbering. The decoder reads the suppressed numbers into the model's order (`i + q1 · j`) where the pairs are exactly the numbers of the `q1 × q2` grid (`rectangular_suppressed`); otherwise none is read. Along a direction that is not symmetric the index is the copy's step from the original; along a symmetric one the indices alternate ahead of the original and behind it (see the next row; mitcad#4975: before, the index was taken as the model's own order, and the 12 × 11 pattern's replay removed 9658 mm³ against the file's 11432 mm³) |
+| Symmetric places (mitcad#4975) | A symmetric direction of `q` elements puts ⌊q / 2⌋ copies ahead of the original (along its distance and stored vector) and the rest behind it: an even count's extra copy lies ahead. Its indices alternate: 0 the original, 1 one step ahead, 2 one behind, 3 two ahead, …. Found on a reported design's two patterns, symmetric in both directions, against the bodies the file stores after them: the 12 × 11 pattern's 37 hexagonal holes are exactly the cells its 95 suppressed numbers leave in this order and in no other of those tried (MitCad's own order, either side first, plain), and the 3 × 4 pattern's four columns of slots lie 2 ahead and 1 behind. MitCad's symmetric direction has ⌊q / 2⌋ copies behind: the import turns such a direction round (its distance negated, `rectangular_direction_by`), which places every count's copies where the file does, and the decoder numbers the suppressed elements for it (`symmetric_index`: the file's index 2k is the model's k, 2k − 1 the model's q − 1 − ⌊q / 2⌋ + k). Circular and path patterns: see the next row |
+| Symmetric turns (mitcad#5014) | A symmetric circular pattern over a partial turn puts its even count's extra copy turned back against the total angle, as MitCad's symmetric pattern does: the one-option variant of 4 over 90° has its copies at −60°, −30° and +30° in the bodies after it, and an earlier variant run verified its replay against them with the angle as it is (the test `cli.f3d_circpat_symmetric` keeps it; the reference models' test `f3d.models_loft` cannot: its replay without the history check cuts the variant's one-sided hole through all along the sketch's normal, the flag byte 0's open side, and no hole comes in). Its numbers still differ from MitCad's order: the pattern's element records, which a rectangular pattern lists along each direction (the reported 3 × 4 pattern's carry the diagonal numbers of indices 2, 0, 1 along a symmetric direction of 3 and 2, 0, 1, 3 along one of 4, the places its bodies show; the one-direction variant's 2, 0, 1), carry 4, 2, 1 and 3 along the turn: the odd numbers less one lie turned back, the even ones on (0 the original, 1 one step back, 2 one on, 3 two back). The decoder reads the suppressed numbers of a symmetric partial turn into the model's order with `symmetric_index` (`circular_suppressed`); a full turn, which MitCad's pattern runs one way, keeps them as they are. No design of the corpora or reference models suppresses an element of a symmetric circular pattern (the corpora's three symmetric ones have 3 or 9 elements, none suppressed). No path pattern of them is symmetric: which side a path pattern's extra copy goes and how its elements are numbered are not checked (a path pattern's suppressed numbers are not read anyway, only an empty list). Variants that settle both wait for the owner (mitcad#5054) |
 | Objects (features, bodies, faces, with fillets or chamfers) and mirror planes | already decoded; the variants confirm the object type, the plane kind (origin, construction, face) and the object list |
 
 The first four rows hold in the corpora too: the layout parses in all 259
@@ -727,7 +737,7 @@ every entity outright, the others as `inferred`, and keeps a datum only
 where it lies where the file has it (planes: normal and distance; points;
 axes: line and direction, the reverse direction as a second candidate).
 A planar face is its whole plane for the point of an axis perpendicular to
-it (`commands.md`), so that a point off the face projects as the original
+it (`reference/README.md`), so that a point off the face projects as the original
 does. New plane definition `offset_through_point`.
 
 On the 27 designs of both private corpora that hold the planes left fixed,
@@ -1338,7 +1348,8 @@ A text on a path: below.
 
 A text's path constraint is a class of its own (`9D30FCDC`, a subclass of
 the constraint class) that keeps, between its root part and its sketch
-reference, the text again (after a `u8 1` from class version 1), a `u32`
+reference, the text again (after a `u8` 1 or 0 from class version 1,
+below), a `u32`
 character count and per character `u32 16` and a row-major 4×4 matrix: the
 character's placement in the sketch (cm), its x axis the baseline's
 direction, its y axis the character's up, its translation the pen moved up
@@ -1390,4 +1401,22 @@ middle side (4 mm here; `geometry/src/removed.cpp`), then as before: about
 10 s, and both holes parametric. An open path below its text and a path turning clockwise
 about the sketch normal are not in the test files; the side and the swap
 follow the same rule, the start of an arc is its own.
+
+A reported bevel jig (mitcad#5379, GitHub mitcad/Mitcad#1731, content id
+ba088185) has two labels along straight construction lines, `TOP 35°`
+(seven characters) and `BOTTOM 25°` (ten), each engraved by an extrude
+cut. Their path constraints have an attribute (`EntityGenesis`, a
+`uint64`) and then the byte 0, not 1, before the text: the per-character
+part did not read for either. The constraint reader then looked for the
+sketch reference within 1 000 bytes of the roles: the shorter label's lay
+997 bytes on, the longer one's 1 393, so "label bottom" came in without
+its text (`left out: 1 × constraint type not decoded`), its cut had no
+profile and fell back to the stored bodies at the end of the timeline,
+which masked every edit before it. The part now takes the byte 0 or 1
+before the text (what it says is not known: both labels read above their
+lines by the order of their matrices), and a text's path constraint looks
+for the sketch in its whole record where the part does not read. The
+replay names a text it cannot place among the sketch's items left out
+(`a text along a path whose path is not decoded`, `a text without a
+position`), where before it left it out without a word.
 

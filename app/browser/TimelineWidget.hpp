@@ -22,6 +22,7 @@ class QHBoxLayout;
 class QLabel;
 class QLineEdit;
 class QScrollArea;
+class QTimer;
 class QToolButton;
 class QTreeWidget;
 class QVBoxLayout;
@@ -42,7 +43,9 @@ class TimelineStrip;
 // a feature moves it in the timeline, and a place it cannot go shows red
 // while dragging. Timeline groups (P9) have a band over their features,
 // which a click folds into one folder cell (and a double-click on that
-// opens again). Shift+click selects a run of features. A filter (mitcad#98)
+// opens again). Shift+click selects a run of features. A slow second click
+// on the only selected feature renames it, as on a Browser row
+// (mitcad#4576, cancelSlowRename). A filter (mitcad#98)
 // shows only some components' features: the others take no room, a mark
 // stands for each run of them, and the marker and the playback buttons step
 // between the features shown. The search (mitcad#179) finds features by
@@ -50,6 +53,11 @@ class TimelineStrip;
 // (Ctrl+F, Cmd+F on macOS), the matches outlined in the strip and listed
 // with their components over it, stepped through with Enter and the arrow
 // keys. The mouse wheel over the strip scrolls it sideways (mitcad#826).
+// A Build mount (mitcad#4578) is one cell at its joint, standing for every
+// feature the mount made (read from its record, the build_mounts query,
+// not from a group: they need not be one run), its members hidden from the
+// strip: a click edits the mount, the pointer resting on it asks for the
+// list of what it contains (mountListRequested).
 // What the actions do is the BrowserController's.
 //
 // The History list (mitcad#2427, Preferences › Display › Timeline): the
@@ -75,8 +83,25 @@ public:
   int listContentHeight() const;
   // The History list's marker is pressed and dragged (mitcad#3799).
   bool listMarkerDragging() const;
+  // The marker is pressed and dragged, on the strip or in the History list
+  // (mitcad#4934: its steps' jobs are waited for without drawing).
+  bool markerDragging() const;
 
+  // The follow (mitcad#4538, GitHub mitcad/Mitcad#1550): a rebuild that
+  // adds a feature at the marker scrolls the strip, or the History list,
+  // so that the marker and the feature before it are in view (a folded
+  // group's cell or row, or the mark or row of the filter's run, standing
+  // for it); so do the playback buttons and a drag of the marker when they
+  // end, and a rebuild that moves the marker while Undo or Redo names
+  // itself (setMarkerMoveCause). Nothing else scrolls: an older feature
+  // edited (its command's temporary roll back and forward included),
+  // renamed, suppressed or recolored, a feature deleted elsewhere, a
+  // design opened. Logged "Timeline follow (<cause>): marker after <name>,
+  // scrolled to <value> of <maximum>" ("History follow …" in the list).
   void rebuild(const DocumentSnapshot& snapshot);
+  // Undo and Redo name themselves ("undo", "redo") around their refresh,
+  // and an empty cause after it (mitcad#4538).
+  void setMarkerMoveCause(const QString& cause) { m_markerMoveCause = cause; }
   // The components' bands, the History list's bars and the search results'
   // swatches taken again from the component palette in effect (mitcad#3134:
   // Preferences › Display › Component colors changed), on the snapshot
@@ -145,6 +170,18 @@ public:
     bool collapsed = false;
   };
   QVector<ShownGroup> shownGroups() const;
+  // Whether a feature is a Build mount's cell (mitcad#4578): the mount's
+  // joint, which the strip shows for the whole mount.
+  bool isMountCell(const QString& uid) const;
+  // Previews features as the cells' own hover does (mitcad#4578: a row of
+  // a mount's list); the built ones before the marker are told
+  // (featuresHovered). An empty list ends the preview.
+  void previewFeatures(const QStringList& uids);
+  // Whether a plain click on a Build mount's cell (its joint `joint`) picks
+  // it for the running command instead of editing the mount (mitcad#4606:
+  // a pattern or a mirror of components takes the mounted component); it
+  // is then told as a click (featuresClicked). None: the click edits.
+  void setMountCellPicks(std::function<bool(const QString& joint)> picks) { m_mountCellPicks = std::move(picks); }
   // Another presentation's pointer over a cell (mitcad#1076): the
   // feature's uid, or a folded group's first feature for the group; empty
   // when it left. Previews as the strip's own hover does (featuresHovered).
@@ -162,6 +199,18 @@ public:
   }
   // Closes an open rename editor without renaming; false when none is open.
   bool cancelEditing();
+  // The slow second click that renames (mitcad#4576, GitHub
+  // mitcad/Mitcad#1580), as on a Browser row: a plain click on the feature
+  // that is already the only one selected, on its cell in the strip or its
+  // name in the History list, without a drag, waits the system's
+  // double-click interval and then asks to rename it (renameClicked), unless
+  // a double-click, another press, a key, another selection, the feature
+  // gone, or the timeline hidden, deactivated or left for another control
+  // came first. Logged as "Timeline slow click on <name>" when it starts
+  // to wait, "Timeline slow click renames <name>" when it asks, and
+  // "Timeline slow click on <name> cancelled" when something came first.
+  void cancelSlowRename();
+  bool slowRenamePending() const { return !m_slowRename.isEmpty(); }
   // Logs where the features and the marker are, for UI tests (when changed).
   void logLayout();
   // The search (mitcad#179): opens the field with the keys in it (Ctrl+F in
@@ -191,7 +240,41 @@ public:
   void goToMatch(int index);
   void showSearchMenu(const QPoint& globalPosition);
 
+  // A sketch's work steps above the timeline (mitcad#5214, Preferences ›
+  // Display › Sketch steps: Above the timeline; MainWindowSketchSteps.cpp).
+  // The feature sketch mode edits: its cell (a folded group's or a mount's
+  // cell standing for it) drawn as a selected one and its History list row
+  // selected, brought into sight; empty: none. Logged "Timeline edited
+  // mark: Sketch2" and "Timeline edited mark: none" when it changes.
+  void setEditedFeature(const QString& uid);
+  QString editedFeature() const { return m_editedFeature; }
+  // For reading only (while a sketch is edited with its steps above): the
+  // pointer's hover, the tooltips and the wheel work, a press, a
+  // double-click, a release, a key and a context menu on the strip or the
+  // History list are not taken (no feature edited or selected, no marker or
+  // feature dragged, nothing renamed or deleted), and the playback buttons
+  // are disabled. Logged "Timeline read-only: on" and "... off", and
+  // "Timeline read-only: click not taken" for each press it refuses.
+  void setReadOnly(bool readOnly);
+  bool isReadOnly() const { return m_readOnly; }
+  // Where a feature's cell (or the folded group's or mount's cell standing
+  // for it) or its History list row is, in global coordinates, when it is
+  // in sight; an empty rectangle otherwise.
+  QRect featureAnchor(const QString& uid) const;
+
 signals:
+  // The pointer rests on a 2D sketch's cell or History list row (as a
+  // tooltip comes): `sketch` its uid, `anchor` the cell or row in global
+  // coordinates (mitcad#5214). The tooltip shows as before.
+  void sketchStepsRequested(const QString& sketch, const QRect& anchor);
+  // The pointer left that sketch's cell or row.
+  void sketchHoverLeft();
+  // The timeline's selection changed (a click, the Browser's rows, the
+  // view), in timeline order (mitcad#5214).
+  void selectedFeaturesChanged(const QStringList& uids);
+  // The cells or rows moved in the panel (scrolled), so that what is
+  // placed by them follows (mitcad#5214).
+  void cellsMoved();
   void filterChanged();
   // Preview only: leaves the selection and history marker untouched.
   void featuresHovered(const QStringList& uids);
@@ -202,6 +285,10 @@ signals:
   void contextMenuRequested(const QString& uid, const QPoint& globalPosition);
   void deleteRequested(const QStringList& uids);
   void renamed(const QString& uid, const QString& name);
+  // A slow second click on the only selected feature asks to rename it
+  // (mitcad#4576); the controller starts the rename when the model can
+  // change (startRename).
+  void renameClicked(const QString& uid);
   // The marker: a drag starts, crosses features, ends; the playback
   // buttons ask for a position.
   void markerDragStarted();
@@ -214,6 +301,14 @@ signals:
   // A group was folded or opened (setGroupCollapsed), after the strip shows
   // it so (mitcad#1077).
   void groupCollapsedChanged(const QString& name, bool collapsed);
+  // The pointer rests on a Build mount's cell (mitcad#4578), the strip's or
+  // the History list's row: `joint` the mount's joint (its cell's
+  // feature), `anchor` the cell in global coordinates. The window shows the
+  // list of what the mount contains above it.
+  void mountListRequested(const QString& joint, const QRect& anchor);
+  // The pointer left a mount's cell: its list closes unless the pointer
+  // goes on into it.
+  void mountHoverLeft();
   // The fx badge of a feature suppressed by a condition (mitcad#862): the
   // pointer rests on it (`pinned` false) or it was clicked; `anchor` is
   // the badge in global coordinates.
@@ -266,6 +361,13 @@ private:
   bool itemFiltered(int i) const;
   int itemColour(int i) const;
   QVector<GroupRange> groupRanges() const;
+  // A Build mount's cell (mitcad#4578): the item that is one (its joint's),
+  // an item it stands for (hidden), the cell's text ("Mount Bracket") and
+  // the items it stands for (a folded group's run, else the item itself).
+  bool itemIsMountHead(int i) const;
+  bool itemIsMountMember(int i) const;
+  QString itemMountLabel(int i) const;
+  QVector<int> itemCellMembers(int i) const;
   int markerPosition() const;
   bool boundaryAllowed(int g) const;
   bool itemFound(const QString& uid) const;
@@ -280,6 +382,20 @@ private:
   QColor listMarkerHandleColor() const;
   // The History list follows the strip's selection, marks and matches.
   void followList();
+  // The slow second click (mitcad#4576): whether a press on the feature
+  // may be one (it is the only one selected and no rename editor is open),
+  // and the wait for the double-click interval after its release.
+  bool slowRenameTarget(const QString& uid) const;
+  void armSlowRename(const QString& uid);
+  // Cancels the wait when the selection is no longer the feature alone.
+  void followSlowRename();
+  // A focus change the user made (a click or Tab elsewhere, another window
+  // active), which ends the wait; not one a command's code makes.
+  static bool focusTakenAway(Qt::FocusReason reason);
+  // The follow (mitcad#4538): asked for with its cause (logged), done once
+  // the layout is (showMarker), and not while the marker is dragged.
+  void followMarker(const QString& cause);
+  void showMarker();
 
   // The playback buttons' icons and the marker in the colours of the
   // palette, light or dark (mitcad#14); logs them when they change.
@@ -346,6 +462,14 @@ private:
   // feature colors: Extrude1 root, Extrude2 #e0892a", each feature by the
   // component it makes, else its own.
   QString m_loggedFeatureColors;
+  // The mounts shown as one cell each as last logged (mitcad#4578):
+  // "Timeline mounts: Bracket (11 features)", "Timeline mounts: none".
+  QString m_loggedMounts;
+  // The features of mounts out of date as last logged (mitcad#4374);
+  // nothing is logged while there are none.
+  QString m_loggedStaleMounts = QStringLiteral("Timeline holes out of date: none");
+  // setMountCellPicks (mitcad#4606).
+  std::function<bool(const QString&)> m_mountCellPicks;
   TimelineStrip* m_strip = nullptr;
   QScrollArea* m_scroll = nullptr;
   QLineEdit* m_editor = nullptr;
@@ -387,6 +511,33 @@ private:
   QVBoxLayout* m_outer = nullptr;   // the bar's row, the search's row (List), the list
   QHBoxLayout* m_barRow = nullptr;  // the buttons, the search (Strip) and the strip
   TimelineHistoryList* m_list = nullptr;
+  // The slow second click (mitcad#4576): its timer and the feature it
+  // renames (empty: none waits).
+  QTimer* m_slowRenameTimer = nullptr;
+  QString m_slowRename;
+  // The follow (mitcad#4538): the cause of the one asked for and not done
+  // yet (empty: none), and Undo's or Redo's while it refreshes.
+  QString m_followCause;
+  QString m_markerMoveCause;
+
+  // A sketch's work steps above the timeline (mitcad#5214): whether item i
+  // is a 2D sketch's own cell (not a folded group's or a mount's), the
+  // selection told when it changed (selectedFeaturesChanged), the refusal
+  // of the gestures that change something while read-only, the edited
+  // sketch and the selection last told.
+  bool itemIsStepsSketch(int i) const;
+  void noteSelection();
+  bool readOnlyEvent(QObject* watched, QEvent* event);
+  QString m_editedFeature;
+  bool m_readOnly = false;
+  QStringList m_noticedSelection;
+  // The pointer resting on a 2D sketch's cell or row: sketchStepsRequested
+  // once it has rested there for a tooltip's wait, whether or not the
+  // window is active (Qt's tooltip event comes only in an active window);
+  // an empty uid when the pointer is on anything else.
+  void restOnSketch(const QString& uid);
+  QTimer* m_sketchRest = nullptr;
+  QString m_sketchRestUid;
 };
 
 } // namespace mitcad

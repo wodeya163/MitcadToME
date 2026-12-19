@@ -109,3 +109,99 @@ mod arrow_side_4120_tests;
 // A drawing's Decimal Separator, point or comma, on the sheet and in its
 // files (mitcad#4118).
 mod decimal_separator_4118_tests;
+
+// Hidden Edges in isometric views, off by default; read off in older
+// design files (mitcad#4116).
+mod isometric_hidden_4116_tests;
+
+// The Decimal Separator in edge break and weld symbols, on the sheet and in
+// the PDF, SVG, DXF and DWG (mitcad#4149).
+mod decimal_separator_4149_tests;
+
+// Export Face as DXF of cylindrical and conical faces laid flat
+// (mitcad#4131).
+mod face_dxf_curved_4131_tests;
+
+// Each sheet text's width as the layout measures it, which the application
+// paints it as (mitcad#4412).
+mod text_width_4412_tests;
+
+// Property values that refer to parameters and other properties, filled
+// in wherever they are read (mitcad#4504).
+mod property_references_4504_tests;
+
+// A drawing's Paper Units, the unit its Drawing settings' paper lengths
+// are shown in (mitcad#4580).
+mod paper_units_4580_tests;
+
+// A shaded view drawn without its edges, its faces alone (mitcad#4621).
+mod shaded_edges_4621_tests;
+
+// A drawing table's own column widths, alignment, order and headers and
+// its rows' height (mitcad#4704).
+mod table_format_4704_tests;
+
+// A linked design's shaded view without its edges keeps its line work in
+// the DXF and the DWG (mitcad#4720).
+mod linked_shaded_edges_4720_tests;
+
+// The document's drawings held shared: undo steps and clones copy
+// pointers, set_drawing checks what changed (mitcad#4731).
+mod shared_drawings_4731_tests;
+
+// A drawing's sheets held shared: a command on one sheet copies only it,
+// model-wide passes copy only what they change (mitcad#4828).
+mod shared_sheets_4828_tests;
+
+// Own decimals of number and quantity properties and the design's
+// Thousands separator (mitcad#4791).
+mod property_formats_4791_tests;
+
+// Drawing notes and texts fill in the properties a title block field
+// takes, of the component they are about (mitcad#5049).
+mod note_properties_5049_tests;
+
+// A revision table added to a template without one in Edit Title Block,
+// its columns' headings and widths, and Import Template… keeping a
+// drawing's own (mitcad#5159).
+mod revision_table_5159_tests;
+
+// Fractional inches, alternate units and architectural scales on drawings
+// (mitcad#5022).
+mod fractional_inches_5022_tests;
+
+// A shaded view paints the nearest face at each point: a counterbore
+// beside a fillet, a block under a slab (mitcad#5141).
+mod shaded_order_5141_tests;
+
+// Drawing notes and texts fill in the sheet's and the drawing's values a
+// title block field takes, and empty properties as it shows them
+// (mitcad#5145).
+mod note_sheet_values_5145_tests;
+// Export Face as DXF's Outline: the body along a flat face or the face
+// alone (mitcad#5281).
+mod face_dxf_outline_5281_tests;
+
+// Hidden Edges and Tangent Edges per body in a view (mitcad#5158).
+mod body_edges_5158_tests;
+
+// A drawn rectangle edited as one by its corners, a drawn circle by its
+// grips (mitcad#5357).
+mod drawn_rectangle_5357_tests;
+
+// A shaded isometric view of a hub on a plate with a bush inside it and
+// two ribs, bodies that touch, shows no specks (mitcad#5377).
+mod shaded_assembly_5377_tests;
+
+// Parameters in the design's number formats: grouped by the Thousands
+// separator, an area's decimals in notes, a Length property written as
+// one parameter reference (mitcad#5434).
+mod parameter_formats_5434_tests;
+
+// A drawing table's header row at the bottom, growing upward, and its
+// headers' Bold, Italic and Underline (mitcad#5247).
+mod table_header_5247_tests;
+
+// A drawing table whose title is cleared draws none and keeps its grid
+// where it was; `null` brings its own title back (mitcad#5427).
+mod table_title_5427_tests;

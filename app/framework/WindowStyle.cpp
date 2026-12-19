@@ -34,10 +34,12 @@
 #include "AutoselectPanel.hpp"
 #include "ChromeStyle.hpp"
 #include "DesignTags.hpp"
+#include "FloatingPanelWindow.hpp"
 #include "IconSizeStyle.hpp"
 #include "SelectionCreate.hpp"
 #include "Theme.hpp"
 #include "UiSizes.hpp"
+#include "../platform/PresentDiagnostics.hpp"
 #include "../platform/WindowsFrame.hpp"
 
 namespace mitcad {
@@ -132,6 +134,10 @@ private:
 };
 
 } // namespace
+
+QAbstractButton* newPanelCloseButton(QWidget* parent) {
+  return new TitleButton(TitleButton::Glyph::Close, parent);
+}
 
 WindowColors windowColors(const QPalette& palette) {
   WindowColors colors;
@@ -346,30 +352,21 @@ PanelTitleBar::PanelTitleBar(QDockWidget* dock) : QWidget(dock), m_dock(dock) {
     policy.setRetainSizeWhenHidden(true);
     button->setSizePolicy(policy);
   }
-  QBoxLayout* layout = nullptr;
-  if (vertical()) {
-    layout = new QVBoxLayout(this);
-    layout->setContentsMargins(2, panel::kGap, 2, panel::kGap);
-  } else {
-    layout = new QHBoxLayout(this);
-    layout->setContentsMargins(kTitleLeft, 0, kTitleRight, 0);
-    layout->addStretch();
-  }
+  auto* layout = new QBoxLayout(QBoxLayout::LeftToRight, this);
+  layout->addStretch();
   layout->setSpacing(2);
   layout->addWidget(m_float, 0, Qt::AlignCenter);
   layout->addWidget(m_close, 0, Qt::AlignCenter);
-  if (vertical()) {
-    layout->addStretch();
-  }
   connect(dock, &QDockWidget::featuresChanged, this, [this] {
+    updateOrientation();
     updateButtons();
-    updateGeometry();
   });
   connect(dock, &QDockWidget::topLevelChanged, this, [this] { updateButtons(); });
   connect(dock, &QWidget::windowTitleChanged, this, [this] {
     updateGeometry();
     update();
   });
+  updateOrientation();
   updateButtons();
 }
 
@@ -387,6 +384,22 @@ void PanelTitleBar::addButton(QAbstractButton* button) {
 }
 
 bool PanelTitleBar::vertical() const { return m_dock->features().testFlag(QDockWidget::DockWidgetVerticalTitleBar); }
+
+void PanelTitleBar::updateOrientation() {
+  auto* row = static_cast<QBoxLayout*>(layout());
+  const bool strip = vertical();
+  const auto direction = strip ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
+  if (row->direction() != direction) {
+    // Buttons sit at the top of the strip or at the right of the row.
+    QLayoutItem* stretch = row->takeAt(strip ? 0 : row->count() - 1);
+    row->setDirection(direction);
+    row->insertItem(strip ? row->count() : 0, stretch);
+  }
+  row->setContentsMargins(strip ? QMargins(2, panel::kGap, 2, panel::kGap)
+                                : QMargins(kTitleLeft, 0, kTitleRight, 0));
+  updateGeometry();
+  update();
+}
 
 QSize PanelTitleBar::sizeHint() const {
   if (vertical()) {
@@ -443,8 +456,7 @@ void PanelTitleBar::paintEvent(QPaintEvent*) {
   // mitcad#3259): its name is there, not a second time below it. Its
   // design's tag dot and name are (mitcad#3634, framework/DesignTags.hpp),
   // so that the panel says whose it is beside the dot, in either theme.
-  if (m_dock->isWindow() && m_dock->windowType() == Qt::Window &&
-      !m_dock->windowFlags().testFlag(Qt::FramelessWindowHint)) {
+  if (FloatingPanelWindow::isSystemWindow(m_dock)) {
     const QString design = m_dock->property(kDesignNameProperty).toString();
     if (!m_dock->isFloating() || design.isEmpty()) {
       return;
@@ -506,9 +518,10 @@ WindowStyle::WindowStyle(QMainWindow* window) : QObject(window), m_window(window
   if (auto* autoselect = window->findChild<AutoselectPanel*>()) {
     autoselect->setSectionTitle(new SectionTitle(autoselect->title()));
   }
-  // Its Create row above it likewise (mitcad#619).
-  if (auto* create = window->findChild<SelectionCreatePanel*>()) {
-    create->setSectionTitle(new SectionTitle(create->title()));
+  // Its Create row above it likewise (mitcad#619), and the Component row
+  // (mitcad#4355).
+  for (SelectionCreatePanel* row : window->findChildren<SelectionCreatePanel*>()) {
+    row->setSectionTitle(new SectionTitle(row->title()));
   }
   window->installEventFilter(this);
   // The theme's palette changes reach the window's children (the menu bar
@@ -538,22 +551,26 @@ void WindowStyle::watchHost() {
 }
 
 void WindowStyle::styleDock(QDockWidget* dock) {
-  // The timeline is low: its title is a strip at its left, without text.
-  // So is the Render workspace's Shots bar, the bottom bar in its place
-  // with its own Shots label (docs/ui-conventions.md, the bottom bar;
-  // mitcad#2077: a second "Shots" over it).
-  const bool strip = dock->objectName() == QLatin1String("timelineDock") ||
-                     dock->objectName() == QLatin1String("renderBarPanel");
-  if (strip) {
-    dock->setFeatures(dock->features() | QDockWidget::DockWidgetVerticalTitleBar);
+  const bool timeline = dock->objectName() == QLatin1String("timelineDock");
+  const bool shotsBar = dock->objectName() == QLatin1String("renderBarPanel");
+  // The docked Timeline and the Shots bar have a strip at the left. The
+  // floated Timeline has a title row above the content (mitcad#4502).
+  const auto arrangeTitle = [dock, timeline, shotsBar] {
+    const bool strip = shotsBar || (timeline && !dock->isFloating());
+    if (timeline || shotsBar) {
+      dock->setFeatures(dock->features().setFlag(QDockWidget::DockWidgetVerticalTitleBar, strip));
+    }
+    if (QWidget* content = dock->widget()) {
+      content->setContentsMargins(strip ? QMargins(0, panel::kGap, 8, panel::kGap)
+                                        : QMargins(panel::kGap, 0, panel::kGap, 8));
+    }
+  };
+  arrangeTitle();
+  if (timeline) {
+    connect(dock, &QDockWidget::topLevelChanged, this, arrangeTitle);
   }
   dock->setTitleBarWidget(new PanelTitleBar(dock));
   dock->setAutoFillBackground(false);
-  if (QWidget* content = dock->widget()) {
-    // Inside the rounded surface.
-    content->setContentsMargins(strip ? QMargins(0, panel::kGap, 8, panel::kGap)
-                                      : QMargins(panel::kGap, 0, panel::kGap, 8));
-  }
   dock->installEventFilter(this);
   m_docks.append(dock);
 }
@@ -699,6 +716,12 @@ void WindowStyle::applyFrame() {
   // destroyed at the end, with a WinIdChange; DWM then answered E_HANDLE).
   QWidget* host = m_window != nullptr ? m_window->window() : nullptr;
   if (host == nullptr || !m_shown || host->internalWinId() == 0 || !host->testAttribute(Qt::WA_WState_Created)) {
+    return;
+  }
+  if (present::diagSwitch("NO_WINDOW_FRAME")) {
+    // A diagnosis of the window's presentation (mitcad#2874): no DWM
+    // attributes on the window.
+    qInfo().noquote() << QStringLiteral("Window frame: not applied (MITCAD_DIAG_NO_WINDOW_FRAME)");
     return;
   }
   const WindowColors colors = windowColors();

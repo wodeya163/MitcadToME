@@ -2,7 +2,7 @@
 //! Kernel inputs of the sweep family (F3): profiles swept along paths
 //! (sweep), lofts, pipes, coils, ribs and webs. Millimetres and
 //! radians, model coordinates. The feature definitions are in
-//! `features/{sweep,loft,pipe,coil,rib}.rs`; `commands.md` describes their
+//! `features/{sweep,loft,pipe,coil,rib}.rs`; `reference/sweeps-surfaces.md` describes their
 //! semantics and face names.
 
 use serde::{Deserialize, Serialize};
@@ -119,6 +119,14 @@ pub struct SweepSpec<'a> {
     /// instead of keeping its angle to it (mitcad#539): the path's Frenet
     /// frame, or towards a curve beside the path. `None`: the default.
     pub path_frame: Option<PathFrame<'a>>,
+    /// Points as profiles (mitcad#4115): a point at the path's start
+    /// (`tips[0]`) or its end (`tips[1]`), as the path runs, within 0.01 mm
+    /// of it. The sweep covers the whole path on that side of the profile
+    /// and narrows to a sharp tip at the point there, as a loft's point
+    /// section along a centre line does: each side of the profile is swept
+    /// on its own and the sides are fused. One profile without holes; not
+    /// with taper, end scale, guide rails or guide surfaces.
+    pub tips: [Option<[f64; 3]>; 2],
 }
 
 /// A sweep's frame along its path (mitcad#539, [`SweepSpec::path_frame`]). Only
@@ -182,7 +190,9 @@ pub enum LoftSection<'a, S> {
     /// A sketch region: its outer loop, or with one hole (mitcad#3207) in
     /// each of exactly two regions a hollow loft, the holes lofted into an
     /// opening through it (free ends, no rails, no centre line, open, a
-    /// solid).
+    /// solid). Holes that cannot make one are left out (mitcad#5245): the
+    /// model passes such regions with their outer loop only, and the
+    /// geometry lofts the outer loops of any it is given.
     Region {
         frame: SketchFrame,
         region: &'a ProfileRegion,
@@ -218,13 +228,15 @@ pub enum LoftEndKind {
     /// At right angles to a face the section lies on (mitcad#2345): the
     /// spec's `start_face` or `end_face`, else the face section's own face
     /// or the region's or chain's plane (there Direction at angle 0).
+    /// (`Tangent` at a chain, mitcad#4438: continuing the spec's face
+    /// across the edges the chain runs along.)
     Perpendicular,
 }
 
 /// How a loft leaves its first section or reaches its last one. The
 /// takeoff is the derivative of the surface across the section, from the
 /// section into the loft, over the span to the next section `weight` times
-/// a length (`commands.md`, `loft`): `Direction` (a sketch region) at
+/// a length (`reference/sweeps-surfaces.md`, `loft`): `Direction` (a sketch region) at
 /// `angle` radians from the region's normal, tilted out of the region for
 /// a positive angle, the distance between the sections'
 /// centres; `Tangent` and `Smooth` (a face) continuing each face next to
@@ -241,7 +253,7 @@ pub struct LoftEnd {
     /// takeoff, and with two sections whose far one is a whole circle and
     /// free the far end's derivative, cubic in the angle between each two
     /// of the circle's quarter points from its start, as the `.f3d` files'
-    /// lofts store them (`commands.md`, `loft`, `fit`). False: the fields
+    /// lofts store them (`reference/sweeps-surfaces.md`, `loft`, `fit`). False: the fields
     /// themselves, so that round sections give a round loft.
     pub quarters: bool,
 }
@@ -299,9 +311,17 @@ pub struct LoftSpec<'a, S> {
     /// its edge whose name sorts first). False: every edge its own face.
     pub merge_tangent_edges: bool,
     /// The faces Perpendicular ends leave at right angles (mitcad#2345),
-    /// a body's face each; `None`: the section's own face or plane.
+    /// a body's face each; `None`: the section's own face or plane. At a
+    /// chain a Tangent end's face too (mitcad#4438): the face it continues
+    /// across the boundary edges the chain runs along.
     pub start_face: Option<LoftFace<'a, S>>,
     pub end_face: Option<LoftFace<'a, S>>,
+    /// Reverse Edge Pairing (mitcad#4438): open chains without rails are
+    /// matched as before, then every chain after the first turned round, so
+    /// that the first two meet at their other ends. Only for chains, not
+    /// with a closed loft or a ruled one through more than two sections;
+    /// rails keep their own matching.
+    pub reverse_pairing: bool,
 }
 
 /// A face of a body that a loft's Perpendicular end leaves at right angles

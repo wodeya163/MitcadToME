@@ -14,8 +14,17 @@
 pub mod geom;
 pub mod machine;
 pub mod ops;
+pub mod pattern;
+#[cfg(test)]
+mod pattern_tests;
 pub mod post;
 pub mod program;
+// Sort by tool (PT3).
+pub mod sort;
+#[cfg(test)]
+mod sort_tests;
+// The machine's table (FX1).
+pub mod table;
 pub mod tool;
 pub mod toolpath;
 // The spindle assembly and its collisions along a program (mitcad#1013,
@@ -67,6 +76,11 @@ pub mod timeline;
 // Edge cuts in the model (mitcad#2604).
 pub mod router;
 pub use router::{BitSegment, RouterBit, RouterProfile};
+// The area faces cover seen down the tool axis: a 3-axis operation's
+// Boundary of curved or sloped faces (mitcad#5415).
+pub mod covered;
+#[cfg(test)]
+mod covered_tests;
 
 /// Why an operation or a post run could not be made: `message` says it
 /// in words for the person using the app; `at`, when the refusal is about
@@ -124,6 +138,7 @@ mod tests {
         let heights = Heights {
             clearance: 10.0,
             retract: 2.0,
+            feed: None,
         };
         let pocket = PocketOp {
             region: Region::new(
@@ -178,12 +193,14 @@ mod tests {
             ("Contour 1", ops::contour(&outline, &tool).unwrap()),
         ] {
             program.operations.push(ProgramOp {
+                copy: None,
                 name: name.into(),
                 tool: tool.clone(),
                 spindle_rpm: 18000.0,
                 spindle: SpindleDirection::Cw,
                 coolant: Coolant::Off,
                 toolpath: path,
+                notes: String::new(),
             });
         }
         let machine = Machine {
@@ -213,7 +230,9 @@ mod tests {
             }],
             tool_changer: ToolChanger::Manual,
             park: None,
+            table: None,
             lathe: None,
+            tool_change_z: None,
         };
         // The stock's corner at (100, 100), its top 100 mm down: the clamp
         // is 20 mm off the stock's left side and 20 mm above its top,

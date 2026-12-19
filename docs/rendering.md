@@ -25,7 +25,7 @@ installation whose worker is missing (or `MITCAD_RENDER_WORKER` naming no
 file) simply has no rendered view (the log says `No render worker
 (mitcad-render) next to the application`).
 
-Any other entry of View > Visual Style (the seven ordinary styles, from
+Any other entry of View > Visual Style (the eight ordinary styles, from
 View › Visual Style or the navigation bar, in either layout) ends the
 rendered view with that one choice (mitcad#3777), also the style that was
 chosen under it: the worker stops, its frame leaves the view (a frame
@@ -684,10 +684,10 @@ first denoised frame after a camera change came after 45–60 ms.
 
 ## Materials
 
-A body's appearance (`core/model-base/src/appearance.rs`, commands.md
+A body's appearance (`core/model-base/src/appearance.rs`, reference/app-and-agents.md
 "Appearances") is a physically based parameter set with an optional
 texture for its base colour, which can bring a normal, a roughness, a
-metalness and an occlusion map (mitcad#313, commands.md "Texture map
+metalness and an occlusion map (mitcad#313, reference/app-and-agents.md "Texture map
 sets"); single faces can have appearances of their own, which override
 the body's (mitcad#53). The rendered view, Render Image and `mitcad-cli
 render` use all of it (mitcad#314), the shaded view the base colours of
@@ -794,7 +794,7 @@ the body and of its faces and their textures' base colour images
   tangents from the UV map); on a mesh without texture coordinates
   `geometryOf` gives it a box-projected shader instead.
 - **Along the grain** (mitcad#2186, `MaterialData::textureGrain`,
-  commands.md "Built-in wood and panel textures"): each face from a plane
+  reference/app-and-agents.md "Built-in wood and panel textures"): each face from a plane
   of its own, the image's width along the face's longest side, so the
   built-in woods' grain runs along each panel. The directions come from
   the face's triangles (`app/render/GrainProjection.hpp`, the model's rule
@@ -811,7 +811,7 @@ the body and of its faces and their textures' base colour images
   the rotation and made perpendicular to the normal as box's axes are.
   The grain coordinates carry the body's grain offset (mitcad#2605,
   `grainOffset` of its id, which is its `grainKey`: uid, `@` and the
-  occurrence's path; commands.md "Built-in wood and panel textures"), so
+  occurrence's path; reference/app-and-agents.md "Built-in wood and panel textures"), so
   separate bodies of one wood show different parts of its images and
   every map of the set reads the same part. Such a mesh is the body's
   own: `BodyData::lookKey` names the body when its material or a face
@@ -849,7 +849,7 @@ the body and of its faces and their textures' base colour images
   `roughnessFactor` and `metallicFactor`, `MaterialData::roughnessFactor`
   and `metalnessFactor`) is multiplied by it in a Math node; the glTF
   export writes the factor as glTF's.
-- **Tint** (mitcad#3712): a texture's `tint` (commands.md "Texture map
+- **Tint** (mitcad#3712): a texture's `tint` (reference/app-and-agents.md "Texture map
   sets"; `AppearanceTexture::tint`, sRGB, made linear in
   `MaterialData::textureTint`, sent to the worker as the texture's
   `tint` when it is not white) multiplies the base colour image's colour:
@@ -870,6 +870,24 @@ the body and of its faces and their textures' base colour images
   shows in the shaded and the rendered view clearly darker than the
   untinted Cherry and still a warm brown; `tools/ui-texture-tint-look.sh
   <dir>` keeps the pictures of both views.
+- **Displacement** (mitcad#4093): a texture's `displacement` map
+  (reference/app-and-agents.md "Texture map sets";
+  `AppearanceMap::amount`, `MaterialData::displacementMap` and
+  `displacementAmount`, sent to the worker as the texture's
+  `displacement` and `displacement_amount`) is a grey height read as
+  data with the set's projection: white stands the amount (mm) above
+  black. Cycles shades it with a Bump node in object space (Distance the
+  amount, Strength 1; Cycles evaluates the height at neighbouring points
+  itself), whose normal goes to the Principled BSDF, over the normal
+  map's when there is one; amount 0 adds no node. The mesh is not moved
+  or subdivided (no true displacement), so outlines and shadows cast by
+  the shape stay as they are. The shaded view, the swatches and the
+  exports leave it out. A set without a base colour image
+  (`AppearanceTexture::hasBase`) renders its maps over the base colour
+  and is not reported missing. `mitcad-render --maps-test` checks that a
+  height of one grey and amount 0 change nothing, that ridges 2.5 mm high
+  do (also without a base colour image), and that the map and its amount
+  reach the worker.
 - **Maps in Cycles** (mitcad#314): every map uses the base colour's
   projection (the same Mapping nodes; per box plane an Image Texture
   node, mixed as the base colour). The roughness, metalness and
@@ -1026,7 +1044,7 @@ Decisions and limits:
 - Face appearances name their faces by topological name, as features
   do, and follow them through recomputes; a sketch change that renames a
   face (a side face whose segment ends on another curve) is followed by
-  the same feature, role and curve (commands.md "Appearances of faces").
+  the same feature, role and curve (reference/app-and-agents.md "Appearances of faces").
   The shaded view and the scene find faces by the names the model lists,
   so a body cut by a section analysis keeps its faces' colours where the
   cut shape keeps their names.
@@ -1088,7 +1106,7 @@ Decisions and limits:
 
 The light, the background, the ground and the film are the document's
 render settings (mitcad#47, `core/model-base/src/render_settings.rs`,
-commands.md "Render settings"), saved with the design; View > Render
+reference/app-and-agents.md "Render settings"), saved with the design; View > Render
 Environment edits them as undo steps ([app/COMMANDS.md](../app/COMMANDS.md)).
 The worker gets the environment, the ground and whether the camera sees
 the environment (`environment` command, `CyclesRenderer::setEnvironment`);
@@ -1188,7 +1206,7 @@ Decisions and limits:
 ## Lights
 
 Lights of the user's own besides the environment's (mitcad#54): the
-render settings' `lights` (commands.md "Render lights"), saved with the
+render settings' `lights` (reference/app-and-agents.md "Render lights"), saved with the
 design, added, changed and deleted as undo steps on the Lights page of
 View > Render Environment ([app/COMMANDS.md](../app/COMMANDS.md)).
 
@@ -1287,7 +1305,7 @@ Decisions and limits:
 
 Render Image (`file.render_image`, the Solid tab's Render group (`RENDER`) and View >
 Visual Style) and `mitcad-cli render` render the visible bodies to an
-image file at the size and quality of the render settings' `output` section (commands.md
+image file at the size and quality of the render settings' `output` section (reference/app-and-agents.md
 "Render output"): the same scene, environment, ground and film as the
 rendered view, in the render worker's batch mode, not the interactive
 one.
@@ -1323,7 +1341,10 @@ one.
   once the file is written, `error`, and with `--control` `cancelled`
   when stdin says `stop` or ends (the worker ends at once, exit status 4;
   so it never outlives the application or the command line tool). Exit
-  status 0 when the file is written.
+  status 0 when the file is written. The job file is read and closed
+  before the render starts (mitcad#4556): a handle kept open stops
+  Windows from replacing the file, and Export Turntable writes every
+  frame's job into the same file.
 - **Image file** (`RenderOutput.cpp`, worker only): PNG and JPEG through
   Qt (`render::outputImage`), with the exposure and view transform as the
   view shows them: an opaque 8-bit image is `displayImage`'s, so the file
@@ -1366,7 +1387,17 @@ one.
   `Render image saved <path> (render N of W x H pixels, finished
   <date time>)` names the render that was written. `render::FinalRender` starts
   the process, checks its `hello`, and ends it if it does not stop within
-  two seconds of a cancel.
+  two seconds of a cancel. It says `finished` at the worker's `done` (the
+  image is written) and `exited` once the process is gone (mitcad#4556),
+  with a problem when it then ended with another status than 0 or
+  crashed; `cancel` also ends a worker that is done and still ending. At
+  `done` it closes the worker's stdin: the worker's stdin reader, disarmed
+  before `done`, still blocks in stdin's stream, and on Linux the
+  process's teardown waits for that stream, so the worker ends only once
+  its stdin ends.
+  Render Image gives each render a folder of its own, so it goes on at
+  `finished`; a caller that writes the next job into the same files
+  waits for `exited`.
 - **Command line** (`tools/cli/render.cpp`): `mitcad-cli render
   <file> -o <image> [--view <name>] [--size WxH] [--samples N]
   [--time-limit S] [--format png|png16|jpeg|exr] [--quality Q]
@@ -1375,7 +1406,12 @@ one.
   is not saved), the format follows the image's extension unless given.
   `--view` is a named view, or a standard view (front, back, left, right,
   top, bottom, iso) fitted orthographically to the bodies' bounding
-  sphere; by default the design's Home view, else iso. Without a view
+  sphere; by default the design's Home view, else iso. The sphere is
+  around the bodies' box as the model measures it, the box of their
+  trimmed faces (`geometry::bounding_box`), not OCCT's plain box, which
+  boxes a face without a mesh by its surface's control points: a
+  supplier's castor 70 mm across, whose spline faces had control points
+  half a metre away, came out as a speck (mitcad#4275). Without a view
   the aspect is width x height. The view's background is the 3D view's
   default light gradient. The worker is `--worker`, else
   `MITCAD_RENDER_WORKER`, else `mitcad-render` next to `mitcad-cli` (in
@@ -1406,7 +1442,10 @@ Decisions and limits:
   "Export Turntable") are final renders too: the shown bodies written
   once as the scene (`render::writeShownScene`, which Render Image also
   uses), then one batch job a frame through the turned camera, PNG of the
-  frame's size and opaque, the render settings' samples and film.
+  frame's size and opaque, the render settings' samples and film. The
+  frames share the job file (and an animation's scene file), so each
+  next frame starts once the last frame's worker has exited cleanly
+  (`FinalRender::exited`, mitcad#4556).
 
 ## Devices
 
@@ -1506,7 +1545,9 @@ device renders on the CPU, as before.
   the run. `MITCAD_RENDER_TEST_THREAD_EXCEPTION=bad_alloc` throws on the
   Automatic choice's session thread (the ctest
   `app.render_worker_thread_exception` and the UI test
-  `render-cpu-restart`).
+  `render-cpu-restart`). The UI test `render-automatic-fillet` renders the
+  reported scene (a filleted extrusion) with Automatic and with the CPU,
+  and fails with the thread failure line when the worker stops.
 - **Kernels**: Cycles' GPU kernels are files it loads at run time
   (`kernel_sm_61.cubin.zst`, `kernel_compute_75.ptx.zst`, …, from
   `<folder>/lib`): `cycles/lib` next to `mitcad-render` in a build folder
@@ -3015,6 +3056,20 @@ scope; they are not inferred from the M1 tests. Qt remains the default UI.
   and no later frame covers it, the style is checked with Rendered off;
   Rendered's own toggle, entered and left twice, returns to the style
   under it (mitcad#3777).
+- `tools/ui-render-automatic-fillet-test.sh` (Windows:
+  `tools/ui-windows-render-automatic-fillet-test.ps1`, ctest
+  `app.ui-windows-render-automatic-fillet`): the scene of a reported
+  worker abort (mitcad#2686), a rectangle extruded with one edge filleted
+  (`tools/ui-scripts/render-automatic-fillet.json`), in the Rendered view
+  with Automatic and then with the CPU chosen explicitly: each renders all
+  its samples on its own device, with no worker stop, no renderer-thread
+  failure and no CPU fallback, and the design stays unchanged and
+  pickable. The test prints both choices' `Render device`, `Render
+  diagnostics` and `Render denoising diagnostics` lines (and on a failure
+  the `Render worker thread failure` line with the device, stage and
+  memory). Automatic chooses the CPU without a supported GPU; on Windows
+  with an NVIDIA GPU it chooses CUDA, the reported path, and `-Worker`
+  can name an installed release's `mitcad-render.exe`.
 - `tools/ui-render-environment-test.sh`: Render Environment on a white box
   and a glass sphere: the Dark Studio renders the box darker than the
   Studio over the same background; a background colour shows without a

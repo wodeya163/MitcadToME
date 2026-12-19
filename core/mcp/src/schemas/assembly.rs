@@ -67,10 +67,11 @@ const POLICY_SETTINGS: &str = "sketches, features, components, attach_to_others,
 
 /// A placement (`TransformInput`): rows of a rotation and a translation, or
 /// a translation with an optional rotation about an axis through the
-/// origin (applied first).
-fn transform(description: &str) -> Value {
+/// origin (applied first). Its `angle` is a number in radians or a text
+/// with an angle unit (mitcad#4403). Also `pose_occurrence`'s `by`.
+pub(super) fn transform(description: &str) -> Value {
     json!({
-        "description": format!("{description}: 3 or 4 rows of 4 numbers (a rotation and a translation in mm), or {{\"translation\": [x, y, z] (mm, default 0), \"rotation\": {{\"axis\": [x, y, z], \"angle\": radians, right-handed}}}} (the rotation about an axis through the origin, applied first)"),
+        "description": format!("{description}: 3 or 4 rows of 4 numbers (a rotation and a translation in mm), or {{\"translation\": [x, y, z] (mm, default 0), \"rotation\": {{\"axis\": [x, y, z], \"angle\": a number in radians or a text with an angle unit (\"90 deg\"), right-handed}}}} (the rotation about an axis through the origin, applied first)"),
         "oneOf": [
             {"type": "array", "minItems": 3, "maxItems": 4,
              "items": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}}},
@@ -80,7 +81,8 @@ fn transform(description: &str) -> Value {
                  "rotation": {"type": "object",
                               "properties": {
                                   "axis": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
-                                  "angle": {"type": "number"}
+                                  "angle": {"type": ["number", "string"],
+                                            "description": "Radians, or a text with an angle unit (\"90 deg\", \"1.5 rad\"), read once"}
                               },
                               "required": ["axis", "angle"],
                               "additionalProperties": false}
@@ -143,7 +145,7 @@ fn components(name: &str) -> Option<Value> {
                 "name": text("Its name; default the next Component<n>"),
                 "transform": transform("Where its occurrence is placed; default where it is"),
                 "activate": flag(true, "Activate the new component"),
-                "policy": {"type": ["string", "object"], "description": format!("Its design policy: a preset (hybrid, part or assembly) or an object of settings (true or false) over the general defaults: {POLICY_SETTINGS}; the general defaults when left out")}
+                "policy": {"type": ["string", "object"], "description": format!("Its design policy: a preset (hybrid, part or assembly) or an object of settings (true or false) over the general defaults: {POLICY_SETTINGS}, and movement (free, joints or play); the general defaults when left out")}
             },
             "required": [],
             "examples": [{"cmd": "create_component", "name": "Bracket"},
@@ -470,7 +472,7 @@ fn others(name: &str) -> Option<Value> {
             "properties": {
                 "component": component(),
                 "preset": choice(&["hybrid", "defaults", "part", "assembly"], "A preset applied first (defaults is hybrid)"),
-                "policy": {"type": "object", "additionalProperties": {"type": "boolean"}, "description": format!("Settings to change, each true or false: {POLICY_SETTINGS}")}
+                "policy": {"type": "object", "additionalProperties": {"type": ["boolean", "string"]}, "description": format!("Settings to change, each true or false: {POLICY_SETTINGS}; and movement, how its components may be moved and kept moved: free (default), joints (only along their joints, assembly constraints and rigid groups) or play (no kept moves, poses only)")}
             },
             "required": [],
             "examples": [{"cmd": "set_policy", "preset": "part"},

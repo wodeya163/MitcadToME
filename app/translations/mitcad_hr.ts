@@ -438,6 +438,181 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     </message>
 </context>
 <context>
+    <name>CamCuttingDataPage</name>
+    <message>
+        <source>Carbide end mill
+m/min</source>
+        <translation>Tvrdometalno glodalo
+m/min</translation>
+    </message>
+    <message>
+        <source>A carbide end mill&apos;s cutting speed</source>
+        <translation>Brzina rezanja tvrdometalnog čeonog glodala</translation>
+    </message>
+    <message>
+        <source>Chip load
+at 10 mm</source>
+        <translation>Posmak po zubu
+za 10 mm</translation>
+    </message>
+    <message>
+        <source>A 10 mm carbide end mill&apos;s chip load per tooth (mm); smaller and larger tools are scaled from it</source>
+        <translation>Posmak po zubu (mm) tvrdometalnog čeonog glodala od 10 mm; manji i veći alati preračunavaju se iz njega</translation>
+    </message>
+    <message>
+        <source>HSS end mill
+m/min</source>
+        <translation>HSS glodalo
+m/min</translation>
+    </message>
+    <message>
+        <source>An HSS end mill&apos;s cutting speed (HSS-Co: 1.15 times)</source>
+        <translation>Brzina rezanja HSS čeonog glodala (HSS-Co: 1,15 puta)</translation>
+    </message>
+    <message>
+        <source>A 10 mm HSS end mill&apos;s chip load per tooth (mm)</source>
+        <translation>Posmak po zubu (mm) HSS čeonog glodala od 10 mm</translation>
+    </message>
+    <message>
+        <source>Carbide drill
+m/min</source>
+        <translation>Tvrdometalno svrdlo
+m/min</translation>
+    </message>
+    <message>
+        <source>A carbide drill&apos;s cutting speed</source>
+        <translation>Brzina rezanja tvrdometalnog svrdla</translation>
+    </message>
+    <message>
+        <source>Feed per rev
+at 10 mm</source>
+        <translation>Posmak po okretaju
+za 10 mm</translation>
+    </message>
+    <message>
+        <source>A 10 mm carbide drill&apos;s feed per revolution (mm); other sizes are scaled from it</source>
+        <translation>Posmak po okretaju (mm) tvrdometalnog svrdla od 10 mm; ostale veličine preračunavaju se iz njega</translation>
+    </message>
+    <message>
+        <source>HSS drill
+m/min</source>
+        <translation>HSS svrdlo
+m/min</translation>
+    </message>
+    <message>
+        <source>An HSS or HSS-Co drill&apos;s cutting speed</source>
+        <translation>Brzina rezanja HSS ili HSS-Co svrdla</translation>
+    </message>
+    <message>
+        <source>A 10 mm HSS drill&apos;s feed per revolution (mm)</source>
+        <translation>Posmak po okretaju (mm) HSS svrdla od 10 mm</translation>
+    </message>
+    <message>
+        <source>HSS tap
+m/min</source>
+        <translation>HSS ureznik
+m/min</translation>
+    </message>
+    <message>
+        <source>An HSS tap&apos;s cutting speed (its feed is its pitch)</source>
+        <translation>Brzina rezanja HSS ureznika (njegov posmak jednak je njegovu koraku navoja)</translation>
+    </message>
+</context>
+<context>
+    <name>CamHoleTool</name>
+    <message>
+        <source>This drill is %1 mm over the Ø%2 holes. OK for clearance holes? Tick Accept Oversize.</source>
+        <translation>Ovo svrdlo je za %1 mm veće od provrta Ø%2. Je li to u redu za provrte za provlačenje? Označite Prihvati predimenzioniranje.</translation>
+    </message>
+    <message>
+        <source>Make Hole Operations…</source>
+        <translation>Izradi operacije za provrte…</translation>
+    </message>
+    <message>
+        <source>Search…</source>
+        <translation>Traži…</translation>
+    </message>
+    <message>
+        <source>Make This Tool</source>
+        <translation>Izradi ovaj alat</translation>
+    </message>
+    <message>
+        <source>Pick a Tool…</source>
+        <translation>Odaberi alat…</translation>
+    </message>
+    <message>
+        <source>Suggested and chosen: %1</source>
+        <translation>Predloženo i odabrano: %1</translation>
+    </message>
+    <message>
+        <source>Suggested: %1</source>
+        <translation>Predloženo: %1</translation>
+    </message>
+    <message>
+        <source>Use T%1</source>
+        <translation>Upotrijebi T%1</translation>
+    </message>
+    <message>
+        <source>Add the Crib&apos;s T%1</source>
+        <translation>Dodaj T%1 iz skladišta</translation>
+    </message>
+    <message>
+        <source>Add from %1…</source>
+        <translation>Dodaj iz %1…</translation>
+    </message>
+</context>
+<context>
+    <name>CamOperationSections</name>
+    <message>
+        <source>Geometry</source>
+        <translation>Geometrija</translation>
+    </message>
+    <message>
+        <source>Tool</source>
+        <translation>Alat</translation>
+    </message>
+    <message>
+        <source>Feeds and speeds</source>
+        <translation>Posmaci i brzine</translation>
+    </message>
+    <message>
+        <source>Depths</source>
+        <translation>Dubine</translation>
+    </message>
+    <message>
+        <source>Passes</source>
+        <translation>Prolazi</translation>
+    </message>
+    <message>
+        <source>Drilling</source>
+        <translation>Bušenje</translation>
+    </message>
+    <message>
+        <source>Tabs</source>
+        <translation>Mostići</translation>
+    </message>
+    <message>
+        <source>Entry</source>
+        <translation>Ulaz</translation>
+    </message>
+    <message>
+        <source>Heights</source>
+        <translation>Visine</translation>
+    </message>
+    <message>
+        <source>Linking</source>
+        <translation>Povezivanje</translation>
+    </message>
+    <message>
+        <source>Spindle</source>
+        <translation>Vreteno</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>Više</translation>
+    </message>
+</context>
+<context>
     <name>CamPlayer</name>
     <message numerus="yes">
         <source>+ %n tool change(s)</source>
@@ -537,6 +712,63 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
 </context>
 <context>
     <name>Choice</name>
+    <message>
+        <source>Normal</source>
+        <comment>A hole&apos;s fit: the medium one, between Fine and Coarse</comment>
+        <translation>Normalno</translation>
+    </message>
+    <message>
+        <source>Choose an operation</source>
+        <translation>Odaberite operaciju</translation>
+    </message>
+    <message>
+        <source>Same Thread</source>
+        <translation>Isti navoj</translation>
+    </message>
+    <message>
+        <source>Nearest First</source>
+        <translation>Najbliži prvi</translation>
+    </message>
+    <message>
+        <source>In Rows</source>
+        <translation>U redovima</translation>
+    </message>
+    <message>
+        <source>As Picked</source>
+        <translation>Kako je odabrano</translation>
+    </message>
+    <message>
+        <source>Along X</source>
+        <translation>Duž X</translation>
+    </message>
+    <message>
+        <source>Along Y</source>
+        <translation>Duž Y</translation>
+    </message>
+    <message>
+        <source>Along the Long Side</source>
+        <translation>Duž duže stranice</translation>
+    </message>
+    <message>
+        <source>Fixed size</source>
+        <translation>Fiksna veličina</translation>
+    </message>
+    <message>
+        <source>Box point</source>
+        <translation>Točka kvadra</translation>
+    </message>
+    <message>
+        <source>Model only</source>
+        <translation>Samo model</translation>
+    </message>
+    <message>
+        <source>Stock and model</source>
+        <translation>Pripremak i model</translation>
+    </message>
+    <message>
+        <source>Stock only</source>
+        <translation>Samo pripremak</translation>
+    </message>
     <message>
         <source>Millimeters</source>
         <translation>Milimetri</translation>
@@ -782,6 +1014,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Aluminij 7075</translation>
     </message>
     <message>
+        <source>Brass C360</source>
+        <translation>Mesing C360</translation>
+    </message>
+    <message>
+        <source>Copper C110</source>
+        <translation>Bakar C110</translation>
+    </message>
+    <message>
         <source>Plastic (POM, nylon, PE)</source>
         <translation>Plastika (POM, najlon, PE)</translation>
     </message>
@@ -796,6 +1036,38 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Plywood</source>
         <translation>Šperploča</translation>
+    </message>
+    <message>
+        <source>Selected Holes</source>
+        <translation>Odabrane rupe</translation>
+    </message>
+    <message>
+        <source>Same Diameter</source>
+        <translation>Isti promjer</translation>
+    </message>
+    <message>
+        <source>Diameter Range</source>
+        <translation>Raspon promjera</translation>
+    </message>
+    <message>
+        <source>Drilling - Rapid Out</source>
+        <translation>Bušenje s brzim povlačenjem alata</translation>
+    </message>
+    <message>
+        <source>Spot Drilling</source>
+        <translation>Bušenje na mjestu</translation>
+    </message>
+    <message>
+        <source>Counterboring - Dwell and Rapid Out</source>
+        <translation>Protusmjerno bušenje s pauzom i brzim povlačenjem alata</translation>
+    </message>
+    <message>
+        <source>Chip Breaking - Partial Retract</source>
+        <translation>Lomljenje strugotina s djelomičnim povlačenjem alata</translation>
+    </message>
+    <message>
+        <source>Deep Drilling - Full Retract</source>
+        <translation>Bušenje dubokih rupa s potpunim povlačenjem alata</translation>
     </message>
     <message>
         <source>From Tool Library…</source>
@@ -1094,6 +1366,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Odvojeni dijelovi</translation>
     </message>
     <message>
+        <source>Fixed Plane</source>
+        <translation>Fiksna ravnina</translation>
+    </message>
+    <message>
+        <source>Parting Line</source>
+        <translation>Linija razdvajanja</translation>
+    </message>
+    <message>
         <source>Automatic</source>
         <translation>Automatski</translation>
     </message>
@@ -1186,6 +1466,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Umetak za toplinsku ugradnju</translation>
     </message>
     <message>
+        <source>Rivet Nut</source>
+        <translation>Zakovna matica</translation>
+    </message>
+    <message>
         <source>Faces, Edges and Vertices</source>
         <translation>Plohe, bridovi i vrhovi</translation>
     </message>
@@ -1264,6 +1548,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Two Points</source>
         <translation>Dvije točke</translation>
+    </message>
+    <message>
+        <source>Points on Faces</source>
+        <translation>Točke na plohama</translation>
     </message>
     <message>
         <source>Fixed</source>
@@ -1386,6 +1674,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kao iznad</translation>
     </message>
     <message>
+        <source>Along an Edge or Axis</source>
+        <translation>Duž brida ili osi</translation>
+    </message>
+    <message>
         <source>Triangles</source>
         <translation>Trokuti</translation>
     </message>
@@ -1400,6 +1692,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Coordinate System to Coordinate System</source>
         <translation>Iz koordinatnog sustava u koordinatni sustav</translation>
+    </message>
+    <message>
+        <source>Component Origin</source>
+        <translation>Ishodište komponente</translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation>Točka</translation>
     </message>
     <message>
         <source>Grid</source>
@@ -1634,6 +1934,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Dijagonalno</translation>
     </message>
     <message>
+        <source>Trim Walls to Bend</source>
+        <translation>Obreži stijenke do pregiba</translation>
+    </message>
+    <message>
         <source>Aligned</source>
         <translation>Poravnato</translation>
     </message>
@@ -1680,6 +1984,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Approximate</source>
         <translation>Približno</translation>
+    </message>
+    <message>
+        <source>Smallest Diameter</source>
+        <translation>Najmanji promjer</translation>
+    </message>
+    <message>
+        <source>Largest Diameter</source>
+        <translation>Najveći promjer</translation>
     </message>
     <message>
         <source>Profiles</source>
@@ -1732,6 +2044,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Neutral Radius</source>
         <translation>Neutralni polumjer</translation>
+    </message>
+    <message>
+        <source>Section K-Factor</source>
+        <translation>K-faktor presjeka</translation>
     </message>
     <message>
         <source>From Component</source>
@@ -1854,8 +2170,36 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Broj bez jedinice</translation>
     </message>
     <message>
+        <source>As Stored</source>
+        <translation>Kako je spremljeno</translation>
+    </message>
+    <message>
         <source>Length</source>
         <translation>Duljina</translation>
+    </message>
+    <message>
+        <source>Total length</source>
+        <translation>Ukupna duljina</translation>
+    </message>
+    <message>
+        <source>Area</source>
+        <translation>Površina</translation>
+    </message>
+    <message>
+        <source>Total area</source>
+        <translation>Ukupna površina</translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>Obujam</translation>
+    </message>
+    <message>
+        <source>Diameter</source>
+        <translation>Promjer</translation>
+    </message>
+    <message>
+        <source>Minimum distance</source>
+        <translation>Najmanja udaljenost</translation>
     </message>
     <message>
         <source>Center</source>
@@ -1882,6 +2226,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Prilagodi opsegu</translation>
     </message>
     <message>
+        <source>Position</source>
+        <translation>Položaj</translation>
+    </message>
+    <message>
         <source>As Shown</source>
         <translation>Prema prikazu</translation>
     </message>
@@ -1904,6 +2252,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Evenly Spaced</source>
         <translation>Ravnomjerno raspoređeno</translation>
+    </message>
+    <message>
+        <source>Coincident</source>
+        <translation>Podudarnost</translation>
     </message>
     <message>
         <source>Whole Image</source>
@@ -2258,12 +2610,28 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Oko osi Y, u drugom smjeru</translation>
     </message>
     <message>
-        <source>Along X</source>
-        <translation>Duž osi X</translation>
+        <source>Along −X</source>
+        <translation>Duž osi −X</translation>
     </message>
     <message>
-        <source>Along Y</source>
-        <translation>Duž osi Y</translation>
+        <source>Along −Y</source>
+        <translation>Duž osi −Y</translation>
+    </message>
+    <message>
+        <source>As Set</source>
+        <translation>Kako je konfigurirano</translation>
+    </message>
+    <message>
+        <source>Order by Operation</source>
+        <translation>Sortiraj prema operaciji strojne obrade</translation>
+    </message>
+    <message>
+        <source>Preserve Order</source>
+        <translation>Zadrži red</translation>
+    </message>
+    <message>
+        <source>Order by Tool</source>
+        <translation>Sortiraj prema alatu za rezanje</translation>
     </message>
     <message>
         <source>Along Z (standing)</source>
@@ -2370,12 +2738,72 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Nevezano: zadana duljina</translation>
     </message>
     <message>
+        <source>Turns freely</source>
+        <translation>Slobodno se zakreće</translation>
+    </message>
+    <message>
         <source>End A</source>
         <translation>Kraj A</translation>
     </message>
     <message>
         <source>End B</source>
         <translation>Kraj B</translation>
+    </message>
+    <message>
+        <source>Drill</source>
+        <translation>Bušenje</translation>
+    </message>
+    <message>
+        <source>Slot nut</source>
+        <translation>Matica za utor</translation>
+    </message>
+    <message>
+        <source>First wall</source>
+        <translation>Prva stijenka</translation>
+    </message>
+    <message>
+        <source>Through profile</source>
+        <translation>Kroz profil</translation>
+    </message>
+    <message>
+        <source>Auto: from the hole</source>
+        <translation>Automatski: prema provrtu</translation>
+    </message>
+    <message>
+        <source>Socket head ISO 4762 / DIN 912</source>
+        <translation>Cilindrična glava s unutarnjim šesterokutom ISO 4762 / DIN 912</translation>
+    </message>
+    <message>
+        <source>Hexagon head ISO 4017 / DIN 933</source>
+        <translation>Šesterokutna glava ISO 4017 / DIN 933</translation>
+    </message>
+    <message>
+        <source>Countersunk ISO 10642 / DIN 7991</source>
+        <translation>Upuštena glava ISO 10642 / DIN 7991</translation>
+    </message>
+    <message>
+        <source>Rivet nut</source>
+        <translation>Zakovna matica</translation>
+    </message>
+    <message>
+        <source>Flat head</source>
+        <translation>Plosnata glava</translation>
+    </message>
+    <message>
+        <source>Reduced head</source>
+        <translation>Smanjena glava</translation>
+    </message>
+    <message>
+        <source>In the design</source>
+        <translation>U projektu</translation>
+    </message>
+    <message>
+        <source>From Library…</source>
+        <translation>Iz biblioteke…</translation>
+    </message>
+    <message>
+        <source>From Web…</source>
+        <translation>S weba…</translation>
     </message>
     <message>
         <source>Flat</source>
@@ -2626,6 +3054,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Pomoćna geometrija</translation>
     </message>
     <message>
+        <source>Placement Sketch</source>
+        <translation>Skica položaja</translation>
+    </message>
+    <message>
         <source>From Two Edges</source>
         <translation>Prema dvama bridovima</translation>
     </message>
@@ -2864,6 +3296,30 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Uniform</source>
         <translation>Jednoliko</translation>
+    </message>
+    <message>
+        <source>Sketch YZ Plane</source>
+        <translation>Ravnina skice YZ</translation>
+    </message>
+    <message>
+        <source>Sketch ZX Plane</source>
+        <translation>Ravnina skice ZX</translation>
+    </message>
+    <message>
+        <source>Sketch XY Plane</source>
+        <translation>Ravnina skice XY</translation>
+    </message>
+    <message>
+        <source>Sketch X Axis</source>
+        <translation>Os skice X</translation>
+    </message>
+    <message>
+        <source>Sketch Y Axis</source>
+        <translation>Os skice Y</translation>
+    </message>
+    <message>
+        <source>Sketch Z Axis</source>
+        <translation>Os skice Z</translation>
     </message>
     <message>
         <source>Extent</source>
@@ -3248,6 +3704,34 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Symmetry</source>
         <translation>Simetrija</translation>
+    </message>
+    <message>
+        <source>As Edge Cells</source>
+        <translation>Kao rubne ćelije</translation>
+    </message>
+    <message>
+        <source>Tangent to Face</source>
+        <translation>Tangentno na plohu</translation>
+    </message>
+    <message>
+        <source>Straight (RAA)</source>
+        <translation>Ravno (RAA)</translation>
+    </message>
+    <message>
+        <source>Diagonal Left (RBL)</source>
+        <translation>Dijagonalno lijevo (RBL)</translation>
+    </message>
+    <message>
+        <source>Diagonal Right (RBR)</source>
+        <translation>Dijagonalno desno (RBR)</translation>
+    </message>
+    <message>
+        <source>Crossed, Raised Points (RGE)</source>
+        <translation>Ukršteno, izdignute točke (RGE)</translation>
+    </message>
+    <message>
+        <source>Crossed, Sunken Points (RGV)</source>
+        <translation>Ukršteno, udubljene točke (RGV)</translation>
     </message>
     <message>
         <source>Vertices</source>
@@ -3932,6 +4416,70 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>By Plane</source>
         <translation>Po ravnini</translation>
+    </message>
+    <message>
+        <source>M3</source>
+        <translation>M3</translation>
+    </message>
+    <message>
+        <source>M4</source>
+        <translation>M4</translation>
+    </message>
+    <message>
+        <source>M5</source>
+        <translation>M5</translation>
+    </message>
+    <message>
+        <source>M6</source>
+        <translation>M6</translation>
+    </message>
+    <message>
+        <source>M8</source>
+        <translation>M8</translation>
+    </message>
+    <message>
+        <source>M10</source>
+        <translation>M10</translation>
+    </message>
+    <message>
+        <source>M12</source>
+        <translation>M12</translation>
+    </message>
+    <message>
+        <source>M14</source>
+        <translation>M14</translation>
+    </message>
+    <message>
+        <source>M16</source>
+        <translation>M16</translation>
+    </message>
+    <message>
+        <source>M20</source>
+        <translation>M20</translation>
+    </message>
+    <message>
+        <source>M24</source>
+        <translation>M24</translation>
+    </message>
+    <message>
+        <source>Enforcer</source>
+        <translation>Nametač</translation>
+    </message>
+    <message>
+        <source>Blocker</source>
+        <translation>Blokator</translation>
+    </message>
+    <message>
+        <source>Body along the face</source>
+        <translation>Tijelo uzduž plohe</translation>
+    </message>
+    <message>
+        <source>This face only</source>
+        <translation>Samo ova ploha</translation>
+    </message>
+    <message>
+        <source>Axis Distance</source>
+        <translation>Udaljenost osi</translation>
     </message>
 </context>
 <context>
@@ -4867,6 +5415,13 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     </message>
 </context>
 <context>
+    <name>DrawingRibbonLabel</name>
+    <message>
+        <source>Finish</source>
+        <translation>Površina</translation>
+    </message>
+</context>
+<context>
     <name>DrawingStaleView</name>
     <message numerus="yes">
         <source>%n body(s) not shown</source>
@@ -5223,6 +5778,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Polumjer</translation>
     </message>
     <message>
+        <source>Parallel to Edge</source>
+        <translation>Paralelno s bridom</translation>
+    </message>
+    <message>
+        <source>Perpendicular to Edge</source>
+        <translation>Okomito na brid</translation>
+    </message>
+    <message>
         <source>Diameter</source>
         <translation>Promjer</translation>
     </message>
@@ -5307,10 +5870,6 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Crta središnjicu kroz dvije kružnice ili između dvaju bridova</translation>
     </message>
     <message>
-        <source>Click two circles, or two parallel edges</source>
-        <translation>Kliknite dvije kružnice ili dva paralelna brida</translation>
-    </message>
-    <message>
         <source>Drawn</source>
         <translation>Mjesto crtanja</translation>
     </message>
@@ -5353,6 +5912,30 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Click the arc&apos;s center, its start, then its end (counter-clockwise)</source>
         <translation>Kliknite središte luka, zatim početak i kraj (suprotno smjeru kazaljke na satu)</translation>
+    </message>
+    <message>
+        <source>Circle</source>
+        <translation>Kružnica</translation>
+    </message>
+    <message>
+        <source>Draws a circle on the sheet or in a view, outside the design</source>
+        <translation>Crta kružnicu na listu ili u prikazu, izvan modela</translation>
+    </message>
+    <message>
+        <source>Click the circle&apos;s center, then a point on it</source>
+        <translation>Kliknite središte kružnice, zatim točku na njoj</translation>
+    </message>
+    <message>
+        <source>Rectangle</source>
+        <translation>Pravokutnik</translation>
+    </message>
+    <message>
+        <source>Draws a rectangle on the sheet or in a view, outside the design</source>
+        <translation>Crta pravokutnik na listu ili u prikazu, izvan modela</translation>
+    </message>
+    <message>
+        <source>Click two opposite corners of the rectangle</source>
+        <translation>Kliknite dva nasuprotna kuta pravokutnika</translation>
     </message>
     <message>
         <source>Hatch</source>
@@ -5503,14 +6086,6 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kvaliteta površine</translation>
     </message>
     <message>
-        <source>Puts a surface finish symbol on a face</source>
-        <translation>Postavlja oznaku kvalitete površine na plohu</translation>
-    </message>
-    <message>
-        <source>Click the edge of the face the symbol stands on</source>
-        <translation>Kliknite brid plohe na koji želite postaviti oznaku</translation>
-    </message>
-    <message>
         <source>Surface</source>
         <translation>Površina</translation>
     </message>
@@ -5647,6 +6222,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Napomene savijanja</translation>
     </message>
     <message>
+        <source>Flip</source>
+        <translation>Preokreni</translation>
+    </message>
+    <message>
         <source>Projected View</source>
         <translation>Projicirani prikaz</translation>
     </message>
@@ -5657,6 +6236,22 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Drag out of a view, or click where the next view goes</source>
         <translation>Povucite iz prikaza ili kliknite mjesto za sljedeći prikaz</translation>
+    </message>
+    <message>
+        <source>Auxiliary View</source>
+        <translation>Pomoćni prikaz</translation>
+    </message>
+    <message>
+        <source>Projects a view square to an edge of a view</source>
+        <translation>Projicira prikaz okomito na brid prikaza</translation>
+    </message>
+    <message>
+        <source>Click a straight edge on a view, then where the auxiliary view goes</source>
+        <translation>Kliknite ravan brid na prikazu, zatim mjesto za pomoćni prikaz</translation>
+    </message>
+    <message>
+        <source>Click where the auxiliary view goes</source>
+        <translation>Kliknite mjesto za pomoćni prikaz</translation>
     </message>
     <message>
         <source>Section View</source>
@@ -5751,6 +6346,30 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Splajn</translation>
     </message>
     <message>
+        <source>Decimals</source>
+        <translation>Decimale</translation>
+    </message>
+    <message>
+        <source>Fractional Inches</source>
+        <translation>Razlomljeni inči</translation>
+    </message>
+    <message>
+        <source>Feet and Fractional Inches</source>
+        <translation>Stope i razlomljeni inči</translation>
+    </message>
+    <message>
+        <source>Drawing&apos;s</source>
+        <translation>Crteža</translation>
+    </message>
+    <message>
+        <source>Bevel Butt with Broad Root Face (Left Chamfer)</source>
+        <translation>Sučeoni zavar s jednostranim skošenjem i širokom korijenskom plohom (skošenje lijevo)</translation>
+    </message>
+    <message>
+        <source>Bevel Butt with Broad Root Face (Right Chamfer)</source>
+        <translation>Sučeoni zavar s jednostranim skošenjem i širokom korijenskom plohom (skošenje desno)</translation>
+    </message>
+    <message>
         <source>Undercut (-)</source>
         <translation>Odstranjivanje materijala (-)</translation>
     </message>
@@ -5765,6 +6384,18 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Straight</source>
         <translation>Ravno</translation>
+    </message>
+    <message>
+        <source>Click two circles, or two parallel edges (edge-on circles count as edges)</source>
+        <translation>Kliknite dvije kružnice ili dva paralelna brida (kružnice viđene sa strane računaju se kao bridovi)</translation>
+    </message>
+    <message>
+        <source>Puts a surface finish symbol on a face or on the sheet</source>
+        <translation>Postavlja oznaku kvalitete površine na plohu ili na list</translation>
+    </message>
+    <message>
+        <source>Click the edge of the face the symbol stands on, or the sheet for a general symbol</source>
+        <translation>Kliknite brid plohe na kojoj oznaka stoji ili list za opću oznaku</translation>
     </message>
     <message>
         <source>Sketched</source>
@@ -6026,12 +6657,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Automatski</translation>
     </message>
     <message>
-        <source>An isometric view shows no hidden edges</source>
-        <translation>Izometrijski prikaz ne prikazuje skrivene bridove</translation>
-    </message>
-    <message>
         <source>A section view shows no hidden edges</source>
         <translation>Presjek ne prikazuje skrivene bridove</translation>
+    </message>
+    <message>
+        <source>Draws the view&apos;s edges over its shaded faces</source>
+        <translation>Crta bridove prikaza preko njegovih sjenčanih ploha</translation>
+    </message>
+    <message>
+        <source>Only a shaded view can leave out its edges</source>
+        <translation>Samo sjenčani prikaz može izostaviti svoje bridove</translation>
     </message>
 </context>
 <context>
@@ -6605,6 +7240,18 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <source>Cancel</source>
         <translation>Odustani</translation>
     </message>
+    <message>
+        <source>%1 is T%2 here, in another holder: check its stick-out.</source>
+        <translation>%1 je ovdje T%2, u drugom držaču: provjerite njegov prepust.</translation>
+    </message>
+    <message>
+        <source>T%1 is taken in this design: %2 is T%3 here.</source>
+        <translation>T%1 je zauzet u ovom modelu: %2 je ovdje T%3.</translation>
+    </message>
+    <message>
+        <source>%1 added as T%2.</source>
+        <translation>%1 je dodan kao T%2.</translation>
+    </message>
 </context>
 <context>
     <name>MaterialName</name>
@@ -6787,12 +7434,12 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Uvozi bez ove datoteke. Njezine instance ostaju kao prazna komponenta</translation>
     </message>
     <message>
-        <source>Assemblies (*.iam)</source>
-        <translation>Sklopovi (*.iam)</translation>
+        <source>Assemblies (%1)</source>
+        <translation>Sklopovi (%1)</translation>
     </message>
     <message>
-        <source>Parts (*.ipt)</source>
-        <translation>Dijelovi (*.ipt)</translation>
+        <source>Parts (%1)</source>
+        <translation>Dijelovi (%1)</translation>
     </message>
     <message>
         <source>Find %1</source>
@@ -7963,6 +8610,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Nema projekata s verzijama na popisu.</translation>
     </message>
     <message>
+        <source>Choose a design, or several with Ctrl+click and Shift+click.</source>
+        <translation>Odaberite model ili više njih pomoću Ctrl+klik i Shift+klik.</translation>
+    </message>
+    <message>
         <source>Choose a design.</source>
         <translation>Odaberite model.</translation>
     </message>
@@ -8122,8 +8773,84 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Pri spremanju modela dodjeljuje sljedeći slobodan broj svakom novom dijelu projekta</translation>
     </message>
     <message>
+        <source>Design policy (saved as a version)</source>
+        <translation>Pravila modela (spremaju se kao verzija)</translation>
+    </message>
+    <message>
+        <source>The preset New Design starts the project&apos;s designs with</source>
+        <translation>Predložak postavki s kojim naredba Novi model pokreće modele projekta</translation>
+    </message>
+    <message>
+        <source>Default preset:</source>
+        <translation>Zadani predložak postavki:</translation>
+    </message>
+    <message>
+        <source>Enforce: designs keep to the allowed presets</source>
+        <translation>Nametni: modeli ostaju unutar dopuštenih predložaka postavki</translation>
+    </message>
+    <message>
+        <source>Refuses a change that takes a design&apos;s Root beyond the allowed presets</source>
+        <translation>Odbija promjenu zbog koje korijen modela izlazi izvan dopuštenih predložaka postavki</translation>
+    </message>
+    <message>
+        <source>Allowed presets:</source>
+        <translation>Dopušteni predlošci postavki:</translation>
+    </message>
+    <message>
         <source>None</source>
         <translation>Ništa</translation>
+    </message>
+    <message>
+        <source>New designs start with each person&apos;s own choice, and keep any policy</source>
+        <translation>Novi modeli počinju s vlastitim izborom svake osobe i zadržavaju bilo koja pravila</translation>
+    </message>
+    <message>
+        <source>The default preset is always allowed</source>
+        <translation>Zadani predložak postavki uvijek je dopušten</translation>
+    </message>
+    <message>
+        <source>Designs of this preset are allowed in the project</source>
+        <translation>Modeli s ovim predloškom postavki dopušteni su u projektu</translation>
+    </message>
+    <message>
+        <source>The project&apos;s designs could not be checked: %1</source>
+        <translation>Modeli projekta nisu se mogli provjeriti: %1</translation>
+    </message>
+    <message>
+        <source>other settings</source>
+        <translation>ostale postavke</translation>
+    </message>
+    <message>
+        <source>No design policy: each design keeps its own.</source>
+        <translation>Bez pravila modela: svaki model zadržava svoja.</translation>
+    </message>
+    <message>
+        <source>A template only: new designs start as %1, and their policies can be changed freely.</source>
+        <translation>Samo predložak: novi modeli počinju kao %1, a njihova se pravila mogu slobodno mijenjati.</translation>
+    </message>
+    <message numerus="yes">
+        <source>All %n design(s) of the project match the policy.</source>
+        <translation>
+            <numerusform>%n model projekta odgovara pravilima.</numerusform>
+            <numerusform>Sva %n modela projekta odgovaraju pravilima.</numerusform>
+            <numerusform>Svih %n modela projekta odgovara pravilima.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n design(s) of the project do not match the policy: %1%2. They stay as they are; open each one and change its Root to an allowed preset in Design Policy. Until then only changes toward the policy are accepted in them.</source>
+        <translation>
+            <numerusform>%n model projekta ne odgovara pravilima: %1%2. Ostaje kakav jest; otvorite ga i u Pravilima modela promijenite njegov korijen u dopušteni predložak postavki. Do tada se u njemu prihvaćaju samo promjene prema pravilima.</numerusform>
+            <numerusform>%n modela projekta ne odgovaraju pravilima: %1%2. Ostaju kakvi jesu; otvorite svaki i u Pravilima modela promijenite njegov korijen u dopušteni predložak postavki. Do tada se u njima prihvaćaju samo promjene prema pravilima.</numerusform>
+            <numerusform>%n modela projekta ne odgovara pravilima: %1%2. Ostaju kakvi jesu; otvorite svaki i u Pravilima modela promijenite njegov korijen u dopušteni predložak postavki. Do tada se u njima prihvaćaju samo promjene prema pravilima.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source> and %n more</source>
+        <translation>
+            <numerusform> i još %n</numerusform>
+            <numerusform> i još %n</numerusform>
+            <numerusform> i još %n</numerusform>
+        </translation>
     </message>
     <message>
         <source>Text before each number, such as the project&apos;s code</source>
@@ -8766,7 +9493,7 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     </message>
     <message>
         <source>Component</source>
-        <translation>Sastavnica</translation>
+        <translation>Komponenta</translation>
     </message>
     <message>
         <source>Hybrid</source>
@@ -8827,6 +9554,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Length (mm)</source>
         <translation>Duljina (mm)</translation>
+    </message>
+    <message>
+        <source>Length (%1)</source>
+        <translation>Duljina (%1)</translation>
     </message>
     <message>
         <source>End A</source>
@@ -9021,10 +9752,6 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Širina %1</translation>
     </message>
     <message>
-        <source>%1; %2 mm thick; %3 m</source>
-        <translation>%1; debljina %2 mm; %3 m</translation>
-    </message>
-    <message>
         <source>Bill of Materials</source>
         <translation>Sastavnica materijala</translation>
     </message>
@@ -9053,16 +9780,96 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Masa (kg)</translation>
     </message>
     <message>
+        <source>Mass (%1)</source>
+        <translation>Masa (%1)</translation>
+    </message>
+    <message>
         <source>Item</source>
         <translation>Stavka</translation>
     </message>
     <message>
         <source>Design</source>
-        <translation>Projekt</translation>
+        <translation>Model</translation>
     </message>
     <message>
         <source>Ref</source>
         <translation>Ref.</translation>
+    </message>
+    <message>
+        <source>Mass Each (%1)</source>
+        <translation>Masa po komadu (%1)</translation>
+    </message>
+    <message>
+        <source>Actual (%1)</source>
+        <translation>Stvarno (%1)</translation>
+    </message>
+    <message>
+        <source>Running Feet (ft)</source>
+        <translation>Dužne stope (ft)</translation>
+    </message>
+    <message>
+        <source>Volume (board feet)</source>
+        <translation>Obujam (daskaste stope)</translation>
+    </message>
+    <message>
+        <source>Cover Width (%1)</source>
+        <translation>Pokrivna širina (%1)</translation>
+    </message>
+    <message>
+        <source>Area Covered (ft²)</source>
+        <translation>Pokrivena površina (ft²)</translation>
+    </message>
+    <message>
+        <source>Stock Length (%1)</source>
+        <translation>Duljina sirovca (%1)</translation>
+    </message>
+    <message>
+        <source>Pieces (%1, in cutting order; | between stock pieces)</source>
+        <translation>Dijelovi (%1, redoslijedom rezanja; | između sirovaca)</translation>
+    </message>
+    <message>
+        <source>Offcut (%1)</source>
+        <translation>Ostatak nakon rezanja (%1)</translation>
+    </message>
+    <message>
+        <source>Too Long for the Stock (%1)</source>
+        <translation>Predugo za sirovac (%1)</translation>
+    </message>
+    <message>
+        <source>Stock Lengths (%1)</source>
+        <translation>Duljine sirovaca (%1)</translation>
+    </message>
+    <message>
+        <source>Width (%1)</source>
+        <translation>Širina (%1)</translation>
+    </message>
+    <message>
+        <source>Height (%1)</source>
+        <translation>Visina (%1)</translation>
+    </message>
+    <message>
+        <source>Thickness (%1)</source>
+        <translation>Debljina (%1)</translation>
+    </message>
+    <message>
+        <source>Area (in²)</source>
+        <translation>Površina (in²)</translation>
+    </message>
+    <message>
+        <source>Size Before Banding (%1)</source>
+        <translation>Dimenzije prije obrubljivanja (%1)</translation>
+    </message>
+    <message>
+        <source>Area (ft²)</source>
+        <translation>Površina (ft²)</translation>
+    </message>
+    <message>
+        <source>Volume (ft³)</source>
+        <translation>Obujam (ft³)</translation>
+    </message>
+    <message>
+        <source>%1; %2 thick; %3</source>
+        <translation>%1; debljina %2; %3</translation>
     </message>
     <message>
         <source>Sheet Parts</source>
@@ -9077,8 +9884,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Širina razvijenog lima (mm)</translation>
     </message>
     <message>
+        <source>Flat Width (%1)</source>
+        <translation>Širina razvijenog lima (%1)</translation>
+    </message>
+    <message>
         <source>Flat Height (mm)</source>
         <translation>Visina razvijenog lima (mm)</translation>
+    </message>
+    <message>
+        <source>Flat Height (%1)</source>
+        <translation>Visina razvijenog lima (%1)</translation>
     </message>
     <message>
         <source>Bends</source>
@@ -9110,15 +9925,23 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     </message>
     <message>
         <source>Bead</source>
-        <translation>Šav</translation>
+        <translation>Rebro za ukrućenje</translation>
     </message>
     <message>
         <source>Size (mm)</source>
         <translation>Veličina (mm)</translation>
     </message>
     <message>
+        <source>Size (%1)</source>
+        <translation>Veličina (%1)</translation>
+    </message>
+    <message>
         <source>Volume (mm³)</source>
         <translation>Obujam (mm³)</translation>
+    </message>
+    <message>
+        <source>Volume (in³)</source>
+        <translation>Obujam (in³)</translation>
     </message>
     <message>
         <source>Process</source>
@@ -9130,7 +9953,7 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     </message>
     <message>
         <source>Fillet</source>
-        <translation>Kutni</translation>
+        <translation>Zaobljenje</translation>
     </message>
     <message>
         <source>Groove</source>
@@ -9458,44 +10281,92 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Element</translation>
     </message>
     <message>
+        <source>The rolling elements: printed dumbbells, rollers or balls, or bought airsoft balls</source>
+        <translation>Kotrljajući elementi: ispisane bučice, valjci ili kuglice ili kupljene airsoft kuglice</translation>
+    </message>
+    <message>
         <source>Groove Into</source>
         <translation>Ureži utor u</translation>
+    </message>
+    <message>
+        <source>A round face of a body to cut the raceway into; that body becomes one race</source>
+        <translation>Okrugla ploha tijela u koju se urezuje staza; to tijelo postaje jedan prsten</translation>
     </message>
     <message>
         <source>Offset</source>
         <translation>Odmak</translation>
     </message>
     <message>
+        <source>How far along the face from its end; 0: in the middle of the face</source>
+        <translation>Udaljenost duž plohe od njezina kraja; 0: sredina plohe</translation>
+    </message>
+    <message>
         <source>Fit Clearance</source>
         <translation>Zazor dosjeda</translation>
+    </message>
+    <message>
+        <source>How far a size&apos;s bore may be from the shaft, or its outside from the hole, and still fit</source>
+        <translation>Koliko provrt neke veličine smije odstupati od vratila ili njezin vanjski promjer od rupe, a da još pristaje</translation>
+    </message>
+    <message>
+        <source>A standard size, which sets the bore, outside diameter and width; Custom: type them</source>
+        <translation>Standardna veličina koja određuje provrt, vanjski promjer i širinu; Prilagođeno: upišite ih sami</translation>
     </message>
     <message>
         <source>Bore</source>
         <translation>Provrt</translation>
     </message>
     <message>
+        <source>The diameter of the inner race&apos;s hole</source>
+        <translation>Promjer rupe unutarnjeg prstena</translation>
+    </message>
+    <message>
         <source>Outside Diameter</source>
         <translation>Vanjski promjer</translation>
+    </message>
+    <message>
+        <source>The diameter of the outer race&apos;s outside</source>
+        <translation>Vanjski promjer vanjskog prstena</translation>
     </message>
     <message>
         <source>Width</source>
         <translation>Širina</translation>
     </message>
     <message>
+        <source>The bearing&apos;s length along its axis</source>
+        <translation>Duljina ležaja duž njegove osi</translation>
+    </message>
+    <message>
         <source>Flange</source>
         <translation>Prirubnica</translation>
+    </message>
+    <message>
+        <source>A flange round the outer race at the face on the plane</source>
+        <translation>Prirubnica oko vanjskog prstena na plohi na ravnini</translation>
     </message>
     <message>
         <source>Flange Diameter</source>
         <translation>Promjer prirubnice</translation>
     </message>
     <message>
+        <source>The flange&apos;s outside diameter, larger than the bearing&apos;s outside</source>
+        <translation>Vanjski promjer prirubnice, veći od vanjskog promjera ležaja</translation>
+    </message>
+    <message>
         <source>Flange Thickness</source>
         <translation>Debljina prirubnice</translation>
     </message>
     <message>
+        <source>How thick the flange is along the axis, less than the width</source>
+        <translation>Debljina prirubnice duž osi, manja od širine</translation>
+    </message>
+    <message>
         <source>Radial Clearance</source>
         <translation>Radijalni zazor</translation>
+    </message>
+    <message>
+        <source>The gap across the round faces between the elements and the races</source>
+        <translation>Razmak preko okruglih ploha između elemenata i prstenova</translation>
     </message>
     <message>
         <source>Printing</source>
@@ -9506,32 +10377,64 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Aksijalni zazor</translation>
     </message>
     <message>
+        <source>The gap along the axis at the sloped faces between the elements and the races</source>
+        <translation>Razmak duž osi na kosim plohama između elemenata i prstenova</translation>
+    </message>
+    <message>
         <source>Element Gap</source>
         <translation>Razmak elemenata</translation>
+    </message>
+    <message>
+        <source>The smallest gap between two elements; empty: 0.6 mm, with airsoft balls room for the cage</source>
+        <translation>Najmanji razmak između dvaju elemenata; prazno: 0,6 mm, a kod airsoft kuglica prostor za kavez</translation>
     </message>
     <message>
         <source>Elements</source>
         <translation>Elementi</translation>
     </message>
     <message>
+        <source>How many elements, at least 3; empty: the most that fit</source>
+        <translation>Broj elemenata, najmanje 3; prazno: najviše koliko stane</translation>
+    </message>
+    <message>
         <source>Element Diameter</source>
         <translation>Promjer elementa</translation>
+    </message>
+    <message>
+        <source>The elements&apos; largest diameter; empty: the largest that leaves the races their walls</source>
+        <translation>Najveći promjer elemenata; prazno: najveći koji prstenima ostavlja stijenke</translation>
     </message>
     <message>
         <source>Chamfer</source>
         <translation>Skošenje</translation>
     </message>
     <message>
+        <source>The races&apos; chamfers at the bore and the outside</source>
+        <translation>Skošenja prstenova na provrtu i izvana</translation>
+    </message>
+    <message>
         <source>Smallest Wall</source>
         <translation>Najmanja debljina stijenke</translation>
+    </message>
+    <message>
+        <source>The thinnest wall a race, an element or the cage may have</source>
+        <translation>Najtanja stijenka koju smije imati prsten, element ili kavez</translation>
     </message>
     <message>
         <source>Flank Angle</source>
         <translation>Kut boka</translation>
     </message>
     <message>
+        <source>The sloped faces&apos; angle from the axis: their overhang when printed with the axis vertical</source>
+        <translation>Kut kosih ploha prema osi: njihov nagib pri ispisu s okomitom osi</translation>
+    </message>
+    <message>
         <source>Operation</source>
         <translation>Operacija</translation>
+    </message>
+    <message>
+        <source>New Component: a component of its own, named after the size. New Body: in the active component</source>
+        <translation>Nova sastavnica: zasebna sastavnica nazvana prema veličini. Novo tijelo: u aktivnoj sastavnici</translation>
     </message>
     <message>
         <source>Pitch diameter %1</source>
@@ -10030,6 +10933,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Mjesto sastavnice: ravnina, točka, ploha, stranica ili kraj profila</translation>
     </message>
     <message>
+        <source>How the component&apos;s length is found: up to what it meets, typed, or to a face</source>
+        <translation>Kako se određuje duljina sastavnice: do onoga što dosegne, upisom ili do plohe</translation>
+    </message>
+    <message>
         <source>The component&apos;s length: typed, in the box at the cursor, or dragged by its handle</source>
         <translation>Duljina sastavnice: unesite je u polje kraj pokazivača ili povucite ručicu</translation>
     </message>
@@ -10090,6 +10997,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kut kosog reza</translation>
     </message>
     <message>
+        <source>The end cut&apos;s angle from square, on the component Miter cuts</source>
+        <translation>Kut završnog reza u odnosu na pravi kut, na sastavnici koju reže Kosi spoj</translation>
+    </message>
+    <message>
         <source>The distance from the reference From names; 0 is flush, or centered</source>
         <translation>Udaljenost od reference iz polja Od. Pri 0 je poravnato ili centrirano</translation>
     </message>
@@ -10144,6 +11055,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Placement</source>
         <translation>Postavljanje</translation>
+    </message>
+    <message>
+        <source>What a click in Place On places the component on; Automatic: by where the click is</source>
+        <translation>Na što klik u Postavi na postavlja sastavnicu; Automatski: prema mjestu klika</translation>
     </message>
     <message>
         <source>Lines</source>
@@ -10800,6 +11715,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Postavlja drveni okvir poda ili stropa, ili krov na dva zidna okvira</translation>
     </message>
     <message>
+        <source>The bore&apos;s diameter; for a thread, its tap drill&apos;s</source>
+        <translation>Promjer provrta; za navoj, promjer njegova svrdla za navoj</translation>
+    </message>
+    <message>
+        <source>How deep the bore goes into the end, from its end face</source>
+        <translation>Dubina provrta u kraju, mjerena od završne plohe</translation>
+    </message>
+    <message>
         <source>Kind</source>
         <translation>Vrsta</translation>
     </message>
@@ -10984,6 +11907,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Zadnja daska</translation>
     </message>
     <message>
+        <source>Where whole boards do not fill the span: the last one cut, or the gaps spread</source>
+        <translation>Kada cijele daske ne popune cijeli razmak: zadnja se skrati ili se razmaci ravnomjerno rasporede</translation>
+    </message>
+    <message>
         <source>Each member fastened to the members it stands on, reaches or crosses</source>
         <translation>Svaki je nosivi element pričvršćen za elemente na kojima stoji, do kojih seže ili koje prelazi</translation>
     </message>
@@ -11014,6 +11941,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>A member of the set</source>
         <translation>Nosivi element iz skupa</translation>
+    </message>
+    <message>
+        <source>A center distance for studs, joists or rafters, or a gap between deck, fence or cladding boards</source>
+        <translation>Razmak osi stupova, greda ili rogova ili razmak između dasaka terase, ograde ili obloge</translation>
     </message>
     <message>
         <source>A fixed count, spread evenly over the span; 0: from the distance</source>
@@ -11060,8 +11991,24 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Duljina zida od početka (njegov kraj pomiče se duž smjera zida) ili prva stranica poda</translation>
     </message>
     <message>
+        <source>A rectangular floor&apos;s second side, square to its first</source>
+        <translation>Druga stranica pravokutnog poda, okomita na prvu</translation>
+    </message>
+    <message>
+        <source>The studs&apos;, joists&apos; or rafters&apos; center distance, from the start</source>
+        <translation>Razmak osi stupova, greda ili rogova, mjeren od početka</translation>
+    </message>
+    <message>
+        <source>One top plate on the studs, or two, the second lying on the first</source>
+        <translation>Jedna gornja greda na stupovima ili dvije, pri čemu druga leži na prvoj</translation>
+    </message>
+    <message>
         <source>How the wall meets the walls it joins: Butt, Lapped plates or Straight</source>
         <translation>Kako se zid sastaje sa susjednim zidovima: Sučeoni spoj, Preklopljene vezne grede ili Ravno</translation>
+    </message>
+    <message>
+        <source>The roof&apos;s slope from the horizontal</source>
+        <translation>Nagib krova u odnosu na vodoravnu ravninu</translation>
     </message>
     <message>
         <source>The members&apos; size (studs, joists, rafters)</source>
@@ -11094,6 +12041,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Thickness</source>
         <translation>Debljina</translation>
+    </message>
+    <message>
+        <source>The sheet&apos;s thickness, for a sheet whose source leaves it open</source>
+        <translation>Debljina lima, za lim čiji je izvor ne određuje</translation>
     </message>
     <message>
         <source>Does not fit: %1</source>
@@ -11132,6 +12083,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Spoj</translation>
     </message>
     <message>
+        <source>Where two profiles meet, to connect; a click near one in the view chooses it</source>
+        <translation>Mjesto na kojem se dva profila susreću radi spajanja; klik blizu jednog od njih u prikazu odabire ga</translation>
+    </message>
+    <message>
         <source>Joinery: cut in the members</source>
         <translation>Stolarski spoj: urezuje se u nosive elemente</translation>
     </message>
@@ -11168,8 +12123,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>S maticama i vijcima</translation>
     </message>
     <message>
+        <source>The connector&apos;s nuts and screws placed with it</source>
+        <translation>Matice i vijci spojnice koji se postavljaju zajedno s njom</translation>
+    </message>
+    <message>
         <source>With End Machining</source>
         <translation>S obradom kraja</translation>
+    </message>
+    <message>
+        <source>The machining the connector needs cut into the profiles, such as a bore in an end</source>
+        <translation>Obrada koju spojnica zahtijeva u profilima, primjerice provrt na kraju</translation>
     </message>
     <message>
         <source>Puts the connector&apos;s legs the other way round between the profiles (F over the view)</source>
@@ -11280,6 +12243,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kada je isključeno, matice i vijci se uklanjaju. Ako uključite za spojnicu bez njih, spojnica se ponovno spaja s maticama i vijcima</translation>
     </message>
     <message>
+        <source>The connector&apos;s nuts or screws of one kind, to give another size</source>
+        <translation>Matice ili vijci spojnice jedne vrste, za zadavanje druge veličine</translation>
+    </message>
+    <message>
+        <source>The size every fastener of that kind takes, a row of its library component</source>
+        <translation>Veličina koju preuzima svaki spojni element te vrste, redak njegove sastavnice iz biblioteke</translation>
+    </message>
+    <message>
         <source>Pick a connector of the Build tab.</source>
         <translation>Odaberite spojnicu s kartice Izrada.</translation>
     </message>
@@ -11372,8 +12343,20 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Veže duljinu sastavnice za sastavnicu do koje ona seže ili je zadaje kao broj</translation>
     </message>
     <message>
+        <source>The Build component whose length is bound or detached</source>
+        <translation>Sastavnica iz kartice Izrada čija je duljina vezana ili odvojena</translation>
+    </message>
+    <message>
+        <source>Detached: a number. Bound: it follows the face it runs to when that moves</source>
+        <translation>Odvojeno: broj. Vezano: prati plohu do koje seže kad se ona pomakne</translation>
+    </message>
+    <message>
         <source>Value</source>
         <translation>Vrijednost</translation>
+    </message>
+    <message>
+        <source>The detached component&apos;s length, from end A to end B</source>
+        <translation>Duljina odvojene sastavnice, od kraja A do kraja B</translation>
     </message>
     <message>
         <source>Bound To</source>
@@ -11454,6 +12437,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Near the end to cut: the ends show A and B; Shift + click applies at once</source>
         <translation>Kliknite blizu kraja za rezanje. Krajevi su označeni A i B. Shift + klik odmah primjenjuje rez</translation>
+    </message>
+    <message>
+        <source>The component&apos;s end the cut and the machining are for; the click chooses it</source>
+        <translation>Kraj sastavnice za koji su namijenjeni rez i obrada; odabire se klikom</translation>
     </message>
     <message>
         <source>Joint</source>
@@ -11604,6 +12591,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Sastavnice</translation>
     </message>
     <message>
+        <source>The components to turn a quarter turn about their axes</source>
+        <translation>Sastavnice koje se zakreću za četvrtinu okreta oko svojih osi</translation>
+    </message>
+    <message>
+        <source>The components to turn end for end</source>
+        <translation>Sastavnice koje se okreću naopako, kraj za kraj</translation>
+    </message>
+    <message>
         <source>Pick components of the Build tab.</source>
         <translation>Odaberite sastavnice s kartice Izrada.</translation>
     </message>
@@ -11634,6 +12629,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Moves a component along its side or rail, or off the plane or face it is on</source>
         <translation>Pomiče sastavnicu duž njezine stranice ili vodilice ili od ravnine ili plohe na kojoj leži</translation>
+    </message>
+    <message>
+        <source>The component to move: on a profile&apos;s side, a rail, a plane or a face</source>
+        <translation>Sastavnica koju treba pomaknuti: na stranici profila, vodilici, ravnini ili plohi</translation>
     </message>
     <message>
         <source>The distance from the reference From names, or off the plane or face along its normal</source>
@@ -11706,6 +12705,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Outward: the plate past the end; Inward: the component cut back, the plate in its place</source>
         <translation>Prema van: ploča iza kraja. Prema unutra: sastavnica je skraćena, a ploča na mjestu kraja</translation>
+    </message>
+    <message>
+        <source>The plate&apos;s thickness along the profile&apos;s axis</source>
+        <translation>Debljina ploče duž osi profila</translation>
     </message>
     <message>
         <source>The plate set in from the outside of the section; 0: flush</source>
@@ -11896,20 +12899,40 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Postavlja zupčanike koji se okreću zajedno, na spojeve s vezama gibanja</translation>
     </message>
     <message>
+        <source>Planets round a sun, gears in a row, a rack, two bevel gears, a worm or a crown gear</source>
+        <translation>Planetarni zupčanici oko sunčanog, zupčanici u nizu, zupčasta letva, dva stožasta zupčanika, puž ili krunski zupčanik</translation>
+    </message>
+    <message>
         <source>Module</source>
         <translation>Modul</translation>
+    </message>
+    <message>
+        <source>The tooth size of every gear: the pitch is pi times it</source>
+        <translation>Veličina zuba svakog zupčanika: korak je pi puta veći</translation>
     </message>
     <message>
         <source>Face Width</source>
         <translation>Širina ozubljenja</translation>
     </message>
     <message>
+        <source>The gears&apos; width; a worm drive&apos;s wheel&apos;s, a crown gear&apos;s teeth along its radius</source>
+        <translation>Širina zupčanika; kod pužnog prijenosa pužnog kola, kod krunskog zupčanika zubi duž njegova polumjera</translation>
+    </message>
+    <message>
         <source>Sun Teeth</source>
         <translation>Zubi sunčanog zupčanika</translation>
     </message>
     <message>
+        <source>The sun&apos;s teeth; the ring&apos;s follow from the sun&apos;s and the planets&apos;</source>
+        <translation>Zubi sunčanog zupčanika; zubi prstenastog slijede iz zubi sunčanog i planetarnih</translation>
+    </message>
+    <message>
         <source>Planet Teeth</source>
         <translation>Zubi planetarnog zupčanika</translation>
+    </message>
+    <message>
+        <source>The teeth of each planet</source>
+        <translation>Zubi svakog planetarnog zupčanika</translation>
     </message>
     <message>
         <source>Planets</source>
@@ -11948,6 +12971,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Zubi malog zupčanika</translation>
     </message>
     <message>
+        <source>The pinion&apos;s teeth; a crown drive&apos;s pinion has fewer than its crown gear</source>
+        <translation>Zubi pogonskog zupčanika; pogonski zupčanik krunskog prijenosa ima manje zubi od krunskog zupčanika</translation>
+    </message>
+    <message>
         <source>Rack Teeth</source>
         <translation>Zubi zupčaste letve</translation>
     </message>
@@ -11960,12 +12987,24 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Zubi prvog zupčanika</translation>
     </message>
     <message>
+        <source>The teeth of the first bevel gear, the one on the placement&apos;s axis</source>
+        <translation>Zubi prvog stožastog zupčanika, onog na osi postavljanja</translation>
+    </message>
+    <message>
         <source>Second Teeth</source>
         <translation>Zubi drugog zupčanika</translation>
     </message>
     <message>
+        <source>The teeth of the second bevel gear, which the first meshes with</source>
+        <translation>Zubi drugog stožastog zupčanika, s kojim prvi zahvaća</translation>
+    </message>
+    <message>
         <source>Shaft Angle</source>
         <translation>Kut između vratila</translation>
+    </message>
+    <message>
+        <source>The angle between the two bevel gears&apos; axes</source>
+        <translation>Kut između osi dvaju stožastih zupčanika</translation>
     </message>
     <message>
         <source>Starts</source>
@@ -11978,6 +13017,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Wheel Teeth</source>
         <translation>Zubi pužnog kola</translation>
+    </message>
+    <message>
+        <source>The wheel&apos;s teeth; the ratio is these over the worm&apos;s starts</source>
+        <translation>Zubi kola; omjer je taj broj podijeljen brojem početaka puža</translation>
     </message>
     <message>
         <source>Lead Angle</source>
@@ -12008,6 +13051,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kut zahvata</translation>
     </message>
     <message>
+        <source>The angle of the tooth flanks, the same for every gear of the drive</source>
+        <translation>Kut bokova zubi, jednak za svaki zupčanik prijenosa</translation>
+    </message>
+    <message>
         <source>Helical Teeth</source>
         <translation>Kosi zubi</translation>
     </message>
@@ -12020,6 +13067,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kut zavojnice</translation>
     </message>
     <message>
+        <source>The angle of the helical teeth to the axis</source>
+        <translation>Kut kosih zubi prema osi</translation>
+    </message>
+    <message>
         <source>Left-handed</source>
         <translation>Lijevi smjer</translation>
     </message>
@@ -12030,6 +13081,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Backlash</source>
         <translation>Bočni zazor</translation>
+    </message>
+    <message>
+        <source>The play in each mesh: every tooth is thinner by half of it</source>
+        <translation>Zračnost u svakom zahvatu: svaki je zub tanji za njezinu polovicu</translation>
     </message>
     <message>
         <source>Sun Bore</source>
@@ -12080,6 +13135,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Debljina stijenke</translation>
     </message>
     <message>
+        <source>The casing&apos;s wall; empty: twice the module, at least 3 mm</source>
+        <translation>Stijenka kućišta; prazno: dvostruki modul, najmanje 3 mm</translation>
+    </message>
+    <message>
         <source>Clearance</source>
         <translation>Zračnost</translation>
     </message>
@@ -12104,6 +13163,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Ormarić, kutija ili ladica od drvenih ploča spojenih stolarskim spojevima</translation>
     </message>
     <message>
+        <source>What the panels make: a cabinet with shelves, a box, or a drawer with its front</source>
+        <translation>Što paneli čine: ormarić s policama, kutiju ili ladicu s čelom</translation>
+    </message>
+    <message>
         <source>Outside, from side to side</source>
         <translation>Vanjska dimenzija, od jedne do druge stranice</translation>
     </message>
@@ -12126,6 +13189,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>How deep the dados, rabbets and grooves are; empty: a third of the thickness</source>
         <translation>Dubina poprečnih utora, rubnih utora i uzdužnih utora. Prazno znači trećinu debljine</translation>
+    </message>
+    <message>
+        <source>The panels&apos; material; None: they keep the material they have</source>
+        <translation>Materijal panela; Nema: zadržavaju materijal koji imaju</translation>
     </message>
     <message>
         <source>Drawers</source>
@@ -12156,12 +13223,24 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Leđa</translation>
     </message>
     <message>
+        <source>A back panel set in rabbets at the sides&apos; back edges, or none</source>
+        <translation>Stražnji panel umetnut u rubne utore na stražnjim bridovima bočnih strana, ili bez njega</translation>
+    </message>
+    <message>
         <source>Back Thickness</source>
         <translation>Debljina leđa</translation>
     </message>
     <message>
+        <source>The back panel&apos;s thickness, from the front to the back</source>
+        <translation>Debljina stražnjeg panela, od prednje strane prema stražnjoj</translation>
+    </message>
+    <message>
         <source>Doors</source>
         <translation>Vrata</translation>
+    </message>
+    <message>
+        <source>Door panels over the front, as thick as the panels</source>
+        <translation>Vrata preko prednje strane, debela kao paneli</translation>
     </message>
     <message>
         <source>Door Gap</source>
@@ -12184,12 +13263,24 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Dno</translation>
     </message>
     <message>
+        <source>The bottom held all round: in a groove above the walls&apos; lower edge, or in a rabbet flush with it</source>
+        <translation>Dno držano sa svih strana: u utoru iznad donjeg brida stijenki ili u rubnom utoru poravnatom s njim</translation>
+    </message>
+    <message>
         <source>Bottom Thickness</source>
         <translation>Debljina dna</translation>
     </message>
     <message>
+        <source>The bottom panel&apos;s thickness, apart from the walls&apos;; its groove or rabbet fits it</source>
+        <translation>Debljina donjeg panela, neovisno o stijenkama; njegov utor ili rubni utor odgovara mu</translation>
+    </message>
+    <message>
         <source>Lid</source>
         <translation>Poklopac</translation>
+    </message>
+    <message>
+        <source>A lid on the top, lifted off or hinged, or sliding in grooves out of the front</source>
+        <translation>Poklopac na vrhu, koji se skida ili je na šarkama, ili klizi u utorima prema naprijed</translation>
     </message>
     <message>
         <source>Lid Thickness</source>
@@ -12264,8 +13355,20 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Polje: profili iz jedne skice. Petlje unutar profila ostaju slobodne</translation>
     </message>
     <message>
+        <source>Keep-Out Profiles</source>
+        <translation>Profili zabranjenih zona</translation>
+    </message>
+    <message>
+        <source>Profiles in the field&apos;s plane kept clear as drawn</source>
+        <translation>Profili u ravnini polja koji ostaju slobodni onako kako su nacrtani</translation>
+    </message>
+    <message>
         <source>Shape</source>
         <translation>Oblik</translation>
+    </message>
+    <message>
+        <source>The shape of every cell; Polygon: as many sides as Sides</source>
+        <translation>Oblik svake ćelije; Mnogokut: toliko stranica koliko iznosi Broj stranica</translation>
     </message>
     <message>
         <source>Sides</source>
@@ -12301,6 +13404,18 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Doseg</translation>
     </message>
     <message>
+        <source>Distance: the cells cut as deep as Depth. Through All: through the bodies</source>
+        <translation>Udaljenost: ćelije režu duboko koliko iznosi Dubina. Skroz kroz sve: kroz tijela</translation>
+    </message>
+    <message>
+        <source>How deep the cells cut from the sketch plane; Symmetric: to each side</source>
+        <translation>Dubina rezanja ćelija od ravnine skice; Simetrično: na svaku stranu</translation>
+    </message>
+    <message>
+        <source>One Side: into the face the sketch lies on, or flipped. Symmetric: both sides</source>
+        <translation>Jedna strana: u plohu na kojoj skica leži ili obrnuto. Simetrično: na obje strane</translation>
+    </message>
+    <message>
         <source>Cut along the sketch normal instead of into the face</source>
         <translation>Reže duž normale skice umjesto u plohu</translation>
     </message>
@@ -12323,6 +13438,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Cells an edge crosses: left out, cut along their own lines, or trimmed</source>
         <translation>Ćelije koje brid presijeca: izostavljene, izrezane duž vlastitih linija ili obrezane</translation>
+    </message>
+    <message>
+        <source>Keep-Out Edge Cells</source>
+        <translation>Rubne ćelije zabranjenih zona</translation>
+    </message>
+    <message>
+        <source>Cells the edges of keep-outs and of loops in the field cross</source>
+        <translation>Ćelije koje presijecaju bridovi zabranjenih zona i petlji u polju</translation>
     </message>
     <message>
         <source>Margin</source>
@@ -12557,20 +13680,28 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Razmaci do %1, sitna geometrija ispod %2.</translation>
     </message>
     <message>
-        <source>Select items of one sketch.</source>
-        <translation>Odaberite stavke jedne skice.</translation>
-    </message>
-    <message>
         <source>Select edges and faces of one body.</source>
         <translation>Odaberite bridove i plohe jednog tijela.</translation>
     </message>
     <message>
-        <source>Select one intersection curve or helix curve.</source>
-        <translation>Odaberite jednu presječnu krivulju ili krivulju zavojnice.</translation>
+        <source>Whether the shape makes a new body or joins, cuts or intersects the bodies under Objects</source>
+        <translation>Stvara li oblik novo tijelo ili spaja, reže odnosno siječe tijela navedena pod Objekti</translation>
+    </message>
+    <message>
+        <source>The bodies the shape joins, cuts or intersects; none picked: all eligible bodies</source>
+        <translation>Tijela koja oblik spaja, reže ili siječe; ako nijedno nije odabrano: sva prikladna tijela</translation>
+    </message>
+    <message>
+        <source>Select body edges alone, without profiles or curves.</source>
+        <translation>Odaberite samo bridove tijela, bez profila ili krivulja.</translation>
     </message>
     <message>
         <source>Select edges of one body.</source>
         <translation>Odaberite bridove jednog tijela.</translation>
+    </message>
+    <message>
+        <source>Curves of different sketches, bodies or curve features are not one path: join them with Composite Curve (the Solid tab&apos;s Create › Curves), then pick that one curve here.</source>
+        <translation>Krivulje iz različitih skica, tijela ili značajki krivulja nisu jedan put: spojite ih naredbom Složena krivulja (kartica Puno tijelo: Izradi › Krivulje), a zatim ovdje odaberite tu jednu krivulju.</translation>
     </message>
     <message>
         <source>Select curves of one sketch.</source>
@@ -12599,6 +13730,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Body Extent</source>
         <translation>Doseg tijela</translation>
+    </message>
+    <message>
+        <source>To Body: ends at the first face of the body reached. Through Body: at its last one</source>
+        <translation>Do tijela: završava na prvoj plohi tijela koju dosegne. Kroz tijelo: na njegovoj zadnjoj</translation>
     </message>
     <message>
         <source>%1 is in %2: pick a plane of %3, or a face of %2.</source>
@@ -12641,6 +13776,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>bliže za %1</translation>
     </message>
     <message>
+        <source>Select one curve feature&apos;s curve by itself.</source>
+        <translation>Odaberite samostalno krivulju jedne operacije krivulje.</translation>
+    </message>
+    <message>
         <source>Select sketch curves, or one plane, face or body.</source>
         <translation>Odaberite krivulje skice ili jednu ravninu, plohu ili tijelo.</translation>
     </message>
@@ -12653,16 +13792,32 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Vrsta podjele</translation>
     </message>
     <message>
+        <source>How the sketch curves cut: swept along their sketch&apos;s normal or along a vector</source>
+        <translation>Kako krivulje skice režu: provlače se duž normale svoje skice ili duž vektora</translation>
+    </message>
+    <message>
         <source>Direction X</source>
         <translation>Smjer X</translation>
+    </message>
+    <message>
+        <source>The sweep vector&apos;s X value; only the vector&apos;s direction counts, not its length</source>
+        <translation>X vrijednost vektora provlačenja; vrijedi samo smjer vektora, a ne njegova duljina</translation>
     </message>
     <message>
         <source>Direction Y</source>
         <translation>Smjer Y</translation>
     </message>
     <message>
+        <source>The sweep vector&apos;s Y value; only the vector&apos;s direction counts, not its length</source>
+        <translation>Y vrijednost vektora provlačenja; vrijedi samo smjer vektora, a ne njegova duljina</translation>
+    </message>
+    <message>
         <source>Direction Z</source>
         <translation>Smjer Z</translation>
+    </message>
+    <message>
+        <source>The sweep vector&apos;s Z value; only the vector&apos;s direction counts, not its length</source>
+        <translation>Z vrijednost vektora provlačenja; vrijedi samo smjer vektora, a ne njegova duljina</translation>
     </message>
     <message>
         <source>The direction is zero.</source>
@@ -12675,6 +13830,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>A plane, a face, a body, or sketch curves of one sketch</source>
         <translation>Ravnina, ploha, tijelo ili krivulje jedne skice</translation>
+    </message>
+    <message>
+        <source>A plane, a face, a body, sketch curves of one sketch, or a curve feature&apos;s curve on the surface</source>
+        <translation>Ravnina, ploha, tijelo, krivulje jedne skice ili krivulja operacije krivulje na površini</translation>
+    </message>
+    <message>
+        <source>This feature makes no curve: pick a curve feature&apos;s curve, a plane, a face, a body or sketch curves.</source>
+        <translation>Ova operacija ne stvara krivulju: odaberite krivulju operacije krivulje, ravninu, plohu, tijelo ili krivulje skice.</translation>
     </message>
     <message>
         <source>Moves a plane tool along its normal</source>
@@ -12711,6 +13874,18 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Pick both parts inside the component the joint is in.</source>
         <translation>Odaberite oba dijela unutar sastavnice u kojoj je spoj.</translation>
+    </message>
+    <message>
+        <source>A pick lies outside the component that keeps the parameter. Pick only what that component holds, or activate a component that holds every pick.</source>
+        <translation>Odabir je izvan komponente koja drži parametar. Odaberite samo ono što ta komponenta sadrži ili aktivirajte komponentu koja sadrži sve odabrane stavke.</translation>
+    </message>
+    <message>
+        <source>The two picks lie in different placements of the component that keeps the parameter. Pick both in one placement.</source>
+        <translation>Dva odabira nalaze se u različitim instancama komponente koja drži parametar. Odaberite oba u jednoj instanci.</translation>
+    </message>
+    <message>
+        <source>A curve feature&apos;s curve is no profile: a solid takes sketch profiles. Use %1 for a surface of the curve, or draw the profile in a sketch.</source>
+        <translation>Krivulja operacije krivulje nije profil: puno tijelo prima profile skice. Upotrijebite %1 za površinu iz krivulje ili nacrtajte profil u skici.</translation>
     </message>
     <message>
         <source>Automatic</source>
@@ -12973,6 +14148,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Na određenom mjestu duž putanje</translation>
     </message>
     <message>
+        <source>Point at Body Center of Mass</source>
+        <translation>Točka u središtu mase tijela</translation>
+    </message>
+    <message>
+        <source>At the center of mass of a solid body, its density taken as even throughout</source>
+        <translation>U središtu mase čvrstog tijela, uz gustoću uzetu kao jednaku posvuda</translation>
+    </message>
+    <message>
         <source>Length %1 and %2</source>
         <translation>Duljine %1 i %2</translation>
     </message>
@@ -12987,6 +14170,34 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Distance %1</source>
         <translation>Udaljenost %1</translation>
+    </message>
+    <message>
+        <source>A solid body, of this component or another</source>
+        <translation>Čvrsto tijelo, iz ove ili druge komponente</translation>
+    </message>
+    <message>
+        <source>Display Size</source>
+        <translation>Veličina prikaza</translation>
+    </message>
+    <message>
+        <source>How large the plane is drawn, its square&apos;s side. Empty: fitted to what it is made from.</source>
+        <translation>Koliko je ravnina velika na prikazu, tj. stranica njezina kvadrata. Prazno: prilagođeno elementima iz kojih je izrađena.</translation>
+    </message>
+    <message>
+        <source>How long the axis is drawn. Empty: fitted to what it is made from.</source>
+        <translation>Koliko je os duga na prikazu. Prazno: prilagođeno elementima iz kojih je izrađena.</translation>
+    </message>
+    <message>
+        <source>%1 × %2</source>
+        <translation>%1 × %2</translation>
+    </message>
+    <message>
+        <source>The distance along the path from its start</source>
+        <translation>Udaljenost duž putanje od njezina početka</translation>
+    </message>
+    <message>
+        <source>Enter a display size greater than zero and no larger than one kilometer.</source>
+        <translation>Unesite veličinu prikaza veću od nule i ne veću od jednog kilometra.</translation>
     </message>
     <message>
         <source>A frame and plane: at 0 mm Offset, through Origin with Z Axis as its normal</source>
@@ -13027,6 +14238,18 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>The component&apos;s origin or a coordinate system, whose axes the values run along</source>
         <translation>Ishodište sastavnice ili koordinatni sustav čije osi određuju smjer koordinata</translation>
+    </message>
+    <message>
+        <source>The point&apos;s distance from the origin along its X axis</source>
+        <translation>Udaljenost točke od ishodišta duž osi X</translation>
+    </message>
+    <message>
+        <source>The point&apos;s distance from the origin along its Y axis</source>
+        <translation>Udaljenost točke od ishodišta duž osi Y</translation>
+    </message>
+    <message>
+        <source>The point&apos;s distance from the origin along its Z axis</source>
+        <translation>Udaljenost točke od ishodišta duž osi Z</translation>
     </message>
     <message>
         <source>Add Point</source>
@@ -13477,6 +14700,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Odstupanje od pravog kuta, od 0 do 90 stupnjeva. Vrijednost 0 označava okomiti kraj</translation>
     </message>
     <message>
+        <source>The section&apos;s axis the end&apos;s cut turns about, and which way it leans</source>
+        <translation>Os presjeka oko koje se zakreće rez kraja i na koju se stranu naginje</translation>
+    </message>
+    <message>
         <source>Which way the panel&apos;s wood grain runs, in the view and the cut list</source>
         <translation>Smjer vlakana drva u panelu, u prikazu i popisu rezanja</translation>
     </message>
@@ -13539,6 +14766,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Tool Diameter</source>
         <translation>Promjer alata</translation>
+    </message>
+    <message>
+        <source>The router bit&apos;s diameter: each relief is a round cut as wide as the bit</source>
+        <translation>Promjer glodala: svaki odmak je okrugli rez širok koliko i glodalo</translation>
     </message>
     <message>
         <source>Extra</source>
@@ -13645,8 +14876,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Omjer</translation>
     </message>
     <message>
+        <source>The first gear&apos;s teeth to the second&apos;s, as 1 : 2</source>
+        <translation>Zubi prvog zupčanika prema zubima drugog, kao 1 : 2</translation>
+    </message>
+    <message>
         <source>Gears</source>
         <translation>Zupčanici</translation>
+    </message>
+    <message>
+        <source>The pairs that fit, the best first: the chosen one shows in the view</source>
+        <translation>Parovi koji odgovaraju, najbolji prvi: odabrani par prikazuje se u prikazu</translation>
     </message>
     <message>
         <source>Center distance</source>
@@ -13669,16 +14908,48 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Drugi odmak</translation>
     </message>
     <message>
+        <source>The kind of teeth the list takes; Crown: a crown gear and its spur pinion</source>
+        <translation>Vrsta zubi koje popis obuhvaća; Krunski zupčanik: krunski zupčanik i njegov ravni pogonski zupčanik</translation>
+    </message>
+    <message>
+        <source>The pressure angle of the teeth the list takes; 20° is the usual one</source>
+        <translation>Kut zahvata zubi koje popis obuhvaća; 20° je uobičajen</translation>
+    </message>
+    <message>
         <source>Modules</source>
         <translation>Moduli</translation>
+    </message>
+    <message>
+        <source>All Standard: every standard module. From To: only the modules in a range</source>
+        <translation>Sve standardne: svaki standardni modul. Od – do: samo moduli u rasponu</translation>
+    </message>
+    <message>
+        <source>The smallest module the list takes</source>
+        <translation>Najmanji modul koji popis obuhvaća</translation>
     </message>
     <message>
         <source>To</source>
         <translation>Do</translation>
     </message>
     <message>
+        <source>The largest module the list takes</source>
+        <translation>Najveći modul koji popis obuhvaća</translation>
+    </message>
+    <message>
+        <source>How wide the gears are along their axes; a crown gear&apos;s: its teeth&apos;s length</source>
+        <translation>Širina zupčanika duž njihovih osi; kod krunskog zupčanika: duljina njegovih zubi</translation>
+    </message>
+    <message>
         <source>Bore Clearance</source>
         <translation>Zazor provrta</translation>
+    </message>
+    <message>
+        <source>Added to the shaft&apos;s diameter for the bore of a gear on a shaft</source>
+        <translation>Dodaje se promjeru vratila za provrt zupčanika na vratilu</translation>
+    </message>
+    <message>
+        <source>New Component: each gear a component of its own. New Body: two bodies of the active component</source>
+        <translation>Nova sastavnica: svaki zupčanik u zasebnoj sastavnici. Novo tijelo: dva tijela aktivne sastavnice</translation>
     </message>
     <message>
         <source>Profile shift %1</source>
@@ -13705,12 +14976,24 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Vratilo ili os druge remenice</translation>
     </message>
     <message>
+        <source>The first pulley&apos;s teeth to the second&apos;s, as 1 : 2</source>
+        <translation>Zubi prve remenice prema zubima druge, kao 1 : 2</translation>
+    </message>
+    <message>
         <source>Belt Profile</source>
         <translation>Profil remena</translation>
     </message>
     <message>
+        <source>The timing belt&apos;s tooth profile and pitch, which the pulleys are made for</source>
+        <translation>Profil zuba i korak zupčastog remena za koji se remenice izrađuju</translation>
+    </message>
+    <message>
         <source>Pulleys</source>
         <translation>Remenice</translation>
+    </message>
+    <message>
+        <source>The pulley pairs that fit, the best first, with the nearest belt and its travel</source>
+        <translation>Parovi remenica koji odgovaraju, najbolji prvi, s najbližim remenom i njegovim hodom</translation>
     </message>
     <message>
         <source>Belt</source>
@@ -13727,6 +15010,18 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Belt Width</source>
         <translation>Širina remena</translation>
+    </message>
+    <message>
+        <source>The width of the belt the pulleys are made for</source>
+        <translation>Širina remena za koji se remenice izrađuju</translation>
+    </message>
+    <message>
+        <source>Added to the shaft&apos;s diameter for the bore of a pulley on a shaft</source>
+        <translation>Dodaje se promjeru vratila za provrt remenice na vratilu</translation>
+    </message>
+    <message>
+        <source>New Component: each pulley a component of its own. New Body: two bodies of the active component</source>
+        <translation>Nova sastavnica: svaka remenica u zasebnoj sastavnici. Novo tijelo: dva tijela aktivne sastavnice</translation>
     </message>
     <message>
         <source>Belt length %1</source>
@@ -13765,16 +15060,8 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Ispupčuje ili udubljuje profile skice na plohi, u ravnini, omatanjem ili projekcijom</translation>
     </message>
     <message>
-        <source>Profiles of one sketch; a text&apos;s letters are profiles too</source>
-        <translation>Profili jedne skice, uključujući slova teksta</translation>
-    </message>
-    <message>
         <source>Emboss raises the areas that closed curves bound: click inside one. For a wall along a curve, use Thin Extrude or Web.</source>
         <translation>Reljef ispupčuje područja omeđena zatvorenim krivuljama. Kliknite unutar jednog područja. Za stijenku duž krivulje upotrijebite Tanko izvlačenje ili Stijenka.</translation>
-    </message>
-    <message>
-        <source>The face to emboss: planar, wrapped (cylinder, cone) or projected; none: sketch plane</source>
-        <translation>Ploha za reljef: ravna, omotana (valjak ili stožac) ili projicirana. Bez odabira koristi se ravnina skice</translation>
     </message>
     <message>
         <source>Wrap keeps the profiles&apos; lengths around the face; Projection projects them onto it</source>
@@ -13783,6 +15070,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>The projection&apos;s direction: an axis, a line or a plane&apos;s normal; none: sketch normal</source>
         <translation>Smjer projekcije: os, pravac ili normala ravnine. Bez odabira koristi se normala skice</translation>
+    </message>
+    <message>
+        <source>How far the profiles are raised from the face or sunk into it</source>
+        <translation>Za koliko su profili podignuti iznad plohe ili utonuli u nju</translation>
     </message>
     <message>
         <source>Taper Angle</source>
@@ -13797,36 +15088,48 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Ispupčenje ili udubljenje</translation>
     </message>
     <message>
-        <source>Out of the material (joined) or into it (cut)</source>
-        <translation>Iz materijala (spajanje) ili u materijal (rezanje)</translation>
-    </message>
-    <message>
         <source>Along Axis</source>
         <translation>Duž osi</translation>
     </message>
     <message>
-        <source>Moves the wrapped profiles along the face&apos;s axis from where the sketch puts them</source>
-        <translation>Pomiče omotane profile duž osi plohe od položaja određenog skicom</translation>
+        <source>Moves the profiles along the face&apos;s axis; on a free-form face, along its straight lines</source>
+        <translation>Pomiče profile duž osi plohe; na slobodnoj plohi duž njezinih ravnih linija</translation>
+    </message>
+    <message>
+        <source>Turns the profiles about the face&apos;s axis; on a free-form face, the axis that fits it best</source>
+        <translation>Zakreće profile oko osi plohe; na slobodnoj plohi oko osi koja joj najbolje odgovara</translation>
+    </message>
+    <message>
+        <source>Turns the profiles on the face about their center</source>
+        <translation>Zakreće profile na plohi oko njihova središta</translation>
     </message>
     <message>
         <source>Around</source>
         <translation>Oko osi</translation>
     </message>
     <message>
-        <source>Turns the wrapped profiles about the face&apos;s axis</source>
-        <translation>Zakreće omotane profile oko osi plohe</translation>
+        <source>Profiles of one sketch; click a text&apos;s outline for the whole text</source>
+        <translation>Profili jedne skice; kliknite obris teksta za cijeli tekst</translation>
+    </message>
+    <message>
+        <source>The face to emboss, or faces of one body to project onto; none: sketch plane</source>
+        <translation>Ploha za reljef ili plohe jednog tijela na koje se projicira; bez odabira: ravnina skice</translation>
+    </message>
+    <message>
+        <source>Raised and joined, sunk and cut, or raised as a new body or component</source>
+        <translation>Izdignuto i spojeno, utisnuto i izrezano ili izdignuto kao novo tijelo ili komponenta</translation>
     </message>
     <message>
         <source>Rotation</source>
         <translation>Zakret</translation>
     </message>
     <message>
-        <source>Turns the wrapped profiles on the face about their center</source>
-        <translation>Zakreće omotane profile na plohi oko njihova središta</translation>
-    </message>
-    <message>
         <source>The bodies it joins or cuts; none: the face&apos;s body, or all</source>
         <translation>Tijela koja se spajaju ili režu. Bez odabira primjenjuje se na tijelo plohe ili na sva tijela</translation>
+    </message>
+    <message>
+        <source>Select faces of one body.</source>
+        <translation>Odaberite plohe jednog tijela.</translation>
     </message>
     <message>
         <source>Envelope</source>
@@ -13839,6 +15142,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>A component or bodies of one occurrence; none: the active component and the components placed in it</source>
         <translation>Sastavnica ili tijela jednog pojavljivanja. Bez odabira primjenjuje se na aktivnu sastavnicu i sastavnice u njoj</translation>
+    </message>
+    <message>
+        <source>A skin of flat faces around the source, or the smallest box holding it</source>
+        <translation>Ljuska od ravnih ploha oko izvora ili najmanja kutija koja ga obuhvaća</translation>
     </message>
     <message>
         <source>Automatic Detail Size</source>
@@ -13855,6 +15162,78 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Gaps and holes narrower than this are closed over; wider openings stay open</source>
         <translation>Uži su razmaci i provrti zatvoreni, a širi otvori ostaju otvoreni</translation>
+    </message>
+    <message>
+        <source>The plane, flat face or coordinate system the box is square to; none: the component&apos;s axes</source>
+        <translation>Ravnina, ravna ploha ili koordinatni sustav s kojim je kutija poravnata; nijedno: osi komponente</translation>
+    </message>
+    <message>
+        <source>How far the box stands off the source on every side</source>
+        <translation>Koliko je kutija udaljena od izvora sa svake strane</translation>
+    </message>
+    <message>
+        <source>Offset per Side</source>
+        <translation>Odmak po strani</translation>
+    </message>
+    <message>
+        <source>A different offset on each of the box&apos;s six sides</source>
+        <translation>Različit odmak sa svake od šest strana kutije</translation>
+    </message>
+    <message>
+        <source>Low X Offset</source>
+        <translation>Donji odmak X</translation>
+    </message>
+    <message>
+        <source>How far the box&apos;s side at the lowest X of its frame stands off the source</source>
+        <translation>Koliko je stranica kutije na najnižem X njezina koordinatnog sustava udaljena od izvora</translation>
+    </message>
+    <message>
+        <source>High X Offset</source>
+        <translation>Gornji odmak X</translation>
+    </message>
+    <message>
+        <source>How far the box&apos;s side at the highest X of its frame stands off the source</source>
+        <translation>Koliko je stranica kutije na najvišem X njezina koordinatnog sustava udaljena od izvora</translation>
+    </message>
+    <message>
+        <source>Low Y Offset</source>
+        <translation>Donji odmak Y</translation>
+    </message>
+    <message>
+        <source>How far the box&apos;s side at the lowest Y of its frame stands off the source</source>
+        <translation>Koliko je stranica kutije na najnižem Y njezina koordinatnog sustava udaljena od izvora</translation>
+    </message>
+    <message>
+        <source>High Y Offset</source>
+        <translation>Gornji odmak Y</translation>
+    </message>
+    <message>
+        <source>How far the box&apos;s side at the highest Y of its frame stands off the source</source>
+        <translation>Koliko je stranica kutije na najvišem Y njezina koordinatnog sustava udaljena od izvora</translation>
+    </message>
+    <message>
+        <source>Low Z Offset</source>
+        <translation>Donji odmak Z</translation>
+    </message>
+    <message>
+        <source>How far the box&apos;s side at the lowest Z of its frame stands off the source</source>
+        <translation>Koliko je stranica kutije na najnižem Z njezina koordinatnog sustava udaljena od izvora</translation>
+    </message>
+    <message>
+        <source>High Z Offset</source>
+        <translation>Gornji odmak Z</translation>
+    </message>
+    <message>
+        <source>How far the box&apos;s side at the highest Z of its frame stands off the source</source>
+        <translation>Koliko je stranica kutije na najvišem Z njezina koordinatnog sustava udaljena od izvora</translation>
+    </message>
+    <message>
+        <source>Round To</source>
+        <translation>Zaokruži na</translation>
+    </message>
+    <message>
+        <source>Each size rounded up to a multiple of this, evenly on both sides; 0 mm: as it is</source>
+        <translation>Svaka veličina zaokružena naviše na višekratnik ove vrijednosti, jednako s obje strane; 0 mm: bez zaokruživanja</translation>
     </message>
     <message>
         <source>Pick one component, or bodies of one occurrence.</source>
@@ -13905,6 +15284,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Jedna kota za sve razmake. Bez nje veličina razmaka ostaje slobodna</translation>
     </message>
     <message>
+        <source>The size of each interval, the value of the common spacing dimension</source>
+        <translation>Veličina svakog intervala, vrijednost zajedničke kote razmaka</translation>
+    </message>
+    <message>
         <source>Pick at least three points, circles, arcs or lines.</source>
         <translation>Odaberite najmanje tri točke, kružnice, luka ili crte.</translation>
     </message>
@@ -13941,6 +15324,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Mijenja objekte, redoslijed, način mjerenja i vrijednost jednakih razmaka</translation>
     </message>
     <message>
+        <source>The equal spacing to change: its constraint, or one of its objects</source>
+        <translation>Jednaki razmak koji treba promijeniti: njegovo ograničenje ili jedan od njegovih objekata</translation>
+    </message>
+    <message>
         <source>Pick an equal spacing&apos;s symbol or one of its objects.</source>
         <translation>Odaberite simbol jednakih razmaka ili jedan od njihovih objekata.</translation>
     </message>
@@ -13957,6 +15344,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Sastavnice u pregledniku modela ili tijela koja one postavljaju</translation>
     </message>
     <message>
+        <source>The assembly&apos;s X, Y or Z the components move along, or Picked Geometry</source>
+        <translation>X, Y ili Z sklopa duž kojeg se sastavnice pomiču, ili Odabrana geometrija</translation>
+    </message>
+    <message>
         <source>Direction Geometry</source>
         <translation>Geometrija smjera</translation>
     </message>
@@ -13965,8 +15356,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Brid, os, ploha ili ravnina: smjer duž geometrije ili njezine normale</translation>
     </message>
     <message>
+        <source>How far the components move along the direction</source>
+        <translation>Koliko se sastavnice pomiču duž smjera</translation>
+    </message>
+    <message>
         <source>Axis</source>
         <translation>Os</translation>
+    </message>
+    <message>
+        <source>The assembly&apos;s X, Y or Z the components turn about, or Picked Geometry</source>
+        <translation>X, Y ili Z sklopa oko kojeg se sastavnice zakreću, ili Odabrana geometrija</translation>
     </message>
     <message>
         <source>Axis Geometry</source>
@@ -13975,6 +15374,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>An edge, an axis, a round face or a plane to turn about</source>
         <translation>Brid, os, okrugla ploha ili ravnina koja određuje os zakretanja</translation>
+    </message>
+    <message>
+        <source>How far the components turn about the axis</source>
+        <translation>Koliko se sastavnice zakreću oko osi</translation>
     </message>
     <message>
         <source>Trail Lines</source>
@@ -14109,6 +15512,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Odaberite bridove čije stijenke treba nagnuti ili u polju Bridovi za suženje odaberite Svi bridovi.</translation>
     </message>
     <message>
+        <source>How far the profiles go from the start along the arrow; negative: the other way</source>
+        <translation>Koliko profili idu od početka duž strelice; negativno: na suprotnu stranu</translation>
+    </message>
+    <message>
         <source>Positive widens the profile away from the start</source>
         <translation>Pozitivan kut širi profil udaljavanjem od početka</translation>
     </message>
@@ -14137,16 +15544,12 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Puno tijelo iz profila ili stijenke duž njihovih krivulja</translation>
     </message>
     <message>
-        <source>Profiles, one planar face or curves of sketches; for a thin extrusion, also body edges</source>
-        <translation>Profili, jedna ravninska ploha ili krivulje skica, a za tankostijeno izvlačenje i bridovi tijela</translation>
+        <source>Profiles, one planar face, curves of sketches, or edges of one body</source>
+        <translation>Profili, jedna ravna ploha, krivulje skica ili bridovi jednog tijela</translation>
     </message>
     <message>
-        <source>Extrude takes the areas of profiles or a face. Thin Extrude follows body edges: set Type to Thin Extrude to select them.</source>
-        <translation>Izvuci prihvaća područja profila ili plohu. Za praćenje bridova tijela u polju Vrsta odaberite Tankostijeno izvlačenje.</translation>
-    </message>
-    <message>
-        <source>Profiles holds edges of another body: walls follow edges of one body.</source>
-        <translation>Profili uključuju bridove različitih tijela. Stijenke slijede bridove jednog tijela.</translation>
+        <source>Profiles holds edges of another body: select edges of one body.</source>
+        <translation>Profili sadrži bridove drugog tijela: odaberite bridove jednog tijela.</translation>
     </message>
     <message>
         <source>Profiles holds sketch items or a face, which body edges do not join: clear Profiles first.</source>
@@ -14185,6 +15588,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Ravnina, ploha, točka ili ravna linija od koje počinju profili</translation>
     </message>
     <message>
+        <source>One Side, Two Sides with an extent each, or Symmetric: the same both ways</source>
+        <translation>Jedna strana, Dvije strane s posebnim opsegom ili Simetrično: jednako na obje strane</translation>
+    </message>
+    <message>
         <source>Wrap Onto</source>
         <translation>Omotaj na</translation>
     </message>
@@ -14197,6 +15604,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Mjerenje</translation>
     </message>
     <message>
+        <source>Half Length: Distance goes each way from the start. Whole Length: it is the total</source>
+        <translation>Pola duljine: Udaljenost ide na svaku stranu od početka. Cijela duljina: to je ukupna duljina</translation>
+    </message>
+    <message>
         <source>Wall Location</source>
         <translation>Položaj stijenke</translation>
     </message>
@@ -14205,12 +15616,24 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Strana 1 pruža se od materijala profila prema van ili udesno od otvorene krivulje</translation>
     </message>
     <message>
+        <source>How thick the thin wall along the profile&apos;s curves is</source>
+        <translation>Debljina tanke stijenke duž krivulja profila</translation>
+    </message>
+    <message>
         <source>Wall Location 2</source>
         <translation>Položaj stijenke 2</translation>
     </message>
     <message>
+        <source>The second side&apos;s wall: Side 1 lies away from the profile&apos;s material</source>
+        <translation>Stijenka druge strane: Strana 1 leži dalje od materijala profila</translation>
+    </message>
+    <message>
         <source>Wall Thickness 2</source>
         <translation>Debljina stijenke 2</translation>
+    </message>
+    <message>
+        <source>How thick the thin wall of the second side is</source>
+        <translation>Debljina tanke stijenke druge strane</translation>
     </message>
     <message>
         <source>Local Bodies</source>
@@ -14233,8 +15656,12 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Izvuci zahtijeva ravninsku plohu, a odabrana ploha nije ravninska.</translation>
     </message>
     <message>
-        <source>Extrude takes the areas of profiles or a face; set Type to Thin Extrude to follow body edges.</source>
-        <translation>Izvuci prihvaća područja profila ili plohu. Za praćenje bridova tijela u polju Vrsta odaberite Tankostijeno izvlačenje.</translation>
+        <source>An extrusion of edges starts at the edges&apos; plane or an offset from it.</source>
+        <translation>Izvlačenje bridova počinje u ravnini bridova ili u pomaku od nje.</translation>
+    </message>
+    <message>
+        <source>Profiles of one sketch, one planar face, sketch curves that close, or edges of one body</source>
+        <translation>Profili jedne skice, jedna ravna ploha, zatvorene krivulje skice ili bridovi jednog tijela</translation>
     </message>
     <message>
         <source>Select body edges alone, without profiles, curves or a face.</source>
@@ -14277,10 +15704,6 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Izvlačenje plohe počinje na plohi ili uz odmak od nje.</translation>
     </message>
     <message>
-        <source>Walls along edges start at the edges&apos; plane or an offset from it.</source>
-        <translation>Stijenke duž bridova počinju u ravnini bridova ili uz odmak od nje.</translation>
-    </message>
-    <message>
         <source>To Next starts at the profile plane or an offset from it.</source>
         <translation>Do sljedećeg počinje u ravnini profila ili uz odmak od nje.</translation>
     </message>
@@ -14301,12 +15724,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Rotira profile skice oko osi u puno tijelo</translation>
     </message>
     <message>
-        <source>Profiles of one sketch, or one planar face, or sketch curves that close, of one sketch or several</source>
-        <translation>Profili jedne skice, jedna ravninska ploha ili krivulje iz jedne ili više skica koje zatvaraju područje</translation>
-    </message>
-    <message>
         <source>A sketch line, an origin or construction axis, a straight edge, or a cylindrical face</source>
         <translation>Linija skice, ishodišna ili konstrukcijska os, ravni brid ili cilindrična ploha</translation>
+    </message>
+    <message>
+        <source>Full: a whole turn. Angle: by the angles below. To Object: up to a plane, face or body</source>
+        <translation>Puno: cijeli okret. Kut: prema kutovima u nastavku. Do objekta: do ravnine, plohe ili tijela</translation>
+    </message>
+    <message>
+        <source>One Side, Two Sides with an angle each, or Symmetric: Angle to each side</source>
+        <translation>Jedna strana, Dvije strane s posebnim kutom ili Simetrično: Kut na svaku stranu</translation>
     </message>
     <message>
         <source>Right-handed about the axis; negative turns the other way</source>
@@ -14317,12 +15744,20 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kut 2</translation>
     </message>
     <message>
+        <source>How far side two turns, the other way about the axis; negative: it ends past the profile</source>
+        <translation>Koliko se druga strana zakreće, na suprotnu stranu oko osi; negativno: završava iza profila</translation>
+    </message>
+    <message>
         <source>Project Axis</source>
         <translation>Projiciraj os</translation>
     </message>
     <message>
         <source>Revolve about the axis projected into the sketch plane</source>
         <translation>Rotira oko osi projicirane u ravninu skice</translation>
+    </message>
+    <message>
+        <source>A revolution of edges does not project its axis.</source>
+        <translation>Rotacija bridova ne projicira svoju os.</translation>
     </message>
     <message>
         <source>Revolve takes a planar face of a solid or surface body; the selected face is a mesh body&apos;s (triangles without surfaces).</source>
@@ -14369,16 +15804,36 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Tangencijalni lanac</translation>
     </message>
     <message>
+        <source>Also remove the faces joined to the picked ones through smooth edges</source>
+        <translation>Ukloni i plohe povezane s odabranima preko glatkih bridova</translation>
+    </message>
+    <message>
+        <source>Where the wall goes: inside the body, outside it, or both</source>
+        <translation>Kamo ide stijenka: unutar tijela, izvan njega ili na obje strane</translation>
+    </message>
+    <message>
         <source>Inside Thickness</source>
         <translation>Unutarnja debljina</translation>
+    </message>
+    <message>
+        <source>The wall&apos;s thickness inside the body&apos;s faces</source>
+        <translation>Debljina stijenke unutar ploha tijela</translation>
     </message>
     <message>
         <source>Outside Thickness</source>
         <translation>Vanjska debljina</translation>
     </message>
     <message>
+        <source>The wall&apos;s thickness outside the body&apos;s faces</source>
+        <translation>Debljina stijenke izvan ploha tijela</translation>
+    </message>
+    <message>
         <source>Shell Type</source>
         <translation>Vrsta ljuske</translation>
+    </message>
+    <message>
+        <source>Rounded rounds the outer corners of an outside wall; Sharp keeps them sharp</source>
+        <translation>Zaobljeno zaobljuje vanjske kutove vanjske stijenke; Oštro ih zadržava oštrima</translation>
     </message>
     <message>
         <source>Own Thickness</source>
@@ -14391,6 +15846,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Faces whose wall has this thickness</source>
         <translation>Plohe čija stijenka ima ovu debljinu</translation>
+    </message>
+    <message>
+        <source>These faces&apos; wall thickness inside the body</source>
+        <translation>Debljina stijenke tih ploha unutar tijela</translation>
+    </message>
+    <message>
+        <source>These faces&apos; wall thickness outside the body</source>
+        <translation>Debljina stijenke tih ploha izvan tijela</translation>
     </message>
     <message>
         <source>Add Faces</source>
@@ -14413,20 +15876,92 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Nagib</translation>
     </message>
     <message>
-        <source>Tilts faces about where they meet a fixed plane</source>
-        <translation>Naginje plohe oko mjesta gdje se sastaju s fiksnom ravninom</translation>
+        <source>Tilts faces about a fixed plane or drafts them from a parting line</source>
+        <translation>Naginje plohe oko fiksne ravnine ili im daje nagib od linije razdvajanja</translation>
     </message>
     <message>
-        <source>The fixed plane: its normal is the pull direction</source>
-        <translation>Fiksna ravnina čija normala određuje smjer izvlačenja</translation>
+        <source>The plane the faces turn about; its normal is the pull direction unless one is given</source>
+        <translation>Ravnina oko koje se plohe zakreću; njezina normala je smjer vađenja ako nije zadan drugi</translation>
+    </message>
+    <message>
+        <source>The direction to draft along: a plane&apos;s normal, an edge&apos;s direction or a round face&apos;s axis</source>
+        <translation>Smjer nagiba: normala ravnine, smjer brida ili os okrugle plohe</translation>
+    </message>
+    <message>
+        <source>A plane&apos;s normal, an edge&apos;s direction or a round face&apos;s axis; none: the plane&apos;s normal</source>
+        <translation>Normala ravnine, smjer brida ili os okrugle plohe; bez odabira: normala ravnine</translation>
+    </message>
+    <message>
+        <source>The faces to tilt about where they meet the plane</source>
+        <translation>Plohe koje treba nagnuti oko mjesta gdje dodiruju ravninu</translation>
+    </message>
+    <message>
+        <source>Fixed Edges</source>
+        <translation>Fiksni bridovi</translation>
+    </message>
+    <message>
+        <source>A straight edge on each face that the face turns about instead of the plane</source>
+        <translation>Ravni brid na svakoj plohi oko kojeg se ploha zakreće umjesto oko ravnine</translation>
+    </message>
+    <message>
+        <source>Parting Line</source>
+        <translation>Linija razdvajanja</translation>
+    </message>
+    <message>
+        <source>The edges the faces beside them are drafted from, curved ones too</source>
+        <translation>Bridovi od kojih susjedne plohe dobivaju nagib, i zakrivljeni</translation>
     </message>
     <message>
         <source>Draft Sides</source>
         <translation>Strane nagiba</translation>
     </message>
     <message>
+        <source>One Side, Two Sides: the other side by Angle 2, or Symmetric: both by Angle</source>
+        <translation>Jedna strana, Dvije strane: druga strana za Kut 2 ili Simetrično: obje za Kut</translation>
+    </message>
+    <message>
+        <source>How far the faces lean from the pull direction</source>
+        <translation>Koliko se plohe naginju od smjera izvlačenja</translation>
+    </message>
+    <message>
+        <source>How far the faces on the other side lean from the pull direction</source>
+        <translation>Koliko se plohe s druge strane naginju od smjera izvlačenja</translation>
+    </message>
+    <message>
         <source>Flip Pull Direction</source>
         <translation>Preokreni smjer izvlačenja</translation>
+    </message>
+    <message>
+        <source>Other Side</source>
+        <translation>Suprotna strana</translation>
+    </message>
+    <message>
+        <source>Draft the faces on the other side of the parting line</source>
+        <translation>Daj nagib plohama s druge strane linije razdvajanja</translation>
+    </message>
+    <message>
+        <source>Also take the faces or edges that continue the picked ones smoothly</source>
+        <translation>Uzmi i plohe ili bridove koji glatko nastavljaju odabrane</translation>
+    </message>
+    <message>
+        <source>Select the pull direction.</source>
+        <translation>Odaberite smjer izvlačenja.</translation>
+    </message>
+    <message>
+        <source>Fixed Edges: pick one straight edge on each face.</source>
+        <translation>Fiksni bridovi: odaberite jedan ravni brid na svakoj plohi.</translation>
+    </message>
+    <message>
+        <source>Draft Sides: a draft about fixed edges drafts one side.</source>
+        <translation>Strane nagiba: nagib oko fiksnih bridova primjenjuje se na jednu stranu.</translation>
+    </message>
+    <message>
+        <source>Select the plane.</source>
+        <translation>Odaberite ravninu.</translation>
+    </message>
+    <message>
+        <source>Select the plane or a pull direction.</source>
+        <translation>Odaberite ravninu ili smjer vađenja.</translation>
     </message>
     <message>
         <source>Offset Face</source>
@@ -14435,6 +15970,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Moves faces along their normals; the faces around follow</source>
         <translation>Pomiče plohe duž njihovih normala. Okolne plohe prate pomak</translation>
+    </message>
+    <message>
+        <source>Faces of one body to move along their normals</source>
+        <translation>Plohe jednog tijela koje treba pomaknuti duž njihovih normala</translation>
     </message>
     <message>
         <source>Positive out of the material</source>
@@ -14457,6 +15996,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Izvorne plohe</translation>
     </message>
     <message>
+        <source>Faces of one body to replace with the target</source>
+        <translation>Plohe jednog tijela koje treba zamijeniti ciljem</translation>
+    </message>
+    <message>
         <source>Target Faces</source>
         <translation>Ciljne plohe</translation>
     </message>
@@ -14469,16 +16012,28 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Pomiče ciljnu ravninu duž njezine normale</translation>
     </message>
     <message>
+        <source>Also replace the faces that continue the selected ones smoothly</source>
+        <translation>Zamijeni i plohe koje glatko nastavljaju odabrane</translation>
+    </message>
+    <message>
         <source>Split Face</source>
         <translation>Podijeli plohu</translation>
     </message>
     <message>
-        <source>Splits faces along a plane, a face, a body or sketch curves</source>
-        <translation>Dijeli plohe ravninom, plohom, tijelom ili krivuljama skice</translation>
+        <source>Splits faces along a plane, a face, a body, sketch curves or a curve on them</source>
+        <translation>Dijeli plohe duž ravnine, plohe, tijela, krivulja skice ili krivulje na njima</translation>
+    </message>
+    <message>
+        <source>Extends a face, sketch curves or a curve on the faces so that the tool cuts through them</source>
+        <translation>Produljuje plohu, krivulje skice ili krivulju na plohama tako da ih alat presiječe skroz</translation>
     </message>
     <message>
         <source>Faces to Split</source>
         <translation>Plohe za podjelu</translation>
+    </message>
+    <message>
+        <source>Faces of one body the splitting tool cuts</source>
+        <translation>Plohe jednog tijela koje alat za podjelu reže</translation>
     </message>
     <message>
         <source>Extend Splitting Tool</source>
@@ -14517,6 +16072,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Tijela za podjelu</translation>
     </message>
     <message>
+        <source>The bodies the splitting tool cuts into pieces</source>
+        <translation>Tijela koja alat za podjelu reže na dijelove</translation>
+    </message>
+    <message>
+        <source>Extends a face or sketch curves of the tool so that they cut through the bodies</source>
+        <translation>Proširuje plohu ili krivulje skice alata tako da režu kroz tijela</translation>
+    </message>
+    <message>
         <source>Keep</source>
         <translation>Zadrži</translation>
     </message>
@@ -14553,12 +16116,20 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Uklanja plohe i popravlja tijelo produženjem okolnih ploha dok se otvor ne zatvori</translation>
     </message>
     <message>
+        <source>Faces of one body to remove; the faces around extend to close the gap</source>
+        <translation>Plohe jednog tijela koje treba ukloniti; okolne se plohe produljuju da zatvore otvor</translation>
+    </message>
+    <message>
         <source>Fill Cavity</source>
         <translation>Ispuni šupljinu</translation>
     </message>
     <message>
         <source>Fills a closed pocket or slit of a body with material up to a plane</source>
         <translation>Ispunjava zatvoreni džep ili prorez tijela materijalom do zadane ravnine</translation>
+    </message>
+    <message>
+        <source>The body whose pocket or slit is filled, in the view or the browser</source>
+        <translation>Tijelo čiji se džep ili prorez ispunjava, u prikazu ili pregledniku</translation>
     </message>
     <message>
         <source>Cap</source>
@@ -14733,16 +16304,24 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Težina tangencijalnosti</translation>
     </message>
     <message>
-        <source>0.1 to 2: how far the curvature continuous rounding keeps to the faces before it turns</source>
-        <translation>Od 0.1 do 2: koliko zaobljenje s kontinuitetom zakrivljenosti prati plohe prije skretanja</translation>
-    </message>
-    <message>
         <source>Add Set</source>
         <translation>Dodaj skup</translation>
     </message>
     <message>
         <source>Set %1</source>
         <translation>Skup %1</translation>
+    </message>
+    <message>
+        <source>One radius, a chord length, radii along the chain or a distance per face; Full Round: worked out</source>
+        <translation>Jedan polumjer, duljina tetive, polumjeri duž lanca ili udaljenost po plohi; Potpuno zaobljenje: izračunava se</translation>
+    </message>
+    <message>
+        <source>Tangent: a circular rounding. Curvature: it also bends as little as the faces where it touches them</source>
+        <translation>Tangencijalno: kružno zaobljenje. Zakrivljenost: ono se i savija koliko i plohe na kojima ih dodiruje</translation>
+    </message>
+    <message>
+        <source>0.1 to 2: how far the rounding keeps to the faces before it turns; tangent at 1: circular</source>
+        <translation>0,1 do 2: koliko dugo zaobljenje prati plohe prije skretanja; tangentno kod 1: kružno</translation>
     </message>
     <message>
         <source>Mid Radii</source>
@@ -14765,6 +16344,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Položaj duž lanca, od 0 na početku do 1 na kraju</translation>
     </message>
     <message>
+        <source>The rounding&apos;s radius at that position along the chain</source>
+        <translation>Polumjer zaobljenja na tom položaju duž lanca</translation>
+    </message>
+    <message>
         <source>Add Mid Radius</source>
         <translation>Dodaj međupolumjer</translation>
     </message>
@@ -14781,6 +16364,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Skup splajna (1, 2, …) kojem kontrolni polumjer pripada</translation>
     </message>
     <message>
+        <source>A control radius between the set&apos;s Radius and End Radius, in order along the chain</source>
+        <translation>Kontrolni polumjer između Polumjera i Završnog polumjera skupa, redom duž lanca</translation>
+    </message>
+    <message>
         <source>Add Control Radius</source>
         <translation>Dodaj kontrolni polumjer</translation>
     </message>
@@ -14795,6 +16382,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Corner Type</source>
         <translation>Vrsta kuta</translation>
+    </message>
+    <message>
+        <source>How roundings meet at a corner: as a rolling ball, or stopped short and closed by a smooth patch</source>
+        <translation>Kako se zaobljenja susreću u kutu: kao kotrljajuća kugla ili zaustavljena ranije i zatvorena glatkom krpom</translation>
     </message>
     <message>
         <source>G2 roundings meet in a free-form patch, not a ball; Setback starts it 1.5 times the radius from the corner</source>
@@ -14873,6 +16464,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Vrsta skošenja</translation>
     </message>
     <message>
+        <source>The bevel&apos;s size: one distance on both faces, a distance on each, or a distance and an angle</source>
+        <translation>Veličina skošenja: jedna udaljenost na obje plohe, po udaljenost na svakoj ili udaljenost i kut</translation>
+    </message>
+    <message>
         <source>From the edge on each face, or on the reference face; its arrow drags it</source>
         <translation>Udaljenost od brida na svakoj plohi ili na referentnoj plohi. Promijenite je povlačenjem strelice</translation>
     </message>
@@ -14887,6 +16482,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>The face the first distance and the angle are measured on; none: each edge&apos;s first face</source>
         <translation>Ploha na kojoj se mjere prva udaljenost i kut. Bez odabira koristi se prva ploha svakog brida</translation>
+    </message>
+    <message>
+        <source>Also bevel the edges that continue the selected ones smoothly</source>
+        <translation>Skosi i bridove koji glatko nastavljaju odabrane</translation>
     </message>
     <message>
         <source>How three bevelled edges meet: a corner face, a miter or a smooth blend</source>
@@ -14911,6 +16510,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Distances</source>
         <translation>Udaljenosti</translation>
+    </message>
+    <message>
+        <source>One distance along all three edges of the corner, or one along each edge</source>
+        <translation>Jedna udaljenost duž sva tri brida kuta ili po jedna duž svakog brida</translation>
     </message>
     <message>
         <source>Along each of the vertex&apos;s three edges; its arrow drags it</source>
@@ -15129,12 +16732,40 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Presjek</translation>
     </message>
     <message>
+        <source>The item&apos;s cross-section: round, rectangular, or the outline its type gives</source>
+        <translation>Presjek stavke: okrugli, pravokutni ili obris koji daje njezina vrsta</translation>
+    </message>
+    <message>
+        <source>The outer diameter of the round section</source>
+        <translation>Vanjski promjer okruglog presjeka</translation>
+    </message>
+    <message>
+        <source>The rectangular section&apos;s size across its flat side</source>
+        <translation>Veličina pravokutnog presjeka preko njegove ravne strane</translation>
+    </message>
+    <message>
+        <source>The rectangular section&apos;s thickness, square to its flat side</source>
+        <translation>Debljina pravokutnog presjeka, okomito na njegovu ravnu stranu</translation>
+    </message>
+    <message>
         <source>Corner Radius</source>
         <translation>Polumjer kuta</translation>
     </message>
     <message>
+        <source>Rounds the rectangular section&apos;s corners; 0: sharp corners</source>
+        <translation>Zaobljuje kutove pravokutnog presjeka; 0: oštri kutovi</translation>
+    </message>
+    <message>
         <source>Hollow</source>
         <translation>Šuplje</translation>
+    </message>
+    <message>
+        <source>A tube or a hose: the section is a wall of Wall Thickness around a hole</source>
+        <translation>Cijev ili crijevo: presjek je stijenka Debljine stijenke oko rupe</translation>
+    </message>
+    <message>
+        <source>How thick the wall of the hollow item is</source>
+        <translation>Debljina stijenke šuplje stavke</translation>
     </message>
     <message>
         <source>Bend Radius</source>
@@ -15161,8 +16792,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Izgled</translation>
     </message>
     <message>
+        <source>How the item looks: one of the design&apos;s appearances, or the default look</source>
+        <translation>Kako stavka izgleda: jedan od izgleda modela ili zadani izgled</translation>
+    </message>
+    <message>
         <source>Save as Type</source>
         <translation>Spremi kao vrstu</translation>
+    </message>
+    <message>
+        <source>The name the type is saved under in your library&apos;s Type list</source>
+        <translation>Naziv pod kojim se vrsta sprema u popis Vrsta vaše biblioteke</translation>
     </message>
     <message>
         <source>Name</source>
@@ -15289,6 +16928,22 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>0 stvara površinu na plohi, a veća vrijednost puno tijelo na plohi</translation>
     </message>
     <message>
+        <source>The cage&apos;s size along X</source>
+        <translation>Veličina kaveza duž osi X</translation>
+    </message>
+    <message>
+        <source>The cage&apos;s size along Y</source>
+        <translation>Veličina kaveza duž osi Y</translation>
+    </message>
+    <message>
+        <source>The cage&apos;s size along Z, a cylinder&apos;s axis</source>
+        <translation>Veličina kaveza duž osi Z, osi cilindra</translation>
+    </message>
+    <message>
+        <source>The cylinder&apos;s or sphere&apos;s diameter</source>
+        <translation>Promjer cilindra ili kugle</translation>
+    </message>
+    <message>
         <source>Divisions</source>
         <translation>Podjele</translation>
     </message>
@@ -15305,12 +16960,24 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Središte X</translation>
     </message>
     <message>
+        <source>Where the cage&apos;s center is along X from the origin</source>
+        <translation>Gdje je središte kaveza duž osi X od ishodišta</translation>
+    </message>
+    <message>
         <source>Center Y</source>
         <translation>Središte Y</translation>
     </message>
     <message>
+        <source>Where the cage&apos;s center is along Y from the origin</source>
+        <translation>Gdje je središte kaveza duž osi Y od ishodišta</translation>
+    </message>
+    <message>
         <source>Center Z</source>
         <translation>Središte Z</translation>
+    </message>
+    <message>
+        <source>Where the cage&apos;s center is along Z from the origin</source>
+        <translation>Gdje je središte kaveza duž osi Z od ishodišta</translation>
     </message>
     <message>
         <source>Symmetry</source>
@@ -15393,20 +17060,40 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Udaljenost po X</translation>
     </message>
     <message>
+        <source>How far the picks move along X</source>
+        <translation>Koliko se odabrano pomiče duž osi X</translation>
+    </message>
+    <message>
         <source>Y Distance</source>
         <translation>Udaljenost po Y</translation>
+    </message>
+    <message>
+        <source>How far the picks move along Y</source>
+        <translation>Koliko se odabrano pomiče duž osi Y</translation>
     </message>
     <message>
         <source>Z Distance</source>
         <translation>Udaljenost po Z</translation>
     </message>
     <message>
+        <source>How far the picks move along Z</source>
+        <translation>Koliko se odabrano pomiče duž osi Z</translation>
+    </message>
+    <message>
         <source>The axis through the picks&apos; middle they turn about</source>
         <translation>Os kroz sredinu odabranih elemenata oko koje se zakreću</translation>
     </message>
     <message>
+        <source>How far the picks turn about the axis</source>
+        <translation>Koliko se odabrano zakreće oko osi</translation>
+    </message>
+    <message>
         <source>Scale Factor</source>
         <translation>Faktor mjerila</translation>
+    </message>
+    <message>
+        <source>How much the picks grow about their middle; 1: no change</source>
+        <translation>Koliko odabrano raste oko svoje sredine; 1: bez promjene</translation>
     </message>
     <message>
         <source>Along the faces&apos; normals; negative goes inwards</source>
@@ -15501,96 +17188,252 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Cilindrični zupčanici s ravnim ili kosim zubima, unutarnji zupčanici, zupčaste letve, stožasti, krunasti, cikloidni i zupčanici s vretenima te puževi</translation>
     </message>
     <message>
+        <source>The gear: involute or cycloidal, ring, rack, bevel, worm, crown, lantern or disc</source>
+        <translation>Zupčanik: evolventni ili cikloidni, prstenasti, zupčasta letva, stožasti, puž, krunski, sa zaticima ili disk</translation>
+    </message>
+    <message>
+        <source>The tooth size: the pitch is pi times it; a helical gear&apos;s normal, a worm&apos;s axial module</source>
+        <translation>Veličina zuba: korak je pi puta veći; kod kosog zupčanika normalni, kod puža aksijalni modul</translation>
+    </message>
+    <message>
+        <source>The number of teeth; a rack&apos;s give its length when Length is empty</source>
+        <translation>Broj zubi; kod zupčaste letve daje njezinu duljinu kad je Duljina prazna</translation>
+    </message>
+    <message>
         <source>Pins</source>
         <translation>Zatici</translation>
+    </message>
+    <message>
+        <source>The lantern gear&apos;s pins, at least 5; for a driver, those of the lantern gear it drives</source>
+        <translation>Zatici zupčanika sa zaticima, najmanje 5; za pogonski zupčanik, zatici zupčanika sa zaticima koji se njime pokreće</translation>
     </message>
     <message>
         <source>Lobes</source>
         <translation>Režnjevi</translation>
     </message>
     <message>
+        <source>The disc&apos;s lobes, at least 5; its ring has one pin more</source>
+        <translation>Režnjevi diska, najmanje 5; njegov prsten ima jedan zatik više</translation>
+    </message>
+    <message>
         <source>Pin Diameter</source>
         <translation>Promjer zatika</translation>
+    </message>
+    <message>
+        <source>The diameter of the pins; empty: half the pitch</source>
+        <translation>Promjer zatika; prazno: polovica koraka</translation>
     </message>
     <message>
         <source>Eccentricity</source>
         <translation>Ekscentričnost</translation>
     </message>
     <message>
+        <source>The disc&apos;s center from the pin ring&apos;s, below half the module; empty: 0.35 modules</source>
+        <translation>Središte diska u odnosu na središte prstena sa zaticima, manje od pola modula; prazno: 0,35 modula</translation>
+    </message>
+    <message>
+        <source>The worm&apos;s threads, 1 to 8; for a throated wheel, those of its worm</source>
+        <translation>Navoji puža, 1 do 8; za žlijebasto kolo, navoji njegova puža</translation>
+    </message>
+    <message>
+        <source>How steeply the threads climb at the worm&apos;s pitch diameter; larger: a thicker worm</source>
+        <translation>Koliko strmo navoji idu uz diobeni promjer puža; veće: deblji puž</translation>
+    </message>
+    <message>
         <source>Throated</source>
         <translation>S grlom</translation>
+    </message>
+    <message>
+        <source>The wheel&apos;s face hollow round the worm, so more of each tooth touches it</source>
+        <translation>Udubljenje na plohi kola oko puža, da više svakog zuba dodiruje puž</translation>
+    </message>
+    <message>
+        <source>The angle of the tooth flanks; gears that mesh share it</source>
+        <translation>Kut bokova zubi; zupčanici koji zahvaćaju dijele ga</translation>
+    </message>
+    <message>
+        <source>The teeth&apos;s width: along the axis, a bevel gear&apos;s along its cone, a crown&apos;s radially</source>
+        <translation>Širina zubi: duž osi, kod stožastog zupčanika duž njegova stošca, kod krunskog radijalno</translation>
+    </message>
+    <message>
+        <source>The worm&apos;s length along its axis</source>
+        <translation>Duljina puža duž njegove osi</translation>
     </message>
     <message>
         <source>Mesh With</source>
         <translation>U zahvatu s</translation>
     </message>
     <message>
+        <source>A gear, one of its faces or its feature: turns this gear so the teeth engage</source>
+        <translation>Zupčanik, jedna od njegovih ploha ili njegova operacija: zakreće ovaj zupčanik da zubi zahvate</translation>
+    </message>
+    <message>
         <source>Mesh Angle</source>
         <translation>Kut međusobnog zahvata</translation>
+    </message>
+    <message>
+        <source>The direction from the other gear&apos;s center in which this gear lies beside it</source>
+        <translation>Smjer od središta drugog zupčanika u kojem ovaj zupčanik leži pokraj njega</translation>
     </message>
     <message>
         <source>Toward</source>
         <translation>Prema</translation>
     </message>
     <message>
+        <source>The point or axis toward which the gear lies beside its mate, as kept from before</source>
+        <translation>Točka ili os prema kojoj zupčanik leži pokraj svog para, kao zadržano od prije</translation>
+    </message>
+    <message>
+        <source>Where along the rack the gear lies, from the middle of the rack&apos;s teeth</source>
+        <translation>Gdje duž zupčaste letve zupčanik leži, od sredine zubi letve</translation>
+    </message>
+    <message>
+        <source>Teeth along a helix of the Helix Angle instead of straight teeth</source>
+        <translation>Zubi duž zavojnice Kuta zavojnice umjesto ravnih zubi</translation>
+    </message>
+    <message>
+        <source>The angle of the teeth to the axis, up to 45 degrees</source>
+        <translation>Kut zubi prema osi, do 45 stupnjeva</translation>
+    </message>
+    <message>
         <source>Spiral Angle</source>
         <translation>Kut spirale</translation>
+    </message>
+    <message>
+        <source>The angle of the curved teeth to the lines from the apex, below 60 degrees</source>
+        <translation>Kut zakrivljenih zubi prema crtama iz vrha, manji od 60 stupnjeva</translation>
     </message>
     <message>
         <source>Left-Handed</source>
         <translation>Lijevi smjer</translation>
     </message>
     <message>
+        <source>The hand of the helix, the worm&apos;s threads or the spiral; right-handed when off</source>
+        <translation>Smjer zavojnice, navoja puža ili spirale; desni kad je isključeno</translation>
+    </message>
+    <message>
         <source>Gap</source>
         <translation>Razmak</translation>
+    </message>
+    <message>
+        <source>A gap between the two halves, cut a quarter module below the roots; 0: none</source>
+        <translation>Razmak između dviju polovica, urezan četvrtinu modula ispod podnožja; 0: nema</translation>
     </message>
     <message>
         <source>Rim Thickness</source>
         <translation>Debljina vijenca</translation>
     </message>
     <message>
+        <source>A ring&apos;s rim outside its roots, a crown gear&apos;s disc below its teeth, a pin ring&apos;s wall</source>
+        <translation>Rub prstena izvan njegovih podnožja, disk krunskog zupčanika ispod njegovih zubi, stijenka prstena sa zaticima</translation>
+    </message>
+    <message>
         <source>Disc Thickness</source>
         <translation>Debljina diska</translation>
+    </message>
+    <message>
+        <source>The thickness of each of the two discs; empty: a pin&apos;s diameter</source>
+        <translation>Debljina svakog od dvaju diskova; prazno: promjer jednog zatika</translation>
+    </message>
+    <message>
+        <source>The rack&apos;s height from its back to its tooth tips</source>
+        <translation>Visina zupčaste letve od njezine stražnje strane do vrhova zubi</translation>
+    </message>
+    <message>
+        <source>The rack&apos;s length, at least its teeth&apos;s; empty: the teeth times the pitch</source>
+        <translation>Duljina zupčaste letve, najmanje koliko iznose njezini zubi; prazno: zubi puta korak</translation>
+    </message>
+    <message>
+        <source>The angle between the axes of the bevel gear and its mate</source>
+        <translation>Kut između osi stožastog zupčanika i njegova para</translation>
     </message>
     <message>
         <source>Mate Teeth</source>
         <translation>Zubi drugog zupčanika</translation>
     </message>
     <message>
+        <source>The teeth of the mate: a bevel gear&apos;s mate, a worm&apos;s wheel, a crown gear&apos;s pinion</source>
+        <translation>Zubi para: par stožastog zupčanika, kolo puža, pogonski zupčanik krunskog zupčanika</translation>
+    </message>
+    <message>
         <source>Make the Pair</source>
         <translation>Izradi par</translation>
+    </message>
+    <message>
+        <source>Also makes the mate, placed to mesh: the bevel gear, wheel, pinion or pin ring</source>
+        <translation>Izrađuje i par, postavljen da zahvaća: stožasti zupčanik, kolo, pogonski zupčanik ili prsten sa zaticima</translation>
     </message>
     <message>
         <source>Wheel Width</source>
         <translation>Širina kotača</translation>
     </message>
     <message>
+        <source>The face width of the worm&apos;s wheel; empty: half the worm&apos;s outside diameter</source>
+        <translation>Širina ozubljenja pužnog kola; prazno: polovica vanjskog promjera puža</translation>
+    </message>
+    <message>
         <source>Pinion Width</source>
         <translation>Širina malog zupčanika</translation>
+    </message>
+    <message>
+        <source>The face width of the pinion; empty: the crown gear&apos;s face width plus two modules</source>
+        <translation>Širina ozubljenja pogonskog zupčanika; prazno: širina ozubljenja krunskog zupčanika plus dva modula</translation>
+    </message>
+    <message>
+        <source>Each tooth is thinner by half of it, so gears with the same value mesh with that play</source>
+        <translation>Svaki je zub tanji za njegovu polovicu, pa zupčanici s istom vrijednošću zahvaćaju s tom zračnošću</translation>
     </message>
     <message>
         <source>Profile Shift</source>
         <translation>Pomak profila</translation>
     </message>
     <message>
+        <source>Moves the teeth away from the axis, in modules: -1 to 0.8</source>
+        <translation>Pomiče zube od osi, u modulima: -1 do 0,8</translation>
+    </message>
+    <message>
         <source>Output Holes</source>
         <translation>Izlazni provrti</translation>
+    </message>
+    <message>
+        <source>The number of holes for the output pins, at least 2; 0: no holes</source>
+        <translation>Broj rupa za izlazne zatike, najmanje 2; 0: nema rupa</translation>
     </message>
     <message>
         <source>Hole Circle</source>
         <translation>Kružnica provrta</translation>
     </message>
     <message>
+        <source>The diameter of the circle through the holes&apos; centers; empty: worked out</source>
+        <translation>Promjer kružnice kroz središta rupa; prazno: izračunava se</translation>
+    </message>
+    <message>
         <source>Output Pin Diameter</source>
         <translation>Promjer izlaznog zatika</translation>
+    </message>
+    <message>
+        <source>The output pins&apos; diameter; each hole is a pin and twice the eccentricity across</source>
+        <translation>Promjer izlaznih zatika; svaka rupa je zatik plus dvostruki ekscentricitet u širinu</translation>
     </message>
     <message>
         <source>Addendum Rolling Circle</source>
         <translation>Kotrljajna kružnica glave zuba</translation>
     </message>
     <message>
+        <source>The diameter of the circle that draws the flanks toward the tips; empty: 7.5 modules</source>
+        <translation>Promjer kružnice koja oblikuje bokove prema vrhovima; prazno: 7,5 modula</translation>
+    </message>
+    <message>
         <source>Dedendum Rolling Circle</source>
         <translation>Kotrljajna kružnica korijena zuba</translation>
+    </message>
+    <message>
+        <source>The diameter of the circle that draws the flanks toward the roots; empty: 7.5 modules</source>
+        <translation>Promjer kružnice koja oblikuje bokove prema podnožjima; prazno: 7,5 modula</translation>
+    </message>
+    <message>
+        <source>None; Plain: a round hole, on a shaft the shaft&apos;s; Thread: a thread&apos;s tap drill</source>
+        <translation>Nema; Obično: okrugla rupa, na vratilu promjer vratila; Navoj: svrdlo za navoj</translation>
     </message>
     <message>
         <source>Bore and hub</source>
@@ -15601,24 +17444,48 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Promjer provrta</translation>
     </message>
     <message>
+        <source>The diameter of the plain bore through the gear and its hub</source>
+        <translation>Promjer običnog provrta kroz zupčanik i njegovu glavčinu</translation>
+    </message>
+    <message>
         <source>Thread Size</source>
         <translation>Veličina navoja</translation>
+    </message>
+    <message>
+        <source>The bore&apos;s thread, such as M8x1.25: the bore is its tap drill</source>
+        <translation>Navoj provrta, primjerice M8x1.25: provrt je njegovo svrdlo za navoj</translation>
     </message>
     <message>
         <source>Keyway</source>
         <translation>Utor za pero</translation>
     </message>
     <message>
+        <source>A DIN 6885 keyway in the bore, sized for its diameter</source>
+        <translation>Utor za pero prema DIN 6885 u provrtu, veličine prema njegovu promjeru</translation>
+    </message>
+    <message>
         <source>Hub</source>
         <translation>Glavčina</translation>
+    </message>
+    <message>
+        <source>A hub on the gear&apos;s end face; on a bevel or crown gear, on its back</source>
+        <translation>Glavčina na čelnoj plohi zupčanika; kod stožastog ili krunskog zupčanika, na njegovoj stražnjoj strani</translation>
     </message>
     <message>
         <source>Hub Diameter</source>
         <translation>Promjer glavčine</translation>
     </message>
     <message>
+        <source>The hub&apos;s outside diameter; empty: the bore with a 2 mm wall all round</source>
+        <translation>Vanjski promjer glavčine; prazno: provrt sa stijenkom od 2 mm sa svih strana</translation>
+    </message>
+    <message>
         <source>Hub Length</source>
         <translation>Duljina glavčine</translation>
+    </message>
+    <message>
+        <source>How far the hub stands out from the gear</source>
+        <translation>Koliko glavčina strši iz zupčanika</translation>
     </message>
     <message>
         <source>Pick a face or a plane for it</source>
@@ -15777,6 +17644,42 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Objekt je u %1. Provrt mora završiti na ravnini, plohi, tijelu, točki ili liniji vlastite sastavnice.</translation>
     </message>
     <message>
+        <source>%1 in</source>
+        <translation>%1 in</translation>
+    </message>
+    <message>
+        <source>From the thread library of %1, version %2.</source>
+        <translation>Iz biblioteke navoja %1, verzija %2.</translation>
+    </message>
+    <message>
+        <source>These values detach the thread from the library size; Undo takes it back.</source>
+        <translation>Ove vrijednosti odvajaju navoj od veličine iz biblioteke; Poništi to vraća.</translation>
+    </message>
+    <message>
+        <source>Save as Size…</source>
+        <translation>Spremi kao veličinu…</translation>
+    </message>
+    <message>
+        <source>Save as Size</source>
+        <translation>Spremi kao veličinu</translation>
+    </message>
+    <message>
+        <source>A library size needs a designation</source>
+        <translation>Veličina u biblioteci mora imati oznaku</translation>
+    </message>
+    <message>
+        <source>Save into</source>
+        <translation>Spremi u</translation>
+    </message>
+    <message>
+        <source>Into the list</source>
+        <translation>U popis</translation>
+    </message>
+    <message>
+        <source>My Threads</source>
+        <translation>Moji navoji</translation>
+    </message>
+    <message>
         <source>The number of starts: grooves evenly spaced round the axis, the lead that many pitches</source>
         <translation>Broj početaka navoja: žljebovi jednoliko raspoređeni oko osi. Uspon je taj broj puta korak navoja</translation>
     </message>
@@ -15793,6 +17696,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Zračnost matice</translation>
     </message>
     <message>
+        <source>Added to the nut&apos;s width across flats and to its height for the pocket</source>
+        <translation>Dodaje se širini matice preko plohe i njezinoj visini za džep</translation>
+    </message>
+    <message>
         <source>Width Across Flats</source>
         <translation>Širina preko ravnih strana</translation>
     </message>
@@ -15805,28 +17712,56 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Džep</translation>
     </message>
     <message>
+        <source>At Start: the pocket opens on the entry face. Inside: moved in by Pocket Offset</source>
+        <translation>Na početku: džep se otvara na ulaznoj plohi. Iznutra: pomaknut unutra za Odmak džepa</translation>
+    </message>
+    <message>
         <source>Pocket Offset</source>
         <translation>Odmak džepa</translation>
+    </message>
+    <message>
+        <source>How far the pocket&apos;s top lies below the hole&apos;s start</source>
+        <translation>Koliko vrh džepa leži ispod početka rupe</translation>
     </message>
     <message>
         <source>Insertion Slot</source>
         <translation>Utor za umetanje</translation>
     </message>
     <message>
+        <source>A slot as wide as the pocket, run out sideways to slide the nut in</source>
+        <translation>Utor širok kao džep, izveden bočno da se matica uvuče</translation>
+    </message>
+    <message>
         <source>Slot Direction</source>
         <translation>Smjer utora</translation>
+    </message>
+    <message>
+        <source>Angle: the slot runs out by Slot Distance. Up to Face: it reaches the Exit Face</source>
+        <translation>Kut: utor izlazi za Udaljenost utora. Do plohe: dosiže Izlaznu plohu</translation>
     </message>
     <message>
         <source>Pocket Angle</source>
         <translation>Kut džepa</translation>
     </message>
     <message>
+        <source>The hexagon turned about the hole&apos;s axis; a slot leaves along its first flat</source>
+        <translation>Šesterokut zakrenut oko osi rupe; utor izlazi duž njegove prve ravne strane</translation>
+    </message>
+    <message>
         <source>Slot Distance</source>
         <translation>Udaljenost utora</translation>
     </message>
     <message>
+        <source>How far from the hole&apos;s axis the slot runs out, usually out of the body</source>
+        <translation>Koliko daleko od osi rupe utor izlazi, obično iz tijela</translation>
+    </message>
+    <message>
         <source>Exit Face</source>
         <translation>Izlazna ploha</translation>
+    </message>
+    <message>
+        <source>The face or plane the insertion slot runs out to, from each hole</source>
+        <translation>Ploha ili ravnina do koje utor za umetanje izlazi, od svake rupe</translation>
     </message>
     <message>
         <source>Custom %1%2 × %3</source>
@@ -15885,16 +17820,44 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Razred tolerancije: 6g za vanjski, 6H za unutarnji navoj</translation>
     </message>
     <message>
+        <source>Based On</source>
+        <translation>Temelji se na</translation>
+    </message>
+    <message>
+        <source>The standard whose profile, flank angle and classes the custom thread takes</source>
+        <translation>Norma čiji profil, kut boka i razrede prilagođeni navoj preuzima</translation>
+    </message>
+    <message>
         <source>Major Diameter</source>
         <translation>Veliki promjer</translation>
     </message>
     <message>
-        <source>The custom thread&apos;s major diameter, on the 60-degree profile</source>
-        <translation>Veliki promjer prilagođenog navoja na profilu od 60 stupnjeva</translation>
-    </message>
-    <message>
         <source>The distance from one tooth to the next along the axis</source>
         <translation>Udaljenost između susjednih zuba duž osi</translation>
+    </message>
+    <message>
+        <source>Diameter x pitch</source>
+        <translation>Promjer x korak</translation>
+    </message>
+    <message>
+        <source>A name for the size, such as M10x0.5, without class, hand or starts</source>
+        <translation>Naziv veličine, na primjer M10x0.5, bez razreda, smjera i broja zavoja</translation>
+    </message>
+    <message>
+        <source>Suggest</source>
+        <translation>Predloži</translation>
+    </message>
+    <message>
+        <source>Use Suggested Designation: a name from the basis, the major diameter and the pitch</source>
+        <translation>Koristi predloženu oznaku: naziv iz osnove, veliki promjer i korak</translation>
+    </message>
+    <message>
+        <source>The tolerance class of the tapped hole, a label only</source>
+        <translation>Tolerancijski razred navojne rupe, samo oznaka</translation>
+    </message>
+    <message>
+        <source>The tolerance class, a label only: 6g outside, 6H inside</source>
+        <translation>Tolerancijski razred, samo oznaka: 6g izvana, 6H iznutra</translation>
     </message>
     <message>
         <source>Extra clearance</source>
@@ -15911,6 +17874,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Extra clearance on each flank, measured perpendicular to the flank</source>
         <translation>Dodatna zračnost na svakom boku, mjerena okomito na bok</translation>
+    </message>
+    <message>
+        <source>Rounded Crests and Roots</source>
+        <translation>Zaobljeni vrhovi i dna</translation>
+    </message>
+    <message>
+        <source>Round the crests and roots as the Whitworth profile does; without extra clearance</source>
+        <translation>Zaobljuje vrhove i dna kao Whitworthov profil; bez dodatne zračnosti</translation>
     </message>
     <message>
         <source>Chamfer Ends</source>
@@ -16197,6 +18168,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Spremljene postavke rupe. Odabirom predloška popunjavaju se polja i zadržava položaj</translation>
     </message>
     <message>
+        <source>By Pick: where Place On puts it, on a face, a point or a shaft. From Sketch: at sketch points</source>
+        <translation>Odabirom: gdje je postavlja Postavi na, na plohu, točku ili vratilo. Iz skice: u točkama skice</translation>
+    </message>
+    <message>
         <source>Edge Offset 1</source>
         <translation>Odmak od brida 1</translation>
     </message>
@@ -16216,6 +18191,38 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <source>The hole&apos;s distance from the plane it is measured from, along the shaft</source>
         <translation>Udaljenost provrta od referentne ravnine mjerena duž vratila</translation>
     </message>
+    <message numerus="yes">
+        <source>%n holes; %1 + click on the face adds one or takes one out</source>
+        <translation>
+            <numerusform>%n provrt; %1 + klik na plohu dodaje jedan ili uklanja jedan</numerusform>
+            <numerusform>%n provrta; %1 + klik na plohu dodaje jedan ili uklanja jedan</numerusform>
+            <numerusform>%n provrta; %1 + klik na plohu dodaje jedan ili uklanja jedan</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1 + click on the face adds another hole</source>
+        <translation>%1 + klik na plohu dodaje još jedan provrt</translation>
+    </message>
+    <message>
+        <source>Holes</source>
+        <translation>Provrti</translation>
+    </message>
+    <message>
+        <source>Hole %1</source>
+        <translation>Provrt %1</translation>
+    </message>
+    <message>
+        <source>Add Hole</source>
+        <translation>Dodaj provrt</translation>
+    </message>
+    <message>
+        <source>Take out</source>
+        <translation>Ukloni</translation>
+    </message>
+    <message>
+        <source>Next hole</source>
+        <translation>Sljedeći provrt</translation>
+    </message>
     <message>
         <source>Sketch Points</source>
         <translation>Točke skice</translation>
@@ -16229,16 +18236,32 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Doseg</translation>
     </message>
     <message>
+        <source>Distance: as deep as Depth. To: up to an object. All: through every body it reaches</source>
+        <translation>Udaljenost: duboko koliko iznosi Dubina. Do: do objekta. Sve: kroz svako tijelo koje dosegne</translation>
+    </message>
+    <message>
+        <source>How far beyond the object the hole ends; negative: short of it</source>
+        <translation>Koliko iza objekta rupa završava; negativno: prije njega</translation>
+    </message>
+    <message>
         <source>Hole Type</source>
         <translation>Vrsta provrta</translation>
+    </message>
+    <message>
+        <source>A plain bore, or one with a counterbore, countersink or counterdrill at its start, or a nut pocket</source>
+        <translation>Obični provrt ili onaj s cilindričnim upuštenjem, stožastim upuštenjem ili upuštenjem s konusnim prijelazom na početku, ili džep za maticu</translation>
     </message>
     <message>
         <source>Hole Tap Type</source>
         <translation>Vrsta navoja provrta</translation>
     </message>
     <message>
-        <source>Simple, Tapped, Clearance (for a screw), Press Fit (grips a pin) or Heat-Set Insert</source>
-        <translation>Obična rupa, rupa s navojem, prolazna rupa za vijak, prešani spoj za zatik ili umetak za toplinsku ugradnju</translation>
+        <source>The bottom of a hole of a depth: Angle, a drill&apos;s cone, or Flat</source>
+        <translation>Dno rupe zadane dubine: Kut, stožac svrdla ili Ravno</translation>
+    </message>
+    <message>
+        <source>The nut the pocket holds; with Screw Size it fills the pocket&apos;s width and depth</source>
+        <translation>Matica koju džep drži; zajedno s Veličinom vijka ispunjava širinu i dubinu džepa</translation>
     </message>
     <message>
         <source>A screw&apos;s ISO 273 or ASME clearance; an insert&apos;s hole made tighter or looser</source>
@@ -16249,6 +18272,18 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Vrh svrdla</translation>
     </message>
     <message>
+        <source>Not here: further holes go on the same face</source>
+        <translation>Ne ovdje: daljnji provrti idu na istu plohu</translation>
+    </message>
+    <message>
+        <source>The custom thread&apos;s major diameter, on the profile it is based on</source>
+        <translation>Veliki promjer prilagođenog navoja, na profilu na kojem se temelji</translation>
+    </message>
+    <message>
+        <source>Simple, Tapped, Clearance (for a screw), Press Fit (grips a pin), Heat-Set Insert or Rivet Nut</source>
+        <translation>Jednostavan, S unutarnjim navojem, Zračnost (za vijak), Stezni dosjed (steže zatik), Umetak za toplinsku ugradnju ili Zakovna matica</translation>
+    </message>
+    <message>
         <source>Screw Standard</source>
         <translation>Norma vijka</translation>
     </message>
@@ -16257,8 +18292,360 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Metrički ili colni vijci. Stožasto upuštenje za ravnu glavu colnog vijka iznosi 82 stupnja</translation>
     </message>
     <message>
+        <source>Click the component to mount.</source>
+        <translation>Kliknite komponentu koju treba montirati.</translation>
+    </message>
+    <message>
+        <source>Click a side of a profile to mount it on.</source>
+        <translation>Kliknite stranu profila na koju se montira.</translation>
+    </message>
+    <message>
+        <source>drilled Ø%1 mm</source>
+        <translation>izbušeno Ø%1 mm</translation>
+    </message>
+    <message>
+        <source>tapped %1</source>
+        <translation>s navojem %1</translation>
+    </message>
+    <message>
+        <source>a slot nut, no hole</source>
+        <translation>matica za utor, bez provrta</translation>
+    </message>
+    <message>
+        <source>a rivet nut %1 for a %2 mm wall (grip %3 mm) in a Ø%4 mm hole</source>
+        <translation>zakovna matica %1 za stijenku od %2 mm (stezanje %3 mm) u provrtu Ø%4 mm</translation>
+    </message>
+    <message>
+        <source>no hole</source>
+        <translation>bez provrta</translation>
+    </message>
+    <message>
+        <source>Hole %1: %2</source>
+        <translation>Provrt %1: %2</translation>
+    </message>
+    <message>
+        <source>, screw %1 mm</source>
+        <translation>, vijak %1 mm</translation>
+    </message>
+    <message>
+        <source>Mount Component</source>
+        <translation>Montiraj komponentu</translation>
+    </message>
+    <message>
+        <source>In the design: click it; From Library… and From Web… bring one in first</source>
+        <translation>U projektu: kliknite je; Iz biblioteke… i S weba… prvo je dovode u projekt</translation>
+    </message>
+    <message>
+        <source>Click the component to mount: a bracket, a motor, a plate</source>
+        <translation>Kliknite komponentu koju treba montirati: nosač, motor, ploču</translation>
+    </message>
+    <message>
+        <source>Mount Face</source>
+        <translation>Montažna ploha</translation>
+    </message>
+    <message>
+        <source>Mount Holes</source>
+        <translation>Montažni provrti</translation>
+    </message>
+    <message>
+        <source>Its holes on that face: a rim or a hole&apos;s wall; the holes of its size are marked</source>
+        <translation>Njezini provrti na toj plohi: rub ili stijenka provrta; označavaju se provrti iste veličine</translation>
+    </message>
+    <message>
+        <source>Profile Side</source>
+        <translation>Strana profila</translation>
+    </message>
+    <message>
+        <source>Click the flat face of the component that lies on the profile</source>
+        <translation>Kliknite ravnu plohu komponente koja leži na profilu</translation>
+    </message>
+    <message>
+        <source>Click its mount holes</source>
+        <translation>Kliknite njezine montažne provrte</translation>
+    </message>
+    <message>
+        <source>A shaft of Ø%1 mm into a hole of Ø%2 mm</source>
+        <translation>Vratilo Ø%1 mm u provrtu Ø%2 mm</translation>
+    </message>
+    <message>
+        <source>Into a hole of Ø%1 mm</source>
+        <translation>U provrt Ø%1 mm</translation>
+    </message>
+    <message>
+        <source>Its end flush with the hole&apos;s mouth</source>
+        <translation>Njegov kraj u ravnini s ulazom provrta</translation>
+    </message>
+    <message>
+        <source>Its end %1 mm into the hole</source>
+        <translation>Njegov kraj %1 mm unutar provrta</translation>
+    </message>
+    <message>
+        <source>Its end %1 mm out of the hole</source>
+        <translation>Njegov kraj %1 mm izvan provrta</translation>
+    </message>
+    <message>
+        <source>Rigid in the hole</source>
+        <translation>Kruto u provrtu</translation>
+    </message>
+    <message>
+        <source>Turns freely about its axis</source>
+        <translation>Slobodno se zakreće oko svoje osi</translation>
+    </message>
+    <message>
+        <source>Click a hole to put the shaft in: its round face or its rim</source>
+        <translation>Kliknite provrt u koji ulazi vratilo: njegovu oblu plohu ili rub</translation>
+    </message>
+    <message>
+        <source>Click the hole the shaft goes into.</source>
+        <translation>Kliknite provrt u koji ulazi vratilo.</translation>
+    </message>
+    <message>
+        <source>Puts a component on a profile, cutting its holes, or a shaft into a hole</source>
+        <translation>Postavlja komponentu na profil i u njemu izrezuje provrte ili umeće vratilo u provrt</translation>
+    </message>
+    <message>
+        <source>Click the flat face that lies on the profile, or a round face for a shaft</source>
+        <translation>Kliknite ravnu plohu koja leži na profilu ili oblu plohu za vratilo</translation>
+    </message>
+    <message>
+        <source>Its flat face that lies on the profile, or a round face: a shaft into a hole</source>
+        <translation>Njegova ravna ploha koja leži na profilu ili obla ploha: vratilo u provrt</translation>
+    </message>
+    <message>
+        <source>Its holes on that face: a rim, a hole&apos;s wall or a slot&apos;s edge; same-size holes are marked</source>
+        <translation>Njezini provrti na toj plohi: rub ili stijenka provrta, utor bilo kojim od njegovih bridova; označavaju se provrti iste veličine</translation>
+    </message>
+    <message>
+        <source>Click a hole: its round face or its rim.</source>
+        <translation>Kliknite provrt: njegovu oblu plohu ili rub.</translation>
+    </message>
+    <message>
+        <source>The hole the shaft goes into: its round face or its rim</source>
+        <translation>Provrt u koji ulazi vratilo: njegova obla ploha ili rub</translation>
+    </message>
+    <message>
+        <source>How far its end goes into the hole past the mouth; 0: flush</source>
+        <translation>Koliko duboko njegov kraj ulazi u provrt iza ulaza; 0: u ravnini</translation>
+    </message>
+    <message>
+        <source>Turns freely about its axis, or Rigid at the Angle</source>
+        <translation>Slobodno se zakreće oko osi ili je Kruto pod Kutom</translation>
+    </message>
+    <message>
+        <source>Its turn about its axis</source>
+        <translation>Njegovo zakretanje oko osi</translation>
+    </message>
+    <message>
+        <source>The round face&apos;s other end into the hole</source>
+        <translation>Drugi kraj oble plohe u provrt</translation>
+    </message>
+    <message>
+        <source>How much smaller than the hole the shaft may be without a warning</source>
+        <translation>Koliko manje od provrta vratilo smije biti bez upozorenja</translation>
+    </message>
+    <message>
+        <source>Click a side of the profile, not its end.</source>
+        <translation>Kliknite stranu profila, a ne njegov kraj.</translation>
+    </message>
+    <message>
+        <source>Click a side of a profile; Shift+click mounts at once</source>
+        <translation>Kliknite stranu profila; Shift+klik montira odmah</translation>
+    </message>
+    <message>
+        <source>The end the Offset is measured from; a click on the side takes the nearest</source>
+        <translation>Kraj od kojeg se mjeri Odmak; klik na stranu uzima najbliži</translation>
+    </message>
+    <message>
+        <source>Along the profile, to the component&apos;s near side from End A or End B</source>
+        <translation>Duž profila, do bliže strane komponente od kraja A ili kraja B</translation>
+    </message>
+    <message>
+        <source>Across the side from its middle</source>
+        <translation>Poprijeko na stranu od njezine sredine</translation>
+    </message>
+    <message>
+        <source>Turns the component in quarter turns about the side&apos;s normal</source>
+        <translation>Zakreće sastavnicu u četvrtinama okreta oko normale stranice</translation>
+    </message>
+    <message>
+        <source>End for end along the profile</source>
+        <translation>Zamjena krajeva duž profila</translation>
+    </message>
+    <message>
+        <source>How many to mount along the side, this one first; each copy has its own holes</source>
+        <translation>Koliko ih montirati uz stranu, ovaj prvi; svaka kopija ima vlastite rupe</translation>
+    </message>
+    <message>
+        <source>From one to the next along the profile, away from the end From names</source>
+        <translation>Od jedne do sljedeće uz profil, dalje od kraja koji određuje Od</translation>
+    </message>
+    <message>
+        <source>Profile Hole</source>
+        <translation>Provrt u profilu</translation>
+    </message>
+    <message>
+        <source>Auto: a slot nut where the hole is over a slot, else a drilled hole; Rivet nut: in a tube&apos;s wall</source>
+        <translation>Automatski: matica za utor gdje je provrt nad utorom, inače bušeni provrt; Zakovna matica: u stijenci cijevi</translation>
+    </message>
+    <message>
+        <source>Head</source>
+        <translation>Glava</translation>
+    </message>
+    <message>
+        <source>The rivet nut&apos;s head: a flat collar or a thin reduced one</source>
+        <translation>Glava zakovne matice: ravni ovratnik ili tanka, smanjena glava</translation>
+    </message>
+    <message>
+        <source>What the rivet nuts set in the tube&apos;s wall are made of</source>
+        <translation>Od čega su izrađene zakivne matice umetnute u stijenku cijevi</translation>
+    </message>
+    <message>
+        <source>How deep the profile&apos;s holes go: through its first wall, through the whole profile, or the Distance</source>
+        <translation>Koliko duboko idu provrti profila: kroz njegovu prvu stijenku, kroz cijeli profil ili za Udaljenost</translation>
+    </message>
+    <message>
+        <source>How deep the profile&apos;s holes go into it from the side&apos;s face</source>
+        <translation>Dubina rupa profila od plohe stranice</translation>
+    </message>
+    <message>
+        <source>Screws</source>
+        <translation>Vijci</translation>
+    </message>
+    <message>
+        <source>Library screws in the holes, their length chosen for the component and hole</source>
+        <translation>Vijci iz biblioteke u provrtima, njihova duljina odabrana prema komponenti i provrtu</translation>
+    </message>
+    <message>
+        <source>ISO screw</source>
+        <translation>ISO vijak</translation>
+    </message>
+    <message>
+        <source>Sized to the holes; its length worked out</source>
+        <translation>Veličina prema provrtima; duljina se izračunava</translation>
+    </message>
+    <message>
+        <source>Opens the component picker: the library screws as pictures</source>
+        <translation>Otvara birač komponenata sa slikama vijaka iz biblioteke</translation>
+    </message>
+    <message>
+        <source>An ISO screw, or a screw from your component libraries</source>
+        <translation>ISO vijak ili vijak iz vaših biblioteka komponenata</translation>
+    </message>
+    <message>
+        <source>Auto: the size the component&apos;s holes clear; or a size for the profile&apos;s holes and screws</source>
+        <translation>Automatski: veličina čiji je provrt sa zračnošću provrt komponente; ili veličina za provrte profila i vijke</translation>
+    </message>
+    <message>
+        <source>Washer</source>
+        <translation>Podloška</translation>
+    </message>
+    <message>
+        <source>A washer under each screw&apos;s head; none under a countersunk head</source>
+        <translation>Podloška ispod glave svakog vijka; nema je ispod upuštene glave</translation>
+    </message>
+    <message>
         <source>Nut</source>
         <translation>Matica</translation>
+    </message>
+    <message>
+        <source>A nut behind a drilled hole</source>
+        <translation>Matica iza izbušenog provrta</translation>
+    </message>
+    <message>
+        <source>Screw Length</source>
+        <translation>Duljina vijka</translation>
+    </message>
+    <message>
+        <source>0: the next standard length up from what the screw needs</source>
+        <translation>0: sljedeća standardna duljina veća od one koju vijak treba</translation>
+    </message>
+    <message>
+        <source>Mount</source>
+        <translation>Montiraj</translation>
+    </message>
+    <message>
+        <source>Pick the component&apos;s mount face.</source>
+        <translation>Odaberite montažnu plohu komponente.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n copy(ies) after it along the side, %1 apart, each with its own holes.</source>
+        <translation>
+            <numerusform>%n kopija iza njega uz stranu, na razmaku %1, s vlastitim rupama.</numerusform>
+            <numerusform>%n kopije iza njega uz stranu, na razmaku %1, svaka s vlastitim rupama.</numerusform>
+            <numerusform>%n kopija iza njega uz stranu, na razmaku %1, svaka s vlastitim rupama.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The component is mounted; its screws were left out: %1</source>
+        <translation>Komponenta je montirana; njezini vijci su izostavljeni: %1</translation>
+    </message>
+    <message>
+        <source>The component is mounted; its copies were not made: %1</source>
+        <translation>Komponenta je montirana; njezine kopije nisu napravljene: %1</translation>
+    </message>
+    <message>
+        <source>Click one of its holes on that face: all holes of its size are marked</source>
+        <translation>Kliknite jedan od njezinih provrta na toj plohi: označavaju se svi provrti iste veličine</translation>
+    </message>
+    <message>
+        <source>Pick the component&apos;s mount holes.</source>
+        <translation>Odaberite montažne provrte komponente.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n mount hole(s) picked: Mount sets the component up and mounts it.</source>
+        <translation>
+            <numerusform>Odabran je %n montažni provrt: Montiraj postavlja komponentu i montira je.</numerusform>
+            <numerusform>Odabrana su %n montažna provrta: Montiraj postavlja komponentu i montira je.</numerusform>
+            <numerusform>Odabrano je %n montažnih provrta: Montiraj postavlja komponentu i montira je.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Pick the component&apos;s mount face and its mount holes.</source>
+        <translation>Odaberite montažnu plohu komponente i njezine montažne provrte.</translation>
+    </message>
+    <message>
+        <source>Mount Setup</source>
+        <translation>Postavke montaže</translation>
+    </message>
+    <message>
+        <source>Picks the face and holes a replacement is mounted by, then replaces</source>
+        <translation>Odabire plohu i provrte kojima se zamjena montira, a zatim zamjenjuje</translation>
+    </message>
+    <message>
+        <source>The replacement&apos;s flat face that lies on the profile</source>
+        <translation>Ravna ploha zamjene koja leži na profilu</translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation>Zamijeni</translation>
+    </message>
+    <message>
+        <source>Click the face of %1 that lies on the profile</source>
+        <translation>Kliknite plohu komponente %1 koja leži na profilu</translation>
+    </message>
+    <message>
+        <source>Pick the replacement&apos;s mount face.</source>
+        <translation>Odaberite montažnu plohu zamjene.</translation>
+    </message>
+    <message>
+        <source>Pick the replacement&apos;s mount holes.</source>
+        <translation>Odaberite montažne provrte zamjene.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n mount hole(s) picked: Replace sets %1 up and cuts its holes again.</source>
+        <translation>
+            <numerusform>Odabran %n montažni provrt: Zamijeni postavlja %1 i ponovno buši njegove provrte.</numerusform>
+            <numerusform>Odabrana %n montažna provrta: Zamijeni postavlja %1 i ponovno buši njegove provrte.</numerusform>
+            <numerusform>Odabrano %n montažnih provrta: Zamijeni postavlja %1 i ponovno buši njegove provrte.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No replacement is waiting for its mount setup.</source>
+        <translation>Nijedna zamjena ne čeka svoje postavke montaže.</translation>
+    </message>
+    <message>
+        <source>Pick the replacement&apos;s mount face and its mount holes.</source>
+        <translation>Odaberite montažnu plohu zamjene i njezine montažne provrte.</translation>
     </message>
     <message>
         <source>Screw Size</source>
@@ -16279,6 +18666,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>The wall&apos;s angle to the axis; positive narrows the hole as it goes deeper</source>
         <translation>Kut stijenke prema osi. Pozitivna vrijednost sužava provrt s dubinom</translation>
+    </message>
+    <message>
+        <source>From the hole&apos;s start to the shoulder; the drill point is extra</source>
+        <translation>Od početka rupe do ramena; vrh svrdla je dodatak</translation>
     </message>
     <message>
         <source>Counterbore Diameter</source>
@@ -16321,8 +18712,20 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kut vrha svrdla</translation>
     </message>
     <message>
+        <source>The full angle of the drill&apos;s cone at the hole&apos;s bottom</source>
+        <translation>Puni kut stošca svrdla na dnu rupe</translation>
+    </message>
+    <message>
+        <source>The thread&apos;s hand; a right-hand thread tightens turning clockwise</source>
+        <translation>Smjer navoja; desni navoj se zateže okretanjem u smjeru kazaljke na satu</translation>
+    </message>
+    <message>
         <source>Modeled</source>
         <translation>Modelirano</translation>
+    </message>
+    <message>
+        <source>Cut the thread into the hole&apos;s wall; otherwise only listed</source>
+        <translation>Urezuje navoj u stijenku rupe; inače je samo naveden</translation>
     </message>
     <message>
         <source>Objects to Cut</source>
@@ -16341,6 +18744,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Odaberite vratilo ili provrt aktivne sastavnice</translation>
     </message>
     <message>
+        <source>The last hole is not on its face; click the face again</source>
+        <translation>Zadnji provrt nije na svojoj plohi; ponovno kliknite plohu</translation>
+    </message>
+    <message>
         <source>Enter a clearance of zero or more</source>
         <translation>Unesite zazor od nule ili više</translation>
     </message>
@@ -16355,6 +18762,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Heat-set insert</source>
         <translation>Umetak za toplinsku ugradnju</translation>
+    </message>
+    <message>
+        <source>Rivet nut</source>
+        <translation>Zakovna matica</translation>
     </message>
     <message>
         <source>%1 hole, %2</source>
@@ -16375,6 +18786,18 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Full Length</source>
         <translation>Puna duljina</translation>
+    </message>
+    <message>
+        <source>Thread the whole face; off: only Length of it, Offset from Thread Location&apos;s end</source>
+        <translation>Navoj na cijeloj plohi; isključeno: samo Duljina, Odmak od kraja Položaja navoja</translation>
+    </message>
+    <message>
+        <source>How long the thread is along the face&apos;s axis</source>
+        <translation>Duljina navoja duž osi plohe</translation>
+    </message>
+    <message>
+        <source>How far from the end Thread Location names the thread starts</source>
+        <translation>Koliko od kraja koji navodi Položaj navoja navoj počinje</translation>
     </message>
     <message>
         <source>Thread Location</source>
@@ -16697,6 +19120,126 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Δx %1, Δy %2, Δz %3 %4</translation>
     </message>
     <message>
+        <source>Outer</source>
+        <translation>Vanjska</translation>
+    </message>
+    <message>
+        <source>The length of the face&apos;s outer boundary alone</source>
+        <translation>Duljina samo vanjske granice plohe</translation>
+    </message>
+    <message>
+        <source>Inner</source>
+        <translation>Unutarnja</translation>
+    </message>
+    <message>
+        <source>The boundaries of all the face&apos;s holes added together</source>
+        <translation>Granice svih rupa u plohi, zbrojene</translation>
+    </message>
+    <message>
+        <source>, modeled</source>
+        <translation>, modelirano</translation>
+    </message>
+    <message>
+        <source>, cosmetic</source>
+        <translation>, simbolički</translation>
+    </message>
+    <message>
+        <source>The thread on this face: its size and pitch, drawn as rings (cosmetic) or modeled</source>
+        <translation>Navoj na ovoj plohi: njegova veličina i korak, prikazan kao prstenovi (simbolički) ili modeliran</translation>
+    </message>
+    <message>
+        <source>The length of a picked edge or curve could not be measured.</source>
+        <translation>Duljinu odabranog brida ili krivulje nije bilo moguće izmjeriti.</translation>
+    </message>
+    <message>
+        <source>Selection 1: %1 curves</source>
+        <translation>Odabir 1: krivulja: %1</translation>
+    </message>
+    <message>
+        <source>Selection 1: %1 edges</source>
+        <translation>Odabir 1: bridova: %1</translation>
+    </message>
+    <message>
+        <source>The lengths of the picked curves added together, each curve once</source>
+        <translation>Duljine odabranih krivulja zbrojene, svaka krivulja jednom</translation>
+    </message>
+    <message>
+        <source>The lengths of the picked edges added together, each edge once</source>
+        <translation>Duljine odabranih bridova zbrojene, svaki brid jednom</translation>
+    </message>
+    <message>
+        <source>%1 curves</source>
+        <translation>krivulja: %1</translation>
+    </message>
+    <message>
+        <source>Point %1: on %2</source>
+        <translation>Točka %1: na %2</translation>
+    </message>
+    <message>
+        <source>Where the face was clicked is not known: click the face again.</source>
+        <translation>Nije poznato gdje je kliknuta ploha: kliknite plohu ponovno.</translation>
+    </message>
+    <message>
+        <source>Point on %1</source>
+        <translation>Točka na %1</translation>
+    </message>
+    <message>
+        <source>This sheet is shown as its Flat Pattern, and Measure measures faces, edges and vertices on the folded sheet. Turn off Show Flat Pattern to measure them, or choose Bodies in Selection Filter for the Flat Pattern&apos;s Outer and Inner.</source>
+        <translation>Ovaj lim prikazan je kao razvijeni lim, a Mjerenje mjeri plohe, bridove i vrhove na savijenom limu. Isključite Prikaži razvijeni lim da biste ih izmjerili ili odaberite Tijela u Filtru odabira za Vanjsku i Unutarnju granicu razvijenog lima.</translation>
+    </message>
+    <message>
+        <source>The boundary of the picked faces could not be measured.</source>
+        <translation>Granicu odabranih ploha nije bilo moguće izmjeriti.</translation>
+    </message>
+    <message>
+        <source>The area of a picked face could not be measured.</source>
+        <translation>Površinu odabrane plohe nije bilo moguće izmjeriti.</translation>
+    </message>
+    <message>
+        <source>Selection 1: %1 faces</source>
+        <translation>Odabir 1: ploha: %1</translation>
+    </message>
+    <message>
+        <source>The areas of the picked faces added together, each face once</source>
+        <translation>Površine odabranih ploha zbrojene, svaka ploha jednom</translation>
+    </message>
+    <message>
+        <source>Boundary length</source>
+        <translation>Duljina granice</translation>
+    </message>
+    <message>
+        <source>The faces&apos; boundary without the edges they share; on a sheet, not the Flat Pattern</source>
+        <translation>Granica ploha bez zajedničkih bridova; na limu to nije razvijeni lim</translation>
+    </message>
+    <message>
+        <source>The length of the outer loop of the picked faces&apos; boundary alone</source>
+        <translation>Duljina samo vanjske petlje granice odabranih ploha</translation>
+    </message>
+    <message>
+        <source>The loops of the holes in the picked faces added together</source>
+        <translation>Petlje rupa u odabranim plohama zbrojene</translation>
+    </message>
+    <message>
+        <source>%1 faces</source>
+        <translation>plohe (%1)</translation>
+    </message>
+    <message>
+        <source>Body %1: Flat Pattern</source>
+        <translation>Tijelo %1: Razvijeni lim</translation>
+    </message>
+    <message>
+        <source>The item measured: a face, edge, vertex, datum or sketch item; Ctrl+click adds faces and edges</source>
+        <translation>Mjerena stavka: ploha, brid, vrh, referenca ili stavka skice; Ctrl+klik dodaje plohe i bridove</translation>
+    </message>
+    <message>
+        <source>A face picked takes the faces that continue it smoothly, up to sharp edges</source>
+        <translation>Odabrana ploha uzima plohe koje je glatko nastavljaju, do oštrih bridova</translation>
+    </message>
+    <message>
+        <source>The body measured: its volume and surface area, a sheet&apos;s Flat Pattern outline too</source>
+        <translation>Mjereno tijelo: njegov obujam i površina, a kod lima i obris razvijenog lima</translation>
+    </message>
+    <message>
         <source>&lt;b&gt;Axis distance: %1&lt;/b&gt;</source>
         <translation>&lt;b&gt;Udaljenost osi: %1&lt;/b&gt;</translation>
     </message>
@@ -16707,6 +19250,46 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Total area</source>
         <translation>Ukupna površina</translation>
+    </message>
+    <message>
+        <source>What a click picks: faces, edges and vertices, whole bodies, sketch geometry or points on faces</source>
+        <translation>Što klik odabire: plohe, bridove i vrhove, cijela tijela, geometriju skice ili točke na plohama</translation>
+    </message>
+    <message>
+        <source>A second item: the distance and angle between the two; empty: the first alone</source>
+        <translation>Druga stavka: udaljenost i kut između njih; prazno: samo prva</translation>
+    </message>
+    <message>
+        <source>A second body: the distance between the two; empty: the first alone</source>
+        <translation>Drugo tijelo: udaljenost između njih; prazno: samo prvo</translation>
+    </message>
+    <message>
+        <source>The sketch curve or point measured; Ctrl+click adds curves</source>
+        <translation>Mjerena krivulja ili točka skice; Ctrl+klik dodaje krivulje</translation>
+    </message>
+    <message>
+        <source>A second sketch curve or point: the distance and angle between the two</source>
+        <translation>Druga krivulja ili točka skice: udaljenost i kut između njih</translation>
+    </message>
+    <message>
+        <source>Where the first click hits a face, without snapping: the distance starts there</source>
+        <translation>Gdje prvi klik pogađa plohu, bez hvatanja: udaljenost počinje ondje</translation>
+    </message>
+    <message>
+        <source>Where the second click hits a face: the distance ends there</source>
+        <translation>Gdje drugi klik pogađa plohu: udaljenost ondje završava</translation>
+    </message>
+    <message>
+        <source>Design: positions and directions in the design&apos;s coordinates. Sketch: in the sketch&apos;s own</source>
+        <translation>Model: položaji i smjerovi u koordinatama modela. Skica: u vlastitima skice</translation>
+    </message>
+    <message>
+        <source>Flat Pattern outer %1</source>
+        <translation>Razvijeni lim, vanjska %1</translation>
+    </message>
+    <message>
+        <source>Flat Pattern inner %1</source>
+        <translation>Razvijeni lim, unutarnja %1</translation>
     </message>
     <message>
         <source>Checking the bodies for interference</source>
@@ -16741,6 +19324,18 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         </translation>
     </message>
     <message>
+        <source>Pair</source>
+        <translation>Par</translation>
+    </message>
+    <message>
+        <source>Isolate</source>
+        <translation>Izoliraj</translation>
+    </message>
+    <message>
+        <source>Shows only the bodies of the listed pairs until Unisolate</source>
+        <translation>Prikazuje samo tijela navedenih parova do izlaska iz izolacije</translation>
+    </message>
+    <message>
         <source>The plane is beyond the bodies: it cuts them all away. Change Distance or turn on Flip.</source>
         <translation>Ravnina je iza svih tijela pa ih u cijelosti odsijeca. Promijenite udaljenost ili uključite Preokreni.</translation>
     </message>
@@ -16769,8 +19364,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Ravnina ili ravninska ploha, ravnina kroz os zaobljene plohe ili kružnog brida, odnosno ravnina poprečno na ravni brid</translation>
     </message>
     <message>
+        <source>How far the cut plane lies from the plane picked, along its normal</source>
+        <translation>Koliko je ravnina presjeka udaljena od odabrane ravnine, duž njezine normale</translation>
+    </message>
+    <message>
         <source>An axis to turn the plane about</source>
         <translation>Os oko koje se zakreće ravnina</translation>
+    </message>
+    <message>
+        <source>Turns the cut plane about the Axis, or about the round face&apos;s own axis</source>
+        <translation>Zakreće ravninu presjeka oko Osi ili oko vlastite osi okrugle plohe</translation>
     </message>
     <message>
         <source>Cut away the other side</source>
@@ -16957,8 +19560,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Procjena mase, duljine filamenta i troška ispisa</translation>
     </message>
     <message>
+        <source>Its density gives the weight: the bodies&apos; own material, or one for them all</source>
+        <translation>Njezina gustoća daje masu: vlastiti materijal tijela ili jedan za sva</translation>
+    </message>
+    <message>
         <source>Line width</source>
         <translation>Širina linije</translation>
+    </message>
+    <message>
+        <source>How wide each extruded line is; with the walls, how thick the shell is</source>
+        <translation>Širina svake istisnute linije; sa stijenkama, debljina ljuske</translation>
     </message>
     <message>
         <source>The perimeters around each layer</source>
@@ -16969,8 +19580,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Visina sloja</translation>
     </message>
     <message>
+        <source>How thick each printed layer is</source>
+        <translation>Debljina svakog ispisanog sloja</translation>
+    </message>
+    <message>
         <source>Top/bottom layers</source>
         <translation>Gornji/donji slojevi</translation>
+    </message>
+    <message>
+        <source>How many solid layers close the print at the top and at the bottom</source>
+        <translation>Koliko punih slojeva zatvara ispis na vrhu i na dnu</translation>
     </message>
     <message>
         <source>Infill %</source>
@@ -16983,6 +19602,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Filament diameter</source>
         <translation>Promjer filamenta</translation>
+    </message>
+    <message>
+        <source>The filament&apos;s diameter, which turns the volume printed into a length</source>
+        <translation>Promjer filamenta, koji pretvara ispisani obujam u duljinu</translation>
     </message>
     <message>
         <source>Price €/kg</source>
@@ -16999,6 +19622,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Faces colored by their draft from a pull direction, before molding</source>
         <translation>Plohe obojene prema kutu vađenja u odnosu na smjer izvlačenja iz kalupa</translation>
+    </message>
+    <message>
+        <source>Thousands separator</source>
+        <translation>Razdjelnik tisućica</translation>
+    </message>
+    <message>
+        <source>Group the digits of property values from 1000 up in title blocks and bills of materials</source>
+        <translation>Grupira znamenke vrijednosti svojstava od 1000 nadalje u natpisnim poljima i sastavnicama</translation>
     </message>
     <message>
         <source>Pull Direction</source>
@@ -17413,6 +20044,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Najmanja udaljenost između dvaju odabira, sprema se i ažurira uz zadanu zračnost</translation>
     </message>
     <message>
+        <source>What a click picks: whole bodies and components, or faces, edges and vertices</source>
+        <translation>Što klik odabire: cijela tijela i sastavnice ili plohe, bridove i vrhove</translation>
+    </message>
+    <message>
         <source>Bodies and components measured from: a click adds or removes one</source>
         <translation>Tijela i sastavnice od kojih se mjeri. Klik dodaje ili uklanja element</translation>
     </message>
@@ -17629,12 +20264,52 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Ishodište je geometrija koju ploča ne može prikazati, primjerice fiksna točka, os ili ravnina.</translation>
     </message>
     <message>
+        <source>Axis point</source>
+        <translation>Točka osi</translation>
+    </message>
+    <message>
+        <source>Sphere center</source>
+        <translation>Središte kugle</translation>
+    </message>
+    <message>
+        <source>Torus center</source>
+        <translation>Središte torusa</translation>
+    </message>
+    <message>
+        <source>Face center</source>
+        <translation>Središte plohe</translation>
+    </message>
+    <message>
+        <source>Circle center</source>
+        <translation>Središte kružnice</translation>
+    </message>
+    <message>
+        <source>Edge midpoint</source>
+        <translation>Polovište brida</translation>
+    </message>
+    <message>
+        <source>Arc center</source>
+        <translation>Središte luka</translation>
+    </message>
+    <message>
+        <source>Line start</source>
+        <translation>Početak crte</translation>
+    </message>
+    <message>
         <source>%1 Limits</source>
         <translation>Granice za %1</translation>
     </message>
     <message>
         <source>The motion stays between a minimum and a maximum</source>
         <translation>Gibanje ostaje između najmanje i najveće vrijednosti</translation>
+    </message>
+    <message>
+        <source>The smallest value this motion of the joint may reach</source>
+        <translation>Najmanja vrijednost koju ovo gibanje spoja smije dosegnuti</translation>
+    </message>
+    <message>
+        <source>The largest value this motion of the joint may reach</source>
+        <translation>Najveća vrijednost koju ovo gibanje spoja smije dosegnuti</translation>
     </message>
     <message>
         <source>%1 Rest</source>
@@ -17647,6 +20322,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Rest Value</source>
         <translation>Vrijednost mirovanja</translation>
+    </message>
+    <message>
+        <source>The value this motion is held at unless driven or dragged</source>
+        <translation>Vrijednost na kojoj se ovo gibanje drži ako se ne pokreće ili ne povlači</translation>
     </message>
     <message>
         <source>Return on Release</source>
@@ -17751,6 +20430,22 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>An edge or axis of origin B&apos;s component that its Z axis points along</source>
         <translation>Brid ili os sastavnice ishodišta B duž koje je usmjerena njezina os Z</translation>
+    </message>
+    <message>
+        <source>X Offset</source>
+        <translation>Odmak X</translation>
+    </message>
+    <message>
+        <source>Along the joint&apos;s X axis as Angle turns it</source>
+        <translation>Duž osi X spoja, onako kako je zakreće Kut</translation>
+    </message>
+    <message>
+        <source>Y Offset</source>
+        <translation>Odmak Y</translation>
+    </message>
+    <message>
+        <source>Along the joint&apos;s Y axis as Angle turns it</source>
+        <translation>Duž osi Y spoja, onako kako je zakreće Kut</translation>
     </message>
     <message>
         <source>Along the joint&apos;s Z axis</source>
@@ -18109,6 +20804,18 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Gibanje</translation>
     </message>
     <message>
+        <source>Which of the joint&apos;s free motions is driven: a turn or a slide</source>
+        <translation>Koje se od slobodnih gibanja spoja pokreće: zakret ili klizanje</translation>
+    </message>
+    <message>
+        <source>The angle the joint&apos;s turn goes to: the components follow</source>
+        <translation>Kut do kojeg ide zakret spoja: sastavnice ga slijede</translation>
+    </message>
+    <message>
+        <source>The distance the joint&apos;s slide goes to: the components follow</source>
+        <translation>Udaljenost do koje ide klizanje spoja: sastavnice je slijede</translation>
+    </message>
+    <message>
         <source>The joint has no free motion.</source>
         <translation>Spoj nema slobodno gibanje.</translation>
     </message>
@@ -18221,12 +20928,36 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Odmak ili kut ostaje između najmanje i najveće vrijednosti</translation>
     </message>
     <message>
+        <source>The smallest offset the components may move to</source>
+        <translation>Najmanji odmak do kojeg se sastavnice smiju pomaknuti</translation>
+    </message>
+    <message>
+        <source>The largest offset the components may move to</source>
+        <translation>Najveći odmak do kojeg se sastavnice smiju pomaknuti</translation>
+    </message>
+    <message>
+        <source>The smallest angle the components may turn to</source>
+        <translation>Najmanji kut do kojeg se sastavnice smiju zakrenuti</translation>
+    </message>
+    <message>
+        <source>The largest angle the components may turn to</source>
+        <translation>Najveći kut do kojeg se sastavnice smiju zakrenuti</translation>
+    </message>
+    <message>
         <source>Rest</source>
         <translation>Mirovanje</translation>
     </message>
     <message>
         <source>The value it is held at unless dragged</source>
         <translation>Vrijednost koja se zadržava dok ne povučete element</translation>
+    </message>
+    <message>
+        <source>The offset held unless dragged, between the minimum and the maximum</source>
+        <translation>Odmak koji se drži ako se ne povlači, između najmanje i najveće vrijednosti</translation>
+    </message>
+    <message>
+        <source>The angle held unless dragged, between the minimum and the maximum</source>
+        <translation>Kut koji se drži ako se ne povlači, između najmanje i najveće vrijednosti</translation>
     </message>
     <message>
         <source>Add Constraint</source>
@@ -18417,6 +21148,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Vrijednost sljednika po jedinici pogonskog gibanja (mm ili radijani za oba)</translation>
     </message>
     <message>
+        <source>What touches the cam: a knife&apos;s point, a roller or a flat face</source>
+        <translation>Što dodiruje brijeg: vrh noža, kotačić ili ravna ploha</translation>
+    </message>
+    <message>
         <source>Roller Radius</source>
         <translation>Polumjer valjka</translation>
     </message>
@@ -18509,12 +21244,28 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Mjeri do</translation>
     </message>
     <message>
+        <source>Curve Start: Distance to the first kerf. Curve Middle: to the bend&apos;s middle</source>
+        <translation>Početak krivulje: Udaljenost do prvog reza. Sredina krivulje: do sredine savijanja</translation>
+    </message>
+    <message>
         <source>From the board&apos;s end to the bend&apos;s start or middle</source>
         <translation>Od kraja ploče do početka ili središta zavoja</translation>
     </message>
     <message>
         <source>Specify By</source>
         <translation>Zadaj prema</translation>
+    </message>
+    <message>
+        <source>The values that give the bend; End to End solves the rest from the board&apos;s length</source>
+        <translation>Vrijednosti koje daju savijanje; Od kraja do kraja izračunava ostalo iz duljine ploče</translation>
+    </message>
+    <message>
+        <source>The bend&apos;s radius, on the side Measured On says</source>
+        <translation>Polumjer savijanja, na strani koju kaže Mjereno na</translation>
+    </message>
+    <message>
+        <source>How far the board turns over the bend, at most 360 degrees</source>
+        <translation>Koliko se ploča okreće preko savijanja, najviše 360 stupnjeva</translation>
     </message>
     <message>
         <source>The bend&apos;s span, from end to end of its arc</source>
@@ -18537,6 +21288,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Alat</translation>
     </message>
     <message>
+        <source>The blade or bit that cuts the kerfs, which gives their section</source>
+        <translation>List pile ili glodalo koje reže prorez, što daje njegov presjek</translation>
+    </message>
+    <message>
         <source>From Library</source>
         <translation>Iz biblioteke</translation>
     </message>
@@ -18547,6 +21302,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Kerf Width</source>
         <translation>Širina reza</translation>
+    </message>
+    <message>
+        <source>The saw blade&apos;s or straight bit&apos;s cutting width</source>
+        <translation>Širina reza lista pile ili ravnog glodala</translation>
     </message>
     <message>
         <source>Tip Width</source>
@@ -18573,8 +21332,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Zadaj suženje prema</translation>
     </message>
     <message>
+        <source>How the bit&apos;s taper is given: its included angle, or the length it widens over</source>
+        <translation>Kako se zadaje suženje glodala: njegov obuhvaćeni kut ili duljina preko koje se širi</translation>
+    </message>
+    <message>
         <source>Included Angle</source>
         <translation>Vršni kut</translation>
+    </message>
+    <message>
+        <source>The angle between the bit&apos;s two flanks, below 180 degrees</source>
+        <translation>Kut između dvaju bokova glodala, manji od 180 stupnjeva</translation>
     </message>
     <message>
         <source>Flute Length</source>
@@ -18729,6 +21496,30 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>nepoznato</translation>
     </message>
     <message>
+        <source>Pick a straight edge, axis or sketch line for the grain.</source>
+        <translation>Odaberite ravan brid, os ili liniju skice za smjer vlakana.</translation>
+    </message>
+    <message>
+        <source>The grain runs along a straight edge, axis or sketch line: pick one.</source>
+        <translation>Vlakna idu duž ravnog brida, osi ili linije skice: odaberite jedno.</translation>
+    </message>
+    <message>
+        <source>Which way the wood grain of the picked bodies runs</source>
+        <translation>Kamo idu vlakna drva odabranih tijela</translation>
+    </message>
+    <message>
+        <source>A Build panel&apos;s grain is set in its own panel</source>
+        <translation>Smjer vlakana ploče Build postavlja se u njezinoj ploči</translation>
+    </message>
+    <message>
+        <source>Grain Direction</source>
+        <translation>Smjer vlakana</translation>
+    </message>
+    <message>
+        <source>A straight edge, axis or sketch line the grain runs along</source>
+        <translation>Ravan brid, os ili linija skice duž koje vlakna idu</translation>
+    </message>
+    <message>
         <source>Gives bodies, or a component&apos;s default, a material</source>
         <translation>Dodjeljuje materijal tijelima ili ga postavlja kao zadani materijal sastavnice</translation>
     </message>
@@ -18799,6 +21590,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Choose the appearance</source>
         <translation>Odaberite izgled</translation>
+    </message>
+    <message>
+        <source>The bodies that take the appearance</source>
+        <translation>Tijela koja preuzimaju izgled</translation>
+    </message>
+    <message>
+        <source>Single faces that take it over their body&apos;s; Default takes theirs away</source>
+        <translation>Pojedinačne plohe koje ga preuzimaju umjesto izgleda svog tijela; Zadano ukida njihov</translation>
     </message>
     <message>
         <source>Select bodies or faces</source>
@@ -19369,8 +22168,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Duž najduljeg brida završne plohe</translation>
     </message>
     <message>
+        <source>The tenon&apos;s size on the end face square to its width</source>
+        <translation>Veličina čepa na čelnoj plohi, okomito na njezinu širinu</translation>
+    </message>
+    <message>
         <source>The tenon reaches the mortise body&apos;s far face</source>
         <translation>Čep doseže udaljenu plohu tijela s rupom za čep</translation>
+    </message>
+    <message>
+        <source>How far the tenon stands out of the end face; the mortise is deeper by the clearance</source>
+        <translation>Koliko čep strši iz čelne plohe; rupa za čep dublja je za zračnost</translation>
     </message>
     <message>
         <source>Offset Along Width</source>
@@ -19383,6 +22190,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Offset Along Thickness</source>
         <translation>Odmak po debljini</translation>
+    </message>
+    <message>
+        <source>The tenon&apos;s middle from the end face&apos;s middle, along the tenon&apos;s thickness</source>
+        <translation>Sredina čepa u odnosu na sredinu čelne plohe, duž debljine čepa</translation>
     </message>
     <message>
         <source>How many tenons along the end face&apos;s longest edge, each with its mortise</source>
@@ -19415,6 +22226,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>How much larger the mortise is on each side</source>
         <translation>Za koliko je rupa za čep veća na svakoj strani</translation>
+    </message>
+    <message>
+        <source>Square: sharp. Rounded: the mortise&apos;s as the tool leaves them, the tenon&apos;s to fit</source>
+        <translation>Kvadratno: oštro. Zaobljeno: kod rupe za čep kako ih alat ostavlja, kod čepa prilagođeno</translation>
     </message>
     <message>
         <source>The cutter that rounds the mortise&apos;s corners</source>
@@ -19621,6 +22436,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Odaberite ciljni okvir: koordinatni sustav ili točku.</translation>
     </message>
     <message>
+        <source>Select the pivot point: a vertex, a point or a circle&apos;s center.</source>
+        <translation>Odaberite točku zakretanja: vrh, točku ili središte kružnice.</translation>
+    </message>
+    <message>
         <source>Select what moves.</source>
         <translation>Odaberite što se pomiče.</translation>
     </message>
@@ -19629,16 +22448,56 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Vrsta pomaka</translation>
     </message>
     <message>
+        <source>Free Move: distances and angles; Translate: distances; Rotate: about an axis; others: by picks</source>
+        <translation>Slobodno pomicanje: udaljenosti i kutovi; Pomakni: udaljenosti; Zakreni: oko osi; ostalo: odabirom</translation>
+    </message>
+    <message>
+        <source>How far it moves along the X axis</source>
+        <translation>Koliko se pomiče duž osi X</translation>
+    </message>
+    <message>
+        <source>How far it moves along the Y axis</source>
+        <translation>Koliko se pomiče duž osi Y</translation>
+    </message>
+    <message>
+        <source>How far it moves along the Z axis</source>
+        <translation>Koliko se pomiče duž osi Z</translation>
+    </message>
+    <message>
         <source>X Angle</source>
         <translation>Kut oko X</translation>
+    </message>
+    <message>
+        <source>How far it turns about the X axis, before the Y and Z turns</source>
+        <translation>Koliko se zakreće oko osi X, prije zakreta oko Y i Z</translation>
     </message>
     <message>
         <source>Y Angle</source>
         <translation>Kut oko Y</translation>
     </message>
     <message>
+        <source>How far it turns about the Y axis, after the X turn</source>
+        <translation>Koliko se zakreće oko osi Y, nakon zakreta oko X</translation>
+    </message>
+    <message>
         <source>Z Angle</source>
         <translation>Kut oko Z</translation>
+    </message>
+    <message>
+        <source>How far it turns about the Z axis, after the X and Y turns</source>
+        <translation>Koliko se zakreće oko osi Z, nakon zakreta oko X i Y</translation>
+    </message>
+    <message>
+        <source>The axis to move along: an axis, an edge, a sketch line or a round face&apos;s axis</source>
+        <translation>Os duž koje se pomiče: os, brid, linija skice ili os okrugle plohe</translation>
+    </message>
+    <message>
+        <source>How far the faces move along the Direction</source>
+        <translation>Koliko se plohe pomiču duž Smjera</translation>
+    </message>
+    <message>
+        <source>The axis to turn about: an axis, an edge, a sketch line or a round face&apos;s axis</source>
+        <translation>Os oko koje se zakreće: os, brid, linija skice ili os okrugle plohe</translation>
     </message>
     <message>
         <source>Right-handed about the axis</source>
@@ -19649,8 +22508,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Početna točka</translation>
     </message>
     <message>
+        <source>The point that moves: a point, a vertex or a circular edge&apos;s center</source>
+        <translation>Točka koja se pomiče: točka, vrh ili središte kružnog brida</translation>
+    </message>
+    <message>
         <source>Target Point</source>
         <translation>Ciljna točka</translation>
+    </message>
+    <message>
+        <source>Where the Origin Point moves to: a point, a vertex or a circular edge&apos;s center</source>
+        <translation>Kamo se pomiče Početna točka: točka, vrh ili središte kružnog brida</translation>
     </message>
     <message>
         <source>Along</source>
@@ -19659,6 +22526,22 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>The whole way to the Target Point, or only along X, Y or Z</source>
         <translation>Sve do ciljne točke ili samo duž osi X, Y ili Z</translation>
+    </message>
+    <message>
+        <source>The point that moves to the position: a point, a vertex or a circular edge&apos;s center</source>
+        <translation>Točka koja se pomiče na položaj: točka, vrh ili središte kružnog brida</translation>
+    </message>
+    <message>
+        <source>The position&apos;s X: where the Point ends up along the X axis</source>
+        <translation>X položaja: gdje Točka završava duž osi X</translation>
+    </message>
+    <message>
+        <source>The position&apos;s Y: where the Point ends up along the Y axis</source>
+        <translation>Y položaja: gdje Točka završava duž osi Y</translation>
+    </message>
+    <message>
+        <source>The position&apos;s Z: where the Point ends up along the Z axis</source>
+        <translation>Z položaja: gdje Točka završava duž osi Z</translation>
     </message>
     <message>
         <source>A coordinate system, or the point where the frame is: a vertex, a point or a circle&apos;s center</source>
@@ -19757,6 +22640,18 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Premjesti objekt</translation>
     </message>
     <message>
+        <source>Bodies: moves or copies bodies and curves; Components: moves placed components</source>
+        <translation>Tijela: pomiče ili kopira tijela i krivulje; Sastavnice: pomiče postavljene sastavnice</translation>
+    </message>
+    <message>
+        <source>What the angles turn about and the distances move from</source>
+        <translation>Točka oko koje se zakreću kutovi i od koje se mjere udaljenosti pomaka</translation>
+    </message>
+    <message>
+        <source>A vertex, a point or a circle&apos;s center</source>
+        <translation>Vrh, točka ili središte kružnice</translation>
+    </message>
+    <message>
         <source>Create Copy</source>
         <translation>Izradi kopiju</translation>
     </message>
@@ -19813,6 +22708,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Premješta tijela tako da se njihova točka, os ili ravnina podudara s drugom</translation>
     </message>
     <message>
+        <source>The bodies that move</source>
+        <translation>Tijela koja se pomiču</translation>
+    </message>
+    <message>
         <source>A point, an axis or a plane of what moves</source>
         <translation>Točka, os ili ravnina elementa koji se pomiče</translation>
     </message>
@@ -19833,6 +22732,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Elementi</translation>
     </message>
     <message>
+        <source>The bodies to scale</source>
+        <translation>Tijela koja treba skalirati</translation>
+    </message>
+    <message>
         <source>The point that stays; the origin at first</source>
         <translation>Nepomična točka. Početno je postavljena u ishodište</translation>
     </message>
@@ -19841,16 +22744,36 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Vrsta mjerila</translation>
     </message>
     <message>
+        <source>Uniform: one factor in every direction; Non Uniform: a factor each along X, Y and Z</source>
+        <translation>Jednoliko: jedan faktor u svakom smjeru; Nejednoliko: po faktor duž X, Y i Z</translation>
+    </message>
+    <message>
+        <source>Greater than 1 enlarges, less than 1 shrinks</source>
+        <translation>Veće od 1 povećava, manje od 1 smanjuje</translation>
+    </message>
+    <message>
         <source>X Scale</source>
         <translation>Mjerilo po X</translation>
+    </message>
+    <message>
+        <source>The factor along the X axis; 1: unchanged</source>
+        <translation>Faktor duž osi X; 1: bez promjene</translation>
     </message>
     <message>
         <source>Y Scale</source>
         <translation>Mjerilo po Y</translation>
     </message>
     <message>
+        <source>The factor along the Y axis; 1: unchanged</source>
+        <translation>Faktor duž osi Y; 1: bez promjene</translation>
+    </message>
+    <message>
         <source>Z Scale</source>
         <translation>Mjerilo po Z</translation>
+    </message>
+    <message>
+        <source>The factor along the Z axis; 1: unchanged</source>
+        <translation>Faktor duž osi Z; 1: bez promjene</translation>
     </message>
     <message>
         <source>A target body cannot be a tool too.</source>
@@ -19873,12 +22796,28 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Alatna tijela</translation>
     </message>
     <message>
+        <source>The bodies joined to, cut from or intersected with the target</source>
+        <translation>Tijela koja se spajaju s ciljem, režu iz njega ili s njim sijeku</translation>
+    </message>
+    <message>
         <source>Target Bodies</source>
         <translation>Ciljna tijela</translation>
     </message>
     <message>
+        <source>The bodies the tools cut, picked one by one in any component</source>
+        <translation>Tijela koja alati režu, odabrana jedno po jedno u bilo kojoj sastavnici</translation>
+    </message>
+    <message>
         <source>Target Body</source>
         <translation>Ciljno tijelo</translation>
+    </message>
+    <message>
+        <source>The body that keeps the result</source>
+        <translation>Tijelo koje zadržava rezultat</translation>
+    </message>
+    <message>
+        <source>Join: adds the tools; Cut: removes them; Intersect: keeps only what they share</source>
+        <translation>Sjedini: dodaje alate; Odreži: uklanja ih; Presjek: zadržava samo ono što dijele</translation>
     </message>
     <message>
         <source>Targets</source>
@@ -19893,8 +22832,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Nova sastavnica</translation>
     </message>
     <message>
+        <source>The result goes into a new component</source>
+        <translation>Rezultat ide u novu sastavnicu</translation>
+    </message>
+    <message>
         <source>Keep Tools</source>
         <translation>Zadrži alate</translation>
+    </message>
+    <message>
+        <source>The tool bodies stay after the combine; off: they go</source>
+        <translation>Alatna tijela ostaju nakon kombiniranja; isključeno: nestaju</translation>
     </message>
     <message>
         <source>The gap the cut leaves around the tool bodies on every side</source>
@@ -19935,6 +22882,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Planar faces of one body, one panel each; faces that meet at an edge go in separate steps</source>
         <translation>Ravninske plohe jednog tijela daju po jednu ploču. Plohe koje se dodiruju bridom izdvajaju se u odvojenim koracima</translation>
+    </message>
+    <message>
+        <source>The panels&apos; thickness: how far each face is pushed into the body</source>
+        <translation>Debljina panela: koliko je svaka ploha utisnuta u tijelo</translation>
     </message>
     <message>
         <source>Result</source>
@@ -19993,8 +22944,20 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Vrsta uzorka</translation>
     </message>
     <message>
+        <source>What is copied: whole bodies, features of the timeline, a pocket&apos;s or boss&apos;s faces, or components</source>
+        <translation>Što se kopira: cijela tijela, operacije vremenske crte, plohe džepa ili ispupčenja ili sastavnice</translation>
+    </message>
+    <message>
+        <source>The bodies to copy</source>
+        <translation>Tijela koja treba kopirati</translation>
+    </message>
+    <message>
         <source>Features in the timeline, or a face a feature made</source>
         <translation>Operacije na vremenskoj crti ili ploha koju je izradila operacija</translation>
+    </message>
+    <message>
+        <source>All faces of a pocket or a boss: a cut&apos;s walls and floor, or a boss&apos;s sides and top</source>
+        <translation>Sve plohe džepa ili ispupčenja: stijenke i dno reza ili stranice i vrh ispupčenja</translation>
     </message>
     <message>
         <source>Component occurrences in the browser, or bodies they place</source>
@@ -20029,6 +22992,86 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Brojevi izostavljenih kopija (2, 5). Kliknite točke u prikazu</translation>
     </message>
     <message>
+        <source>Angle Step</source>
+        <translation>Korak kuta</translation>
+    </message>
+    <message>
+        <source>Added to the angle between copies at each step after the first; negative closes them up</source>
+        <translation>Dodaje se kutu između kopija u svakom koraku nakon prvog; negativna vrijednost ih približava</translation>
+    </message>
+    <message>
+        <source>Distance Step</source>
+        <translation>Korak udaljenosti</translation>
+    </message>
+    <message>
+        <source>Added to the spacing at each step after the first; negative closes the copies up</source>
+        <translation>Dodaje se razmaku u svakom koraku nakon prvog; negativna vrijednost približava kopije</translation>
+    </message>
+    <message>
+        <source>Size per Step (%)</source>
+        <translation>Veličina po koraku (%)</translation>
+    </message>
+    <message>
+        <source>Size per Step %1 (%)</source>
+        <translation>Veličina po koraku %1 (%)</translation>
+    </message>
+    <message>
+        <source>Each copy&apos;s size as a share of the one before it; 100: the same size</source>
+        <translation>Veličina svake kopije kao udio prethodne; 100: ista veličina</translation>
+    </message>
+    <message>
+        <source>Parameter Steps</source>
+        <translation>Koraci parametara</translation>
+    </message>
+    <message>
+        <source>The parameter each copy steps</source>
+        <translation>Parametar koji se mijenja po koracima sa svakom kopijom</translation>
+    </message>
+    <message>
+        <source>Step</source>
+        <translation>Korak</translation>
+    </message>
+    <message>
+        <source>Added at each step, in the parameter&apos;s unit; either sign</source>
+        <translation>Dodaje se u svakom koraku, u jedinici parametra; pozitivno ili negativno</translation>
+    </message>
+    <message>
+        <source>Parameters each copy is built with, stepped along the direction</source>
+        <translation>Parametri s kojima se izrađuje svaka kopija, mijenjani po koracima duž smjera</translation>
+    </message>
+    <message>
+        <source>Click a dot</source>
+        <translation>Kliknite točku</translation>
+    </message>
+    <message>
+        <source>The copy&apos;s steps along the directions (2, 1): click its dot in the view</source>
+        <translation>Koraci kopije duž smjerova (2, 1). Kliknite njezinu točku u prikazu</translation>
+    </message>
+    <message>
+        <source>Turns the copy about its place</source>
+        <translation>Zakreće kopiju oko njezina položaja</translation>
+    </message>
+    <message>
+        <source>Overrides</source>
+        <translation>Nadjačavanja</translation>
+    </message>
+    <message>
+        <source>Add Override</source>
+        <translation>Dodaj nadjačavanje</translation>
+    </message>
+    <message>
+        <source>Override %1</source>
+        <translation>Nadjačavanje %1</translation>
+    </message>
+    <message>
+        <source>Copies placed by hand: their own offset and angle, no increments</source>
+        <translation>Ručno postavljene kopije: vlastiti odmak i kut, bez prirasta</translation>
+    </message>
+    <message>
+        <source>Pattern Mounted Component</source>
+        <translation>Uzorak montirane komponente</translation>
+    </message>
+    <message>
         <source>Rectangular Pattern</source>
         <translation>Pravokutni uzorak</translation>
     </message>
@@ -20043,6 +23086,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Direction Type</source>
         <translation>Vrsta smjera</translation>
+    </message>
+    <message>
+        <source>How many along Direction 1, the original counted</source>
+        <translation>Koliko ih ima duž Smjera 1, uključujući izvornik</translation>
     </message>
     <message>
         <source>Copies against the direction</source>
@@ -20073,6 +23120,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Broj primjeraka 2</translation>
     </message>
     <message>
+        <source>How many along Direction 2, the original counted</source>
+        <translation>Koliko ih ima duž Smjera 2, uključujući izvornik</translation>
+    </message>
+    <message>
         <source>Flip 2</source>
         <translation>Preokreni 2</translation>
     </message>
@@ -20097,6 +23148,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Broj primjeraka 3</translation>
     </message>
     <message>
+        <source>How many along Direction 3, the original counted</source>
+        <translation>Koliko ih ima duž Smjera 3, uključujući izvornik</translation>
+    </message>
+    <message>
         <source>Flip 3</source>
         <translation>Preokreni 3</translation>
     </message>
@@ -20105,12 +23160,52 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kopira suprotno trećem smjeru</translation>
     </message>
     <message>
+        <source>Increments</source>
+        <translation>Prirasti</translation>
+    </message>
+    <message>
+        <source>Boundary and overrides</source>
+        <translation>Granica i nadjačavanja</translation>
+    </message>
+    <message>
+        <source>A planar face or a sketch profile: copies whose place lies outside it are left out</source>
+        <translation>Ravninska ploha ili profil skice: izostavljaju se kopije čiji je položaj izvan nje</translation>
+    </message>
+    <message>
+        <source>Moves the copy along Direction 1 from its even place</source>
+        <translation>Pomiče kopiju duž smjera 1 od njezina pravilnog položaja</translation>
+    </message>
+    <message>
+        <source>Offset 2</source>
+        <translation>Odmak 2</translation>
+    </message>
+    <message>
+        <source>Moves the copy along Direction 2 from its even place</source>
+        <translation>Pomiče kopiju duž smjera 2 od njezina pravilnog položaja</translation>
+    </message>
+    <message>
+        <source>Offset 3</source>
+        <translation>Odmak 3</translation>
+    </message>
+    <message>
+        <source>Moves the copy along Direction 3 from its even place</source>
+        <translation>Pomiče kopiju duž smjera 3 od njezina pravilnog položaja</translation>
+    </message>
+    <message>
         <source>Select the face, edge or point to measure from.</source>
         <translation>Odaberite plohu, brid ili točku od koje se mjeri.</translation>
     </message>
     <message>
         <source>Select the object the last copy reaches.</source>
         <translation>Odaberite objekt koji zadnja kopija doseže.</translation>
+    </message>
+    <message>
+        <source>Choose the parameter of each parameter step.</source>
+        <translation>Odaberite parametar svakog koraka parametra.</translation>
+    </message>
+    <message>
+        <source>Click the dot of the copy to override, or type its steps (2, 1).</source>
+        <translation>Kliknite točku kopije koju želite nadjačati ili upišite njezine korake (2, 1).</translation>
     </message>
     <message>
         <source>Circular Pattern</source>
@@ -20125,8 +23220,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Os, ravni ili kružni brid, linija skice ili cilindrična ploha</translation>
     </message>
     <message>
+        <source>How many about the axis, the original counted</source>
+        <translation>Koliko ih ima oko osi, uključujući izvornik</translation>
+    </message>
+    <message>
         <source>Total Angle</source>
         <translation>Ukupni kut</translation>
+    </message>
+    <message>
+        <source>The angle the copies spread over; a full turn spaces them evenly</source>
+        <translation>Kut preko kojeg su kopije raspoređene; puni okret ih razmiče ravnomjerno</translation>
     </message>
     <message>
         <source>Symmetric</source>
@@ -20145,8 +23248,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Druga os oko koje se kopije dodatno zakreću. Bez odabira koristi se jedna os</translation>
     </message>
     <message>
+        <source>How many about the second axis, the original counted</source>
+        <translation>Koliko ih ima oko druge osi, uključujući izvornik</translation>
+    </message>
+    <message>
         <source>Total Angle 2</source>
         <translation>Ukupni kut 2</translation>
+    </message>
+    <message>
+        <source>The angle the copies spread over about the second axis; a full turn: evenly</source>
+        <translation>Kut preko kojeg su kopije raspoređene oko druge osi; puni okret: ravnomjerno</translation>
     </message>
     <message>
         <source>Symmetric 2</source>
@@ -20159,6 +23270,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Join the copies to their original body where they touch</source>
         <translation>Spaja kopije s izvornim tijelom ondje gdje se dodiruju</translation>
+    </message>
+    <message>
+        <source>Turns the copy further about the axis from its even place</source>
+        <translation>Dodatno zakreće kopiju oko osi od njezina pravilnog položaja</translation>
+    </message>
+    <message>
+        <source>Turns the copy further about the second axis from its even place</source>
+        <translation>Dodatno zakreće kopiju oko druge osi od njezina pravilnog položaja</translation>
     </message>
     <message>
         <source>Pattern on Path</source>
@@ -20177,12 +23296,20 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Uzorak po putanji slijedi linije, lukove i kružnice skice. Za praćenje ove krivulje upotrijebite je u 3D skici ili odaberite brid tijela koji se proteže duž nje.</translation>
     </message>
     <message>
+        <source>How many along the path, the original counted</source>
+        <translation>Koliko ih ima duž putanje, uključujući izvornik</translation>
+    </message>
+    <message>
         <source>Start Point</source>
         <translation>Početna točka</translation>
     </message>
     <message>
         <source>Where the original is on the path, 0 at its start and 1 at its end</source>
         <translation>Položaj izvornika na putanji, 0 na početku i 1 na kraju</translation>
+    </message>
+    <message>
+        <source>Identical: every copy turned as the original. Path Direction: copies turn as the path turns</source>
+        <translation>Istovjetno: svaka kopija zakrenuta kao izvornik. Smjer putanje: kopije se zakreću kako se zakreće putanja</translation>
     </message>
     <message>
         <source>Copies the other way along the path</source>
@@ -20213,6 +23340,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Zrcalna slika u odnosu na ravninu</translation>
     </message>
     <message>
+        <source>The plane or planar face the objects are mirrored across</source>
+        <translation>Ravnina ili ravna ploha preko koje se objekti zrcale</translation>
+    </message>
+    <message>
         <source>Join a mirrored body to its original where they touch</source>
         <translation>Spaja zrcaljeno tijelo s izvornikom ondje gdje se dodiruju</translation>
     </message>
@@ -20241,8 +23372,36 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Referenca 1</translation>
     </message>
     <message>
+        <source>The edge or line Distance 1 is measured from; the nearest straight edge until you pick one</source>
+        <translation>Brid ili linija od koje se mjeri Udaljenost 1; najbliži ravni brid dok ne odaberete jedan</translation>
+    </message>
+    <message>
         <source>Reference 2</source>
         <translation>Referenca 2</translation>
+    </message>
+    <message>
+        <source>The edge or line Distance 2 is measured from; the nearest straight edge until you pick one</source>
+        <translation>Brid ili linija od koje se mjeri Udaljenost 2; najbliži ravni brid dok ne odaberete jedan</translation>
+    </message>
+    <message>
+        <source>Where it goes: a shaft&apos;s or hole&apos;s round edge or side, an axis, a point, or a face or plane</source>
+        <translation>Kamo ide: okrugli brid ili stranica vratila ili rupe, os, točka, ploha ili ravnina</translation>
+    </message>
+    <message>
+        <source>The plane or flat face the feature lies on at the point; first the origin plane facing you</source>
+        <translation>Ravnina ili ravna ploha na kojoj operacija leži u točki; najprije ravnina ishodišta okrenuta prema vama</translation>
+    </message>
+    <message>
+        <source>How far the point lies from Reference 1</source>
+        <translation>Koliko je točka udaljena od Reference 1</translation>
+    </message>
+    <message>
+        <source>How far the point lies from Reference 2</source>
+        <translation>Koliko je točka udaljena od Reference 2</translation>
+    </message>
+    <message>
+        <source>Moves the feature along its axis from where it is placed</source>
+        <translation>Pomiče operaciju duž njezine osi od mjesta gdje je postavljena</translation>
     </message>
     <message>
         <source>Distance 1</source>
@@ -20251,6 +23410,18 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Align to</source>
         <translation>Poravnaj s</translation>
+    </message>
+    <message>
+        <source>The edge, line or flat face Angle is measured from; empty on a face: Reference 1</source>
+        <translation>Brid, linija ili ravna ploha od koje se mjeri Kut; prazno na plohi: Referenca 1</translation>
+    </message>
+    <message>
+        <source>Turns the feature about its axis, from the line Align to gives</source>
+        <translation>Zakreće operaciju oko njezine osi, od linije koju daje Poravnaj s</translation>
+    </message>
+    <message>
+        <source>Added to the shaft&apos;s diameter for the bore on the shaft</source>
+        <translation>Dodaje se promjeru vratila za provrt na vratilu</translation>
     </message>
     <message>
         <source>Pick where it goes: a shaft or a hole, an axis, a point or a face</source>
@@ -20273,6 +23444,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Ispupčenje, usna, utor, uskok ili oslonac na plohi, odnosno pravilo za plastiku</translation>
     </message>
     <message>
+        <source>The feature to add on a face, or Plastic Rule: design values the features take</source>
+        <translation>Operacija koja se dodaje na plohu, ili Pravilo za plastiku: projektne vrijednosti koje operacije preuzimaju</translation>
+    </message>
+    <message>
         <source>The face it stands on (a click places it); for a lip or groove the rim face round the opening</source>
         <translation>Ploha na kojoj se izrađuje operacija (klik određuje položaj). Za usnu ili utor odaberite rubnu plohu oko otvora</translation>
     </message>
@@ -20281,12 +23456,24 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Točka X</translation>
     </message>
     <message>
+        <source>The point it stands on, set where the face is clicked; it is put onto the face</source>
+        <translation>Točka na kojoj stoji, određena mjestom klika na plohu; postavlja se na plohu</translation>
+    </message>
+    <message>
         <source>Point Y</source>
         <translation>Točka Y</translation>
     </message>
     <message>
         <source>Point Z</source>
         <translation>Točka Z</translation>
+    </message>
+    <message>
+        <source>The post&apos;s diameter at the face</source>
+        <translation>Promjer stupića na plohi</translation>
+    </message>
+    <message>
+        <source>How high it rises from the face</source>
+        <translation>Koliko se visoko izdiže iznad plohe</translation>
     </message>
     <message>
         <source>Hole Diameter</source>
@@ -20307,6 +23494,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Root Fillet</source>
         <translation>Zaobljenje u korijenu</translation>
+    </message>
+    <message>
+        <source>Rounds the post&apos;s root where it meets the face; 0: none</source>
+        <translation>Zaobljuje podnožje stupića gdje dodiruje plohu; 0: nema</translation>
+    </message>
+    <message>
+        <source>How many ribs stand evenly round the post; 0: none</source>
+        <translation>Koliko rebara ravnomjerno stoji oko stupića; 0: nema</translation>
     </message>
     <message>
         <source>Rib Thickness</source>
@@ -20397,16 +23592,36 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kut suženja rupe</translation>
     </message>
     <message>
+        <source>Round: Width is its diameter. Rectangle: Length along a direction, Width across</source>
+        <translation>Okruglo: Širina je njegov promjer. Pravokutnik: Duljina duž smjera, Širina poprijeko</translation>
+    </message>
+    <message>
         <source>A round rest&apos;s diameter</source>
         <translation>Promjer okruglog oslonca</translation>
+    </message>
+    <message>
+        <source>A snap fit&apos;s arm from the face to its tip; a rectangle rest&apos;s side along Length Along</source>
+        <translation>Krak uskoka od plohe do njegova vrha; stranica pravokutnog oslonca duž Uzdužne duljine</translation>
     </message>
     <message>
         <source>Length Along</source>
         <translation>Uzdužna duljina</translation>
     </message>
     <message>
+        <source>The direction the rectangle&apos;s length runs in</source>
+        <translation>Smjer u kojem se pruža duljina pravokutnika</translation>
+    </message>
+    <message>
+        <source>How deep the groove cuts down into the rim face, before its gap</source>
+        <translation>Dubina utora u rubnu plohu, prije njegova razmaka</translation>
+    </message>
+    <message>
         <source>Added to the width and depth; 0: the plastic rule&apos;s clearance</source>
         <translation>Dodaje se širini i dubini. Pri 0 koristi se zračnost iz pravila za plastiku</translation>
+    </message>
+    <message>
+        <source>The rim face&apos;s edge the band follows: the opening&apos;s or the face&apos;s outer edge</source>
+        <translation>Brid rubne plohe kojim ide traka: vanjski brid otvora ili plohe</translation>
     </message>
     <message>
         <source>Follow Tangency</source>
@@ -20429,6 +23644,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kut bočnog nagiba</translation>
     </message>
     <message>
+        <source>The arm&apos;s thickness, away from the side the catch points to</source>
+        <translation>Debljina kraka, dalje od strane prema kojoj kuka pokazuje</translation>
+    </message>
+    <message>
         <source>0: a solid rest</source>
         <translation>0: puni oslonac</translation>
     </message>
@@ -20437,12 +23656,24 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Dubina zahvata</translation>
     </message>
     <message>
+        <source>How far the catch at the arm&apos;s tip sticks out</source>
+        <translation>Koliko kuka na vrhu kraka strši</translation>
+    </message>
+    <message>
         <source>Catch Length</source>
         <translation>Duljina zahvata</translation>
     </message>
     <message>
+        <source>The catch&apos;s length along the arm, from its foot to the tip; shorter than the arm</source>
+        <translation>Duljina kuke duž kraka, od njezina podnožja do vrha; kraća od kraka</translation>
+    </message>
+    <message>
         <source>Catch Toward</source>
         <translation>Smjer zahvata</translation>
+    </message>
+    <message>
+        <source>The direction the catch points in, across the arm</source>
+        <translation>Smjer u kojem kuka pokazuje, poprijeko na krak</translation>
     </message>
     <message>
         <source>Draft Angle</source>
@@ -20453,32 +23684,84 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Pravilo za plastiku</translation>
     </message>
     <message>
+        <source>The rule whose draft and clearance a value left at 0 takes; None: no rule</source>
+        <translation>Pravilo čiji nagib i zračnost preuzima vrijednost ostavljena na 0; Nema: nema pravila</translation>
+    </message>
+    <message>
+        <source>The rule&apos;s name, as the features&apos; Plastic Rule list shows it</source>
+        <translation>Naziv pravila, kako ga prikazuje popis Pravilo za plastiku u operacijama</translation>
+    </message>
+    <message>
+        <source>The material the rule is for; may stay empty</source>
+        <translation>Materijal za koji je pravilo namijenjeno; može ostati prazno</translation>
+    </message>
+    <message>
         <source>Nominal Wall</source>
         <translation>Nazivna debljina stijenke</translation>
+    </message>
+    <message>
+        <source>The wall thickness the molded part is designed with</source>
+        <translation>Debljina stijenke s kojom je oblikovani dio projektiran</translation>
     </message>
     <message>
         <source>Nominal Radius</source>
         <translation>Nazivni polumjer</translation>
     </message>
     <message>
+        <source>The radius the part&apos;s rounded edges and corners are designed with</source>
+        <translation>Polumjer s kojim su zaobljeni bridovi i kutovi dijela projektirani</translation>
+    </message>
+    <message>
+        <source>The gap between parts that fit together; a groove&apos;s Gap of 0 takes it</source>
+        <translation>Razmak između dijelova koji se sastavljaju; utor s Razmakom 0 preuzima ga</translation>
+    </message>
+    <message>
+        <source>The draft a boss, rest or side draft takes where its own angle is 0</source>
+        <translation>Nagib koji ispupčenje, oslonac ili bočni nagib preuzima gdje je njegov vlastiti kut 0</translation>
+    </message>
+    <message>
         <source>Smallest Draft</source>
         <translation>Najmanji kut nagiba</translation>
+    </message>
+    <message>
+        <source>A feature whose draft is below it gets a warning</source>
+        <translation>Operacija čiji je nagib ispod ove vrijednosti dobiva upozorenje</translation>
+    </message>
+    <message>
+        <source>A boss&apos;s wall round its hole or a hollow rest&apos;s wall thinner than it gets a warning</source>
+        <translation>Stijenka ispupčenja oko rupe ili šupljeg oslonca tanja od ove vrijednosti dobiva upozorenje</translation>
     </message>
     <message>
         <source>Largest Wall</source>
         <translation>Najveća debljina stijenke</translation>
     </message>
     <message>
+        <source>A boss&apos;s wall round its hole or a hollow rest&apos;s wall thicker than it gets a warning</source>
+        <translation>Stijenka ispupčenja oko rupe ili šupljeg oslonca deblja od ove vrijednosti dobiva upozorenje</translation>
+    </message>
+    <message>
         <source>Knife Edge</source>
         <translation>Oštri brid</translation>
+    </message>
+    <message>
+        <source>A design value of the rule: the narrowest edge the molded part should have</source>
+        <translation>Projektna vrijednost pravila: najuži brid koji bi oblikovani dio trebao imati</translation>
     </message>
     <message>
         <source>Reveal Height</source>
         <translation>Visina vidljivog razmaka</translation>
     </message>
     <message>
+        <source>A design value of the rule: the height of the step where two parts meet</source>
+        <translation>Projektna vrijednost pravila: visina stepenice gdje se dva dijela susreću</translation>
+    </message>
+    <message>
         <source>Thickness Variation</source>
         <translation>Promjena debljine</translation>
+    </message>
+    <message>
+        <source>A design value of the rule: how much a wall may differ from the nominal wall</source>
+        <translation>Projektna vrijednost pravila: koliko se stijenka smije razlikovati od nazivne stijenke</translation>
     </message>
     <message>
         <source>The rule needs a name.</source>
@@ -21113,6 +24396,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kopira operacije, tijela ili sastavnice na odabrane točke</translation>
     </message>
     <message>
+        <source>What is copied to the points: bodies, features or components</source>
+        <translation>Što se kopira na točke: tijela, operacije ili sastavnice</translation>
+    </message>
+    <message>
+        <source>The bodies to copy to each target point</source>
+        <translation>Tijela koja treba kopirati na svaku ciljnu točku</translation>
+    </message>
+    <message>
         <source>Target Points</source>
         <translation>Ciljne točke</translation>
     </message>
@@ -21131,6 +24422,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Anchor Point</source>
         <translation>Sidrišna točka</translation>
+    </message>
+    <message>
+        <source>The point of the objects that goes to each target point</source>
+        <translation>Točka objekata koja ide na svaku ciljnu točku</translation>
     </message>
     <message>
         <source>Select sources in the active component&apos;s displayed occurrence, or use Components.</source>
@@ -21165,16 +24460,44 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Torus</translation>
     </message>
     <message>
+        <source>One Side: the height goes along the normal from the placement. Symmetric: half each way</source>
+        <translation>Jedna strana: visina ide duž normale od postavljanja. Simetrično: pola na svaku stranu</translation>
+    </message>
+    <message>
         <source>A box: corner, length, width and height</source>
         <translation>Kvadar: kut, duljina, širina i visina</translation>
+    </message>
+    <message>
+        <source>From the corner along the line Angle is measured from; on a face, Reference 1</source>
+        <translation>Od kuta duž linije od koje se mjeri Kut; na plohi, Referenca 1</translation>
+    </message>
+    <message>
+        <source>From the corner square to Length, in the placement&apos;s plane</source>
+        <translation>Od kuta okomito na Duljinu, u ravnini postavljanja</translation>
+    </message>
+    <message>
+        <source>Along the placement&apos;s normal; negative: the other way</source>
+        <translation>Duž normale postavljanja; negativno: na suprotnu stranu</translation>
     </message>
     <message>
         <source>A cylinder standing on a face, an axis or a point</source>
         <translation>Valjak postavljen na plohu, os ili točku</translation>
     </message>
     <message>
+        <source>The round base&apos;s diameter, centered where the cylinder is placed</source>
+        <translation>Promjer okrugle osnovice, centriran gdje je cilindar postavljen</translation>
+    </message>
+    <message>
+        <source>Along the placement&apos;s normal from the base; negative: the other way</source>
+        <translation>Duž normale postavljanja od osnovice; negativno: na suprotnu stranu</translation>
+    </message>
+    <message>
         <source>A sphere centered where it is placed</source>
         <translation>Kugla sa središtem na mjestu postavljanja</translation>
+    </message>
+    <message>
+        <source>The sphere&apos;s diameter, centered where it is placed</source>
+        <translation>Promjer kugle, centriran gdje je postavljena</translation>
     </message>
     <message>
         <source>A ring about where it is placed</source>
@@ -21185,16 +24508,32 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Unutarnji promjer</translation>
     </message>
     <message>
+        <source>The ring&apos;s diameter; Torus Position puts the tube inside, on or outside it</source>
+        <translation>Promjer prstena; Položaj torusa postavlja cijev unutar njega, na njega ili izvan njega</translation>
+    </message>
+    <message>
         <source>Torus Diameter</source>
         <translation>Promjer torusa</translation>
+    </message>
+    <message>
+        <source>The diameter of the tube&apos;s round section: how thick the ring is</source>
+        <translation>Promjer okruglog presjeka cijevi: koliko je prsten debeo</translation>
     </message>
     <message>
         <source>Torus Position</source>
         <translation>Položaj torusa</translation>
     </message>
     <message>
+        <source>Where the tube lies against Inner Diameter: inside it, centered on it or outside it</source>
+        <translation>Gdje cijev leži u odnosu na Unutarnji promjer: unutar njega, centrirana na njemu ili izvan njega</translation>
+    </message>
+    <message>
         <source>A cone or a frustum standing on a face, an axis or a point</source>
         <translation>Stožac ili krnji stožac postavljen na plohu, os ili točku</translation>
+    </message>
+    <message>
+        <source>The base&apos;s radius; the base is centered where the cone is placed</source>
+        <translation>Polumjer osnovice; osnovica je centrirana gdje je stožac postavljen</translation>
     </message>
     <message>
         <source>Top Radius</source>
@@ -21207,6 +24546,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>An empty component in the active one, or components made of bodies</source>
         <translation>Prazna sastavnica u aktivnoj sastavnici ili sastavnice izrađene od tijela</translation>
+    </message>
+    <message>
+        <source>An empty component in the active one, or a component made of each body picked</source>
+        <translation>Prazna sastavnica u aktivnoj ili sastavnica izrađena od svakog odabranog tijela</translation>
     </message>
     <message>
         <source>Empty: Component1, Component2, …</source>
@@ -21361,6 +24704,22 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Zatvorene krivulje skice %1 sijeku se pa nije jasno koja su područja predviđena za izvlačenje. Kliknite željena područja u prikazu.</translation>
     </message>
     <message>
+        <source>The selection holds areas of %1: select areas of one sketch.</source>
+        <translation>Odabir sadrži područja iz %1: odaberite područja jedne skice.</translation>
+    </message>
+    <message>
+        <source>The selection holds curves of %1: select curves of one sketch.</source>
+        <translation>Odabir sadrži krivulje iz %1: odaberite krivulje jedne skice.</translation>
+    </message>
+    <message>
+        <source>The selection holds points of %1: select points of one sketch.</source>
+        <translation>Odabir sadrži točke iz %1: odaberite točke jedne skice.</translation>
+    </message>
+    <message>
+        <source>The selection holds items of %1: select items of one sketch.</source>
+        <translation>Odabir sadrži stavke iz %1: odaberite stavke jedne skice.</translation>
+    </message>
+    <message>
         <source>No material</source>
         <translation>Nema materijala</translation>
     </message>
@@ -21425,36 +24784,120 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Provjeri remen</translation>
     </message>
     <message>
+        <source>Another pulley: the belt round both as they are placed, and the nearest belt</source>
+        <translation>Druga remenica: remen oko obje kako su postavljene i najbliži remen</translation>
+    </message>
+    <message>
         <source>Belts</source>
         <translation>Remeni</translation>
+    </message>
+    <message>
+        <source>Where the nearest belt comes from: the library&apos;s closed belts, or every whole number of teeth</source>
+        <translation>Odakle najbliži remen dolazi: zatvoreni remeni iz biblioteke ili svaki cijeli broj zubi</translation>
+    </message>
+    <message>
+        <source>Toothed: a timing belt pulley. Idler: a smooth wheel. Toothed Idler: teeth on a bearing bore</source>
+        <translation>Ozubljen: remenica za zupčasti remen. Slobodni kotač: glatki kotač. Slobodni ozubljeni kotač: zubi na provrtu ležaja</translation>
+    </message>
+    <message>
+        <source>The belt&apos;s tooth profile; the grooves follow its published dimensions</source>
+        <translation>Profil zuba remena; utori slijede njegove objavljene dimenzije</translation>
+    </message>
+    <message>
+        <source>The number of teeth; the pitch diameter is the teeth times the pitch, over pi</source>
+        <translation>Broj zubi; diobeni promjer je broj zubi puta korak, podijeljeno s pi</translation>
+    </message>
+    <message>
+        <source>The idler&apos;s outside diameter, on which the back of the belt runs</source>
+        <translation>Vanjski promjer slobodnog kotača, po kojem ide stražnja strana remena</translation>
+    </message>
+    <message>
+        <source>The width of the belt the pulley takes</source>
+        <translation>Širina remena koji remenica prima</translation>
     </message>
     <message>
         <source>Belt Clearance</source>
         <translation>Zazor remena</translation>
     </message>
     <message>
+        <source>Added to the belt width: the toothed part is this much wider than the belt</source>
+        <translation>Dodaje se širini remena: ozubljeni dio je toliko širi od remena</translation>
+    </message>
+    <message>
         <source>Pitch Correction</source>
         <translation>Korekcija koraka</translation>
+    </message>
+    <message>
+        <source>Added to the diameter of the teeth; a negative value gives the belt a looser fit</source>
+        <translation>Dodaje se promjeru zubi; negativna vrijednost daje remenu labaviji dosjed</translation>
     </message>
     <message>
         <source>Flanges</source>
         <translation>Prirubnice</translation>
     </message>
     <message>
+        <source>Flanges that keep the belt on: none, one on the side away from the hub, or both</source>
+        <translation>Prirubnice koje drže remen: nema ih, jedna na strani dalje od glavčine ili obje</translation>
+    </message>
+    <message>
+        <source>The flanges&apos; diameter; empty: the outside diameter plus the grooves&apos; depth and 1 mm all round</source>
+        <translation>Promjer prirubnica; prazno: vanjski promjer plus dubina utora i 1 mm sa svih strana</translation>
+    </message>
+    <message>
+        <source>How thick each flange is along the axis</source>
+        <translation>Debljina svake prirubnice duž osi</translation>
+    </message>
+    <message>
+        <source>The diameter of the plain bore through the whole pulley</source>
+        <translation>Promjer običnog provrta kroz cijelu remenicu</translation>
+    </message>
+    <message>
+        <source>The bore&apos;s thread, such as M5x0.8: the bore is its tap drill</source>
+        <translation>Navoj provrta, primjerice M5x0.8: provrt je njegovo svrdlo za navoj</translation>
+    </message>
+    <message>
+        <source>A hub on the side away from the plane, which takes the set screws</source>
+        <translation>Glavčina na strani dalje od ravnine, koja prima stezne vijke</translation>
+    </message>
+    <message>
+        <source>The hub&apos;s outside diameter; empty: the bore with a wall all round</source>
+        <translation>Vanjski promjer glavčine; prazno: provrt sa stijenkom sa svih strana</translation>
+    </message>
+    <message>
+        <source>How far the hub stands out from the pulley along its axis</source>
+        <translation>Koliko glavčina strši iz remenice duž njezine osi</translation>
+    </message>
+    <message>
         <source>Set Screws</source>
         <translation>Pritezni vijci</translation>
+    </message>
+    <message>
+        <source>Tap drills for set screws through the hub, 90 degrees apart</source>
+        <translation>Svrdla za navoj stežnih vijaka kroz glavčinu, razmaknuta 90 stupnjeva</translation>
     </message>
     <message>
         <source>Set Screw Count</source>
         <translation>Broj priteznih vijaka</translation>
     </message>
     <message>
+        <source>How many set screws, 1 to 4</source>
+        <translation>Koliko stežnih vijaka, 1 do 4</translation>
+    </message>
+    <message>
         <source>Set Screw Size</source>
         <translation>Veličina priteznog vijka</translation>
     </message>
     <message>
+        <source>The set screws&apos; thread, such as M3x0.5: the holes are its tap drills</source>
+        <translation>Navoj stežnih vijaka, primjerice M3x0.5: rupe su njegova svrdla za navoj</translation>
+    </message>
+    <message>
         <source>Set Screw Position</source>
         <translation>Položaj priteznog vijka</translation>
+    </message>
+    <message>
+        <source>From the outer end of the hub; empty: the middle of the hub</source>
+        <translation>Od vanjskog kraja glavčine; prazno: sredina glavčine</translation>
     </message>
     <message>
         <source>middle of the hub</source>
@@ -21481,6 +24924,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Ravna ploha na kojoj glodalo leži. Os glodala okomita je na nju</translation>
     </message>
     <message>
+        <source>Select a planar face: the router sits on it.</source>
+        <translation>Odaberite ravnu plohu: glodalica leži na njoj.</translation>
+    </message>
+    <message>
         <source>Edges: the bearing runs along them. A Path: the bit&apos;s center follows sketch curves</source>
         <translation>Bridovi: ležaj ih slijedi. Putanja: središte glodala slijedi krivulje skice</translation>
     </message>
@@ -21501,12 +24948,20 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Glodalo sa strojeva modela zadaje profil i njegove dimenzije</translation>
     </message>
     <message>
+        <source>The shape the bit cuts; Custom: sketch lines of its half profile</source>
+        <translation>Oblik koji glodalo reže; Prilagođeno: linije skice njegova polovičnog profila</translation>
+    </message>
+    <message>
         <source>Profile Curves</source>
         <translation>Krivulje profila</translation>
     </message>
     <message>
         <source>Sketch lines of the bit&apos;s half profile: its axis the sketch&apos;s Y axis, from its lowest point up</source>
         <translation>Crte skice polovice profila glodala. Os glodala poklapa se s osi Y skice, od najniže točke prema gore</translation>
+    </message>
+    <message>
+        <source>The radius of the profile&apos;s round: a roundover&apos;s, a cove&apos;s, an ogee&apos;s or a bead&apos;s</source>
+        <translation>Polumjer zaobljenja profila: zaobljenog ruba, udubljenja, S-profila ili zaobljene izbočine</translation>
     </message>
     <message>
         <source>The bit&apos;s largest cutting diameter</source>
@@ -21531,6 +24986,18 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Cutting Length</source>
         <translation>Duljina rezanja</translation>
+    </message>
+    <message>
+        <source>How long the bit&apos;s cutting edge is: the deepest cut it makes</source>
+        <translation>Duljina reznog brida glodala: najdublji rez koji izvodi</translation>
+    </message>
+    <message>
+        <source>Tip Diameter</source>
+        <translation>Promjer vrha</translation>
+    </message>
+    <message>
+        <source>The cutting diameter at the bottom of the profile; Auto: the bearing&apos;s</source>
+        <translation>Rezni promjer na dnu profila; Automatski: promjer ležaja</translation>
     </message>
     <message>
         <source>Bearing Diameter</source>
@@ -21589,12 +25056,40 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Norma</translation>
     </message>
     <message>
+        <source>Involute teeth of ISO 4156 or DIN 5480, or ISO 14&apos;s straight-sided keys</source>
+        <translation>Evolventni zubi prema ISO 4156 ili DIN 5480 ili ravna pera prema ISO 14</translation>
+    </message>
+    <message>
+        <source>The number of keys, the minor and the major diameter, light or medium series</source>
+        <translation>Broj pera, manji i veći promjer, laka ili srednja serija</translation>
+    </message>
+    <message>
         <source>Reference Diameter</source>
         <translation>Referentni promjer</translation>
     </message>
     <message>
+        <source>The first number of the DIN 5480 size; a shaft&apos;s face fills it in</source>
+        <translation>Prvi broj veličine prema DIN 5480; ploha vratila ga popunjava</translation>
+    </message>
+    <message>
+        <source>The tooth size: the pitch is pi times it</source>
+        <translation>Veličina zuba: korak je pi puta veći</translation>
+    </message>
+    <message>
+        <source>The number of teeth, 6 to 100; picking the face fills it in from its diameter</source>
+        <translation>Broj zubi, 6 do 100; odabir plohe popunjava ga prema njezinu promjeru</translation>
+    </message>
+    <message>
+        <source>The flanks&apos; angle; only 30° offers a choice of root</source>
+        <translation>Kut bokova; samo 30° nudi izbor podnožja</translation>
+    </message>
+    <message>
         <source>Root</source>
         <translation>Korijen</translation>
+    </message>
+    <message>
+        <source>The shape of the spaces&apos; bottom: flat or rounded</source>
+        <translation>Oblik dna međuprostora: ravno ili zaobljeno</translation>
     </message>
     <message>
         <source>The shaft&apos;s teeth thinner than the bore&apos;s spaces</source>
@@ -21619,6 +25114,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Start from the face&apos;s other end</source>
         <translation>Početak na drugom kraju plohe</translation>
+    </message>
+    <message>
+        <source>Turns the first tooth about the axis</source>
+        <translation>Zakreće prvi zub oko osi</translation>
     </message>
     <message>
         <source>Pick a face of the shaft&apos;s spline.</source>
@@ -21649,12 +25148,80 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kako se dvije stijenke spajaju u ovom kutu, umjesto prema postavci Kosi spoj prirubnice</translation>
     </message>
     <message>
+        <source>Curve Through Points</source>
+        <translation>Krivulja kroz točke</translation>
+    </message>
+    <message>
+        <source>A spline or a straight path with corner radii through points picked in order</source>
+        <translation>Splajn ili ravni put sa zaobljenim kutovima kroz točke odabrane redom</translation>
+    </message>
+    <message>
+        <source>Spline: smooth through every point; Straight: straight between them, corners rounded</source>
+        <translation>Splajn: glatko kroz svaku točku; Ravno: ravno između točaka, kutovi zaobljeni</translation>
+    </message>
+    <message>
+        <source>Construction points, sketch points and vertices, in the order the curve runs through them</source>
+        <translation>Konstrukcijske točke, točke skice i vrhovi, redoslijedom kojim krivulja prolazi kroz njih</translation>
+    </message>
+    <message>
+        <source>How the spline leaves its first point: free, or perpendicular or tangent to a plane or face</source>
+        <translation>Kako splajn izlazi iz prve točke: slobodno, okomito ili tangentno na ravninu ili plohu</translation>
+    </message>
+    <message>
+        <source>Start Support</source>
+        <translation>Početna potpora</translation>
+    </message>
+    <message>
+        <source>The plane or face the start is perpendicular or tangent to</source>
+        <translation>Ravnina ili ploha na koju je početak okomit ili tangentan</translation>
+    </message>
+    <message>
+        <source>How the spline reaches its last point: free, or perpendicular or tangent to a plane or face</source>
+        <translation>Kako splajn dolazi do posljednje točke: slobodno, okomito ili tangentno na ravninu ili plohu</translation>
+    </message>
+    <message>
+        <source>End Support</source>
+        <translation>Završna potpora</translation>
+    </message>
+    <message>
+        <source>The plane or face the end is perpendicular or tangent to</source>
+        <translation>Ravnina ili ploha na koju je kraj okomit ili tangentan</translation>
+    </message>
+    <message>
+        <source>Corner Radii</source>
+        <translation>Polumjeri kutova</translation>
+    </message>
+    <message>
+        <source>The arc rounding this corner; 0 leaves it sharp</source>
+        <translation>Luk koji zaobljuje ovaj kut; 0 ga ostavlja oštrim</translation>
+    </message>
+    <message>
         <source>Add Corner</source>
         <translation>Dodaj kut</translation>
     </message>
     <message>
         <source>Corner %1</source>
         <translation>Kut %1</translation>
+    </message>
+    <message>
+        <source>A row for each inner point, in order: corner 1 is at the second point</source>
+        <translation>Redak za svaku unutarnju točku, redom: kut 1 je na drugoj točki</translation>
+    </message>
+    <message>
+        <source>Pick two points or more, in the order the curve runs through them.</source>
+        <translation>Odaberite dvije ili više točaka redoslijedom kojim krivulja prolazi kroz njih.</translation>
+    </message>
+    <message>
+        <source>The radius at point %1 is not a length.</source>
+        <translation>Polumjer u točki %1 nije duljina.</translation>
+    </message>
+    <message>
+        <source>Pick the plane or face the start is perpendicular or tangent to.</source>
+        <translation>Odaberite ravninu ili plohu na koju je početak okomit ili tangentan.</translation>
+    </message>
+    <message>
+        <source>Pick the plane or face the end is perpendicular or tangent to.</source>
+        <translation>Odaberite ravninu ili plohu na koju je kraj okomit ili tangentan.</translation>
     </message>
     <message>
         <source>Corners whose walls meet otherwise than the flange&apos;s Miter says</source>
@@ -21981,10 +25548,6 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Stijenka savijena uzduž ravnog brida lima</translation>
     </message>
     <message>
-        <source>Straight edges or side faces of the sheet; edges connected at their ends meet mitered</source>
-        <translation>Ravni bridovi ili bočne plohe lima. Na spojevima krajeva bridova izvodi se kosi spoj</translation>
-    </message>
-    <message>
         <source>Angle From</source>
         <translation>Kut od</translation>
     </message>
@@ -22113,8 +25676,84 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Razmak između dviju stijenki na spoju. Pri 0 dodiruju se samo duž linije</translation>
     </message>
     <message>
-        <source>Select a straight edge of a flat face of the sheet.</source>
-        <translation>Odaberite ravni brid ravne plohe lima.</translation>
+        <source>The edge is curved; a flange goes on straight edges.</source>
+        <translation>Brid je zakrivljen; prirubnica ide na ravne bridove.</translation>
+    </message>
+    <message>
+        <source>The edge runs through the sheet&apos;s thickness at a corner; pick an edge along the side of a flat face, or the side face.</source>
+        <translation>Brid na kutu prolazi kroz debljinu lima; odaberite brid uz stranu ravne plohe ili bočnu plohu.</translation>
+    </message>
+    <message>
+        <source>The edge lies on a bend; pick an edge along the side of a flat face of the sheet.</source>
+        <translation>Brid leži na zavoju; odaberite brid uz stranu ravne plohe lima.</translation>
+    </message>
+    <message>
+        <source>The edge is not along the outer side of a flat face of the sheet; pick such an edge, or the side face.</source>
+        <translation>Brid nije uz vanjsku stranu ravne plohe lima; odaberite takav brid ili bočnu plohu.</translation>
+    </message>
+    <message>
+        <source>Edge %1: %2</source>
+        <translation>Brid %1: %2</translation>
+    </message>
+    <message>
+        <source>The bend&apos;s inside radius, in place of the rules&apos;</source>
+        <translation>Unutarnji polumjer savijanja, umjesto polumjera iz pravila</translation>
+    </message>
+    <message>
+        <source>How wide the bend relief cuts into the face, in place of the rules&apos;</source>
+        <translation>Koliko široko rasterećenje savijanja zadire u plohu, umjesto vrijednosti iz pravila</translation>
+    </message>
+    <message>
+        <source>The sheet&apos;s thickness, for every face and flange of these rules</source>
+        <translation>Debljina lima, za svaku plohu i prirubnicu ovih pravila</translation>
+    </message>
+    <message>
+        <source>The board&apos;s thickness; a fold takes the matching row of the nearest thickness</source>
+        <translation>Debljina ploče; pregib uzima odgovarajući redak najbliže debljine</translation>
+    </message>
+    <message>
+        <source>The flute this row is for; Any: every flute</source>
+        <translation>Vrsta vala za koju je ovaj redak; Bilo koja: svaka vrsta vala</translation>
+    </message>
+    <message>
+        <source>For creases along the flutes, across them, or either</source>
+        <translation>Za pregibe duž valova, poprijeko na njih ili bilo koje</translation>
+    </message>
+    <message>
+        <source>For folds with the sheet&apos;s front inside the fold, outside it, or either</source>
+        <translation>Za pregibe kod kojih je prednja strana lista unutar pregiba, izvan njega ili bilo koja</translation>
+    </message>
+    <message>
+        <source>Whether the value is a measured deduction or a flat length</source>
+        <translation>Je li vrijednost mjereni odbitak ili ravna duljina</translation>
+    </message>
+    <message>
+        <source>How long each slit of the kerf bend&apos;s lattice is, along the bend line</source>
+        <translation>Duljina svakog proreza rešetke savijanja s prorezima, duž linije savijanja</translation>
+    </message>
+    <message>
+        <source>How wide a bend relief cuts into the face</source>
+        <translation>Koliko široko rasterećenje savijanja zadire u plohu</translation>
+    </message>
+    <message>
+        <source>The width of the relief cut where two bends meet</source>
+        <translation>Širina rasterećenja na mjestu gdje se dva savijanja susreću</translation>
+    </message>
+    <message>
+        <source>Closed sketch profiles the sheet&apos;s outline is made of</source>
+        <translation>Zatvoreni profili skice od kojih se sastoji obris lima</translation>
+    </message>
+    <message>
+        <source>Straight edges or side faces of the sheet; touching edges meet mitered, others get separate walls</source>
+        <translation>Ravni bridovi ili bočne plohe lima; bridovi koji se dodiruju spajaju se kosim spojem, ostali dobivaju zasebne stijenke</translation>
+    </message>
+    <message>
+        <source>How far the wall starts in from the edge&apos;s start</source>
+        <translation>Koliko stijenka počinje unutar od početka brida</translation>
+    </message>
+    <message>
+        <source>How far the wall ends short of the edge&apos;s other end</source>
+        <translation>Koliko stijenka završava prije drugog kraja brida</translation>
     </message>
     <message>
         <source>Select edges of one sheet for one flange.</source>
@@ -22167,6 +25806,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>How much of the edge the hem covers</source>
         <translation>Dio brida koji porub prekriva</translation>
+    </message>
+    <message>
+        <source>How far the hem starts in from the edge&apos;s start</source>
+        <translation>Koliko porub počinje unutar od početka brida</translation>
+    </message>
+    <message>
+        <source>How far the hem ends short of the edge&apos;s other end</source>
+        <translation>Koliko porub završava prije drugog kraja brida</translation>
     </message>
     <message>
         <source>A hem goes only on a straight edge of the sheet.</source>
@@ -22231,6 +25878,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>The gap between two faces at a rip, or at the seam of a closed curved face</source>
         <translation>Razmak između dviju ploha na razrezu ili na šavu zatvorene zakrivljene plohe</translation>
+    </message>
+    <message>
+        <source>Countersinks</source>
+        <translation>Stožasta upuštenja</translation>
+    </message>
+    <message>
+        <source>The diameter a countersunk hole through the sheet is cut at</source>
+        <translation>Promjer na kojem se kroz lim reže provrt sa stožastim upuštenjem</translation>
     </message>
     <message>
         <source>New Rules: rules of its own, made with the sheet; or rules the design has</source>
@@ -22325,6 +25980,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Nepomična strana</translation>
     </message>
     <message>
+        <source>The side of the line, seen along its direction, that stays; the other side folds</source>
+        <translation>Strana linije, gledano duž njezina smjera, koja ostaje; druga strana se savija</translation>
+    </message>
+    <message>
+        <source>Where the bend lies against the line; At Edge: the bend starts at the line</source>
+        <translation>Gdje savijanje leži u odnosu na liniju; Na rubu: savijanje počinje na liniji</translation>
+    </message>
+    <message>
         <source>Corner Round</source>
         <translation>Zaobljenje kuta</translation>
     </message>
@@ -22343,6 +26006,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>The edges through the thickness at the corners</source>
         <translation>Bridovi kroz debljinu lima u kutovima</translation>
+    </message>
+    <message>
+        <source>The rounding&apos;s radius at each corner, seen on the face</source>
+        <translation>Polumjer zaobljenja na svakom kutu, gledano na plohi</translation>
     </message>
     <message>
         <source>Two distances along the corner&apos;s edges, or one and the bevel&apos;s angle</source>
@@ -22383,6 +26050,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Off: the rules&apos; corner relief</source>
         <translation>Kada je isključeno, koristi se kutni rasteretni izrez iz pravila</translation>
+    </message>
+    <message>
+        <source>The notch cut where the two bends meet: rectangular, round or a tear</source>
+        <translation>Urez na mjestu gdje se dva savijanja susreću: pravokutni, okrugli ili rascjep</translation>
     </message>
     <message>
         <source>Relief Size</source>
@@ -22469,8 +26140,12 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Profili: okomito na materijal. Ravno: duž normale skice. Do ravnine: obrezuje ravne plohe</translation>
     </message>
     <message>
-        <source>The flat face the sketch lies on</source>
-        <translation>Ravna ploha na kojoj leži skica</translation>
+        <source>Closed sketch profiles to cut through the sheet&apos;s thickness</source>
+        <translation>Zatvoreni profili skice koji režu kroz debljinu lima</translation>
+    </message>
+    <message>
+        <source>The flat face the sketch lies on or is parallel to; a second face is cut too</source>
+        <translation>Ravna ploha na kojoj skica leži ili joj je paralelna; reže se i druga ploha</translation>
     </message>
     <message>
         <source>Across Bends</source>
@@ -22485,8 +26160,12 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Limeno tijelo koje se reže ili jedna njegova ploha</translation>
     </message>
     <message>
-        <source>How far the cut reaches along the sketch&apos;s normal: All, or a Distance</source>
-        <translation>Doseg reza duž normale skice: Sve ili Udaljenost</translation>
+        <source>How far the cut reaches along the sketch&apos;s normal; Symmetric: through all on both sides</source>
+        <translation>Koliko daleko rez seže duž normale skice; Simetrično: kroz sve na obje strane</translation>
+    </message>
+    <message>
+        <source>How far the cut reaches from the sketch along its normal</source>
+        <translation>Koliko rez seže od skice duž njezine normale</translation>
     </message>
     <message>
         <source>On: cuts against the sketch&apos;s normal</source>
@@ -22513,6 +26192,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kada je isključeno, uklanja ono što leži iza ravnine, na strani prema kojoj pokazuje njezina normala ili vanjska strana plohe. Kada je uključeno, taj se dio zadržava</translation>
     </message>
     <message>
+        <source>Select two faces of one sheet.</source>
+        <translation>Odaberite dvije plohe jednog lima.</translation>
+    </message>
+    <message>
         <source>Perforate</source>
         <translation>Perforiraj</translation>
     </message>
@@ -22523,6 +26206,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Pick a sheet-metal body or one of its faces</source>
         <translation>Odaberite tijelo lima ili jednu njegovu plohu</translation>
+    </message>
+    <message>
+        <source>The diameter of each round hole</source>
+        <translation>Promjer svake okrugle rupe</translation>
     </message>
     <message>
         <source>The distance between neighboring hole centers</source>
@@ -22539,6 +26226,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Pattern</source>
         <translation>Uzorak</translation>
+    </message>
+    <message>
+        <source>Staggered: each row offset from the last; Square: holes in rows and columns</source>
+        <translation>Naizmjenično pomaknuto: svaki redak pomaknut u odnosu na prethodni; Kvadratno: rupe u recima i stupcima</translation>
     </message>
     <message>
         <source>Fixed Panel</source>
@@ -22825,6 +26516,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Linije i lukovi jedne skice spojeni krajevima</translation>
     </message>
     <message>
+        <source>Roll Along</source>
+        <translation>Valjanje po putanji</translation>
+    </message>
+    <message>
+        <source>Axis: turned about a line of its sketch; Path: carried along lines and arcs</source>
+        <translation>Os: okreće se oko crte svoje skice; Putanja: vodi se po crtama i lukovima</translation>
+    </message>
+    <message>
         <source>New Body: a sheet of its own; Join: added to the sheet at the profile&apos;s edge</source>
         <translation>Novo tijelo stvara zaseban lim. Spoji dodaje materijal limu na bridu profila</translation>
     </message>
@@ -22835,6 +26534,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>A line of the profile&apos;s sketch the profile turns about</source>
         <translation>Linija iz skice profila oko koje se profil zakreće</translation>
+    </message>
+    <message>
+        <source>Lines and arcs of another sketch, from the profile&apos;s plane, square to it</source>
+        <translation>Crte i lukovi druge skice, od ravnine profila, okomito na nju</translation>
     </message>
     <message>
         <source>Rolled Angle</source>
@@ -22863,6 +26566,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>How the length along the roll is laid flat</source>
         <translation>Način razvijanja duljine valjanog lima u ravninu</translation>
+    </message>
+    <message>
+        <source>Section K-Factor</source>
+        <translation>K-faktor presjeka</translation>
+    </message>
+    <message>
+        <source>Where the roll&apos;s neutral line lies across the section, from the inside (0 to 1)</source>
+        <translation>Gdje neutralna linija valjanog dijela leži u presjeku, računajući od unutrašnje strane (0 do 1)</translation>
     </message>
     <message>
         <source>Developed Length</source>
@@ -22895,6 +26606,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>The gap at a full turn&apos;s seam, at the neutral radius</source>
         <translation>Razmak na šavu punog okretaja, pri neutralnom polumjeru</translation>
+    </message>
+    <message>
+        <source>Select the path&apos;s lines and arcs in one sketch.</source>
+        <translation>Odaberite crte i lukove putanje u jednoj skici.</translation>
+    </message>
+    <message>
+        <source>Select the path in a sketch other than the profile&apos;s.</source>
+        <translation>Odaberite putanju u skici koja nije skica profila.</translation>
     </message>
     <message>
         <source>Select a line of the profile&apos;s sketch as the axis.</source>
@@ -23079,6 +26798,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>How much of the edge the section runs along</source>
         <translation>Duljina brida koju presjek pokriva</translation>
+    </message>
+    <message>
+        <source>How far the sheet starts in from the edge&apos;s start</source>
+        <translation>Koliko lim počinje unutar od početka brida</translation>
+    </message>
+    <message>
+        <source>How far the sheet ends short of the edge&apos;s other end</source>
+        <translation>Koliko lim završava prije drugog kraja brida</translation>
     </message>
     <message>
         <source>How far along the edge from the point</source>
@@ -23305,8 +27032,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Promjer vijka</translation>
     </message>
     <message>
+        <source>The slot&apos;s width and the mating plate&apos;s hole, with the clearance</source>
+        <translation>Širina utora i rupe uparene ploče, sa zračnošću</translation>
+    </message>
+    <message>
         <source>Slot Length</source>
         <translation>Duljina utora</translation>
+    </message>
+    <message>
+        <source>How deep the slot goes into the plate from the end face</source>
+        <translation>Dubina utora u ploči od čelne plohe</translation>
     </message>
     <message>
         <source>Nut Width</source>
@@ -23321,12 +27056,24 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Debljina matice</translation>
     </message>
     <message>
+        <source>The nut&apos;s thickness: how deep its pocket is along the slot</source>
+        <translation>Debljina matice: dubina njezina džepa duž utora</translation>
+    </message>
+    <message>
         <source>Nut Distance</source>
         <translation>Udaljenost matice</translation>
     </message>
     <message>
         <source>From the end face to the nut&apos;s pocket</source>
         <translation>Od čeone plohe do džepa matice</translation>
+    </message>
+    <message>
+        <source>Room added on each side of the slot and the nut&apos;s pocket</source>
+        <translation>Prostor dodan sa svake strane utora i džepa za maticu</translation>
+    </message>
+    <message>
+        <source>How many slots, each in the middle of an equal share of the face&apos;s length</source>
+        <translation>Broj utora, svaki u sredini jednakog dijela duljine plohe</translation>
     </message>
     <message>
         <source>The screw&apos;s hole goes into another plate than the slot&apos;s.</source>
@@ -23341,8 +27088,20 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Savitljivi zglob: ploča savijena duž linije skice, s prorezima u razvijenom obliku</translation>
     </message>
     <message>
+        <source>How long each slit is, along the bend line</source>
+        <translation>Duljina svakog proreza, duž linije savijanja</translation>
+    </message>
+    <message>
         <source>Slit lattice</source>
         <translation>Rešetka proreza</translation>
+    </message>
+    <message>
+        <source>The uncut sheet between two slits of a row</source>
+        <translation>Neprorezani lim između dvaju proreza u nizu</translation>
+    </message>
+    <message>
+        <source>The distance between two rows of slits, across the bend line</source>
+        <translation>Udaljenost između dva niza proreza, poprijeko na liniju savijanja</translation>
     </message>
     <message>
         <source>Slit Width</source>
@@ -23369,12 +27128,20 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Debljina ploče</translation>
     </message>
     <message>
+        <source>The thickness of the six plates</source>
+        <translation>Debljina šest ploča</translation>
+    </message>
+    <message>
         <source>Inside Size</source>
         <translation>Unutarnja veličina</translation>
     </message>
     <message>
         <source>The box is the room inside the plates</source>
         <translation>Kutija predstavlja prostor unutar ploča</translation>
+    </message>
+    <message>
+        <source>The fingers&apos; width at every edge; about 2 to 3 times the sheet&apos;s thickness</source>
+        <translation>Širina prstiju na svakom bridu; oko 2 do 3 puta debljina lima</translation>
     </message>
     <message>
         <source>Cut Sheet Width</source>
@@ -23385,8 +27152,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>List za rezanje</translation>
     </message>
     <message>
+        <source>The width of the cut sheet the plates are laid out on</source>
+        <translation>Širina izrezanog lista na kojem su ploče raspoređene</translation>
+    </message>
+    <message>
         <source>Cut Sheet Height</source>
         <translation>Visina lista za rezanje</translation>
+    </message>
+    <message>
+        <source>The height of the cut sheet the plates are laid out on</source>
+        <translation>Visina izrezanog lista na kojem su ploče raspoređene</translation>
     </message>
     <message>
         <source>Glue Flap</source>
@@ -23425,8 +27200,20 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Stil</translation>
     </message>
     <message>
+        <source>The standard box style: its blank, flaps, creases and folds</source>
+        <translation>Standardni stil kutije: njezin kroj, preklopi, pregibi i savijanja</translation>
+    </message>
+    <message>
         <source>Inside</source>
         <translation>Unutrašnjost</translation>
+    </message>
+    <message>
+        <source>The box&apos;s inside width, measured between its long side panels</source>
+        <translation>Unutarnja širina kutije, mjerena između njezinih dugih bočnih panela</translation>
+    </message>
+    <message>
+        <source>The box&apos;s inside height, measured between its closed flaps</source>
+        <translation>Unutarnja visina kutije, mjerena između njezinih zatvorenih preklopa</translation>
     </message>
     <message>
         <source>Board</source>
@@ -23441,12 +27228,20 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Debljina kartona</translation>
     </message>
     <message>
+        <source>The custom board&apos;s thickness</source>
+        <translation>Debljina prilagođene ploče</translation>
+    </message>
+    <message>
         <source>Crease Deduction</source>
         <translation>Odbitak pregiba</translation>
     </message>
     <message>
         <source>The measured deduction of a 90° crease of this board</source>
         <translation>Izmjereni odbitak za pregib od 90° na ovom kartonu</translation>
+    </message>
+    <message>
+        <source>The flap after the last side panel, glued to the first to close the box</source>
+        <translation>Preklop nakon zadnjeg bočnog panela, zalijepljen za prvi da zatvori kutiju</translation>
     </message>
     <message>
         <source>Tuck</source>
@@ -23557,8 +27352,164 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Pravac zrcaljenja ne može zrcaliti samog sebe.</translation>
     </message>
     <message>
+        <source>only while a 3D sketch is edited</source>
+        <translation>samo dok se uređuje 3D skica</translation>
+    </message>
+    <message>
+        <source>Points and curves of the 3D sketch; a curve&apos;s points go with it</source>
+        <translation>Točke i krivulje 3D skice; točke krivulje idu s njom</translation>
+    </message>
+    <message>
+        <source>No 3D sketch is being edited.</source>
+        <translation>Nijedna 3D skica se ne uređuje.</translation>
+    </message>
+    <message>
+        <source>Mirrored copies of 3D sketch geometry across a plane, kept symmetric</source>
+        <translation>Zrcaljene kopije geometrije 3D skice preko ravnine, zadržane simetričnima</translation>
+    </message>
+    <message>
+        <source>A plane or a planar face; none: the sketch plane chosen below</source>
+        <translation>Ravnina ili ravna ploha; ništa: dolje odabrana ravnina skice</translation>
+    </message>
+    <message>
+        <source>Sketch Plane</source>
+        <translation>Ravnina skice</translation>
+    </message>
+    <message>
+        <source>The plane of the sketch&apos;s own frame the copies are mirrored across</source>
+        <translation>Ravnina u vlastitom koordinatnom sustavu skice preko koje se kopije zrcale</translation>
+    </message>
+    <message>
+        <source>Copies of 3D sketch geometry along up to three directions</source>
+        <translation>Kopije geometrije 3D skice duž najviše tri smjera</translation>
+    </message>
+    <message>
+        <source>Direction %1</source>
+        <translation>Smjer %1</translation>
+    </message>
+    <message>
+        <source>A point or curve of the pattern: one of its originals or copies</source>
+        <translation>Točka ili krivulja uzorka: neki od njegovih izvornika ili kopija</translation>
+    </message>
+    <message>
+        <source>Pick a point or curve of the pattern.</source>
+        <translation>Odaberite točku ili krivulju uzorka.</translation>
+    </message>
+    <message>
+        <source>The plane of a 3D sketch&apos;s mirror, picked by one of its curves</source>
+        <translation>Ravnina zrcaljenja 3D skice, odabrana jednom od njezinih krivulja</translation>
+    </message>
+    <message>
+        <source>An axis, a straight edge or another sketch&apos;s line; none: the sketch axis chosen below</source>
+        <translation>Os, ravni brid ili linija druge skice; ništa: dolje odabrana os skice</translation>
+    </message>
+    <message>
+        <source>Sketch Axis %1</source>
+        <translation>Os skice %1</translation>
+    </message>
+    <message>
+        <source>The 3D sketch&apos;s X, Y or Z axis the copies go along, with no direction picked</source>
+        <translation>Os X, Y ili Z 3D skice duž koje kopije idu, kad nije odabran smjer</translation>
+    </message>
+    <message>
+        <source>Quantity %1</source>
+        <translation>Količina %1</translation>
+    </message>
+    <message>
+        <source>The instances along the direction, the original included</source>
+        <translation>Instance duž smjera, uključujući izvornik</translation>
+    </message>
+    <message>
+        <source>Distance Type %1</source>
+        <translation>Vrsta udaljenosti %1</translation>
+    </message>
+    <message>
+        <source>Spacing: copy to copy; Extent: first copy to last</source>
+        <translation>Razmak: od kopije do kopije; Opseg: od prve do posljednje kopije</translation>
+    </message>
+    <message>
+        <source>Spacing %1</source>
+        <translation>Razmak %1</translation>
+    </message>
+    <message>
+        <source>Spacing: from one copy to the next. Extent: from the first copy to the last</source>
+        <translation>Razmak: od jedne kopije do sljedeće. Opseg: od prve kopije do zadnje</translation>
+    </message>
+    <message>
+        <source>Symmetric %1</source>
+        <translation>Simetrično %1</translation>
+    </message>
+    <message>
+        <source>Copies on both sides of the original (an odd quantity)</source>
+        <translation>Kopije s obje strane izvornika (neparna količina)</translation>
+    </message>
+    <message>
+        <source>Copies the other way along the direction</source>
+        <translation>Kopije u suprotnom smjeru duž smjera</translation>
+    </message>
+    <message>
+        <source>The quantity must be at least 1.</source>
+        <translation>Količina mora biti barem 1.</translation>
+    </message>
+    <message>
+        <source>The directions, quantities and spacings of a 3D sketch&apos;s rectangular pattern</source>
+        <translation>Smjerovi, količine i razmaci pravokutnog uzorka 3D skice</translation>
+    </message>
+    <message>
+        <source>The 3D sketch&apos;s X, Y or Z axis the copies turn about, with no axis picked</source>
+        <translation>Os X, Y ili Z 3D skice oko koje se kopije zakreću, kad nije odabrana os</translation>
+    </message>
+    <message>
+        <source>The instances about the axis, the original included</source>
+        <translation>Instance oko osi, uključujući izvornik</translation>
+    </message>
+    <message>
+        <source>The angle the copies spread over about the axis; 360°: a full turn</source>
+        <translation>Kut preko kojeg su kopije raspoređene oko osi; 360°: puni okret</translation>
+    </message>
+    <message>
+        <source>The 3D sketch&apos;s axis the copies turn about again, with no second axis picked</source>
+        <translation>Os 3D skice oko koje se kopije ponovno zakreću, kad nije odabrana druga os</translation>
+    </message>
+    <message>
+        <source>The angle the copies spread over about the second axis; 360°: a full turn</source>
+        <translation>Kut preko kojeg su kopije raspoređene oko druge osi; 360°: puni okret</translation>
+    </message>
+    <message>
+        <source>Copies of 3D sketch geometry around an axis, and again around a second one</source>
+        <translation>Kopije geometrije 3D skice oko osi i ponovno oko druge</translation>
+    </message>
+    <message>
+        <source>The axes, quantities and angles of a 3D sketch&apos;s circular pattern</source>
+        <translation>Osi, količine i kutovi kružnog uzorka 3D skice</translation>
+    </message>
+    <message>
+        <source>An axis, an edge, another sketch&apos;s line or a cylinder; none: the sketch axis below</source>
+        <translation>Os, brid, linija druge skice ili valjak; ništa: dolje odabrana os skice</translation>
+    </message>
+    <message>
+        <source>Sketch Axis</source>
+        <translation>Os skice</translation>
+    </message>
+    <message>
         <source>Copies turned the other way round</source>
         <translation>Kopije zakrenute u suprotnom smjeru</translation>
+    </message>
+    <message>
+        <source>A second axis the copies turn about again; none: the sketch axis chosen below</source>
+        <translation>Druga os oko koje se kopije ponovno okreću; ništa: dolje odabrana os skice</translation>
+    </message>
+    <message>
+        <source>Sketch Axis 2</source>
+        <translation>Os skice 2</translation>
+    </message>
+    <message>
+        <source>The instances about the second axis, the first ones included; 1: none</source>
+        <translation>Instance oko druge osi, uključujući prve; 1: nema</translation>
+    </message>
+    <message>
+        <source>Copies on both sides about the second axis, the angle centered</source>
+        <translation>Kopije s obje strane oko druge osi, s centriranim kutom</translation>
     </message>
     <message>
         <source>Radial Quantity</source>
@@ -23701,10 +27652,6 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Presijeci</translation>
     </message>
     <message>
-        <source>Where the sketch plane cuts bodies, faces, edges, curves, planes and axes</source>
-        <translation>Mjesta gdje ravnina skice siječe tijela, plohe, bridove, krivulje, ravnine i osi</translation>
-    </message>
-    <message>
         <source>The curves follow the design when it changes</source>
         <translation>Krivulje slijede promjene u modelu</translation>
     </message>
@@ -23833,12 +27780,76 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Minimalni međuprostor 2</translation>
     </message>
     <message>
+        <source>Project the Face&apos;s Edges into a Sketch on a Face</source>
+        <translation>Projiciraj bridove plohe u skicu na plohi</translation>
+    </message>
+    <message>
+        <source>The next sketch on a planar face starts with the face&apos;s outline; also in Preferences</source>
+        <translation>Sljedeća skica na ravnoj plohi počinje obrisom plohe; i u Postavkama</translation>
+    </message>
+    <message>
+        <source>The type of the next picks and of a new face sketch&apos;s outline; Construction bounds no profile</source>
+        <translation>Vrsta sljedećih odabira i obrisa nove skice plohe; Pomoćna geometrija ne omeđuje nijedan profil</translation>
+    </message>
+    <message>
+        <source>Project: the next picks are construction geometry (X).</source>
+        <translation>Projiciraj: sljedeći odabiri su pomoćna geometrija (X).</translation>
+    </message>
+    <message>
+        <source>Project: the next picks are normal geometry (X).</source>
+        <translation>Projiciraj: sljedeći odabiri su obična geometrija (X).</translation>
+    </message>
+    <message>
         <source>Project with Options…</source>
         <translation>Projiciraj s mogućnostima…</translation>
     </message>
     <message>
         <source>Projects the picks together, previewed, with Projection Link and other options</source>
         <translation>Zajedno projicira odabrane elemente uz pretpregled, vezu projekcije i druge mogućnosti</translation>
+    </message>
+    <message>
+        <source>Each picked body, face, edge, curve, plane or axis is intersected at once</source>
+        <translation>Svako odabrano tijelo, ploha, brid, krivulja, ravnina ili os presijeca se odmah</translation>
+    </message>
+    <message>
+        <source>Intersect with Options…</source>
+        <translation>Presijeci s mogućnostima…</translation>
+    </message>
+    <message>
+        <source>Intersects the picks together, previewed, with Projection Link and Position</source>
+        <translation>Presijeca odabrano zajedno, s pretpregledom, s vezom projekcije i položajem</translation>
+    </message>
+    <message>
+        <source>Project Sketch Again</source>
+        <translation>Ponovno projiciraj skicu</translation>
+    </message>
+    <message>
+        <source>Brings a projected earlier sketch up to date, or follows another in its place</source>
+        <translation>Ažurira projiciranu raniju skicu ili umjesto nje prati drugu</translation>
+    </message>
+    <message>
+        <source>Projected Sketch</source>
+        <translation>Projicirana skica</translation>
+    </message>
+    <message>
+        <source>The earlier sketch projected whole into this one</source>
+        <translation>Ranija skica projicirana u cijelosti u ovu</translation>
+    </message>
+    <message>
+        <source>Replacement</source>
+        <translation>Zamjena</translation>
+    </message>
+    <message>
+        <source>An earlier sketch to follow instead; empty: the projected sketch as it is now</source>
+        <translation>Ranija skica koju treba pratiti umjesto nje; prazno: projicirana skica kakva je sada</translation>
+    </message>
+    <message>
+        <source>%1 (%2 of %3)</source>
+        <translation>%1 (%2 od %3)</translation>
+    </message>
+    <message>
+        <source>This sketch projects no earlier sketch as a whole</source>
+        <translation>Ova skica ne projicira nijednu raniju skicu u cijelosti</translation>
     </message>
     <message>
         <source>Turns off, or on again, whether projected geometry follows its source</source>
@@ -23901,8 +27912,8 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Zatvorena krivulja nema kraj za spajanje. Odaberite liniju, luk ili otvoreni splajn.</translation>
     </message>
     <message>
-        <source>Pick the curve near the end to join</source>
-        <translation>Odaberite krivulju blizu kraja za spajanje</translation>
+        <source>Pick a curve or a model edge near the end to join</source>
+        <translation>Odaberite krivulju ili brid modela blizu kraja koji se spaja</translation>
     </message>
     <message>
         <source>Curve 1</source>
@@ -24325,6 +28336,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Okomito poravnanje</translation>
     </message>
     <message>
+        <source>Which height of the text is at the anchor, in the frame, or on the path</source>
+        <translation>Koja je visina teksta na sidru, u okviru ili na putanji</translation>
+    </message>
+    <message>
         <source>Character Spacing (%)</source>
         <translation>Razmak između znakova (%)</translation>
     </message>
@@ -24341,10 +28356,6 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Krivulja duž koje se proteže tekst</translation>
     </message>
     <message>
-        <source>Above Path</source>
-        <translation>Iznad putanje</translation>
-    </message>
-    <message>
         <source>Fit on Path</source>
         <translation>Prilagodi putanji</translation>
     </message>
@@ -24357,12 +28368,28 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Tekst je prazan.</translation>
     </message>
     <message>
+        <source>%1 (Auto)</source>
+        <translation>%1 (automatski)</translation>
+    </message>
+    <message>
+        <source>Deviation %1 of tolerance %2; control points: %3</source>
+        <translation>Odstupanje %1 od tolerancije %2; kontrolne točke: %3</translation>
+    </message>
+    <message>
+        <source>Tolerance %1</source>
+        <translation>Tolerancija %1</translation>
+    </message>
+    <message>
+        <source>Curve %1: deviation %2; control points: %3</source>
+        <translation>Krivulja %1: odstupanje %2; kontrolne točke: %3</translation>
+    </message>
+    <message>
         <source>Convert to Curve…</source>
         <translation>Pretvori u krivulju…</translation>
     </message>
     <message>
-        <source>Replaces joined lines, or a line and an arc or spline, with one smooth curve</source>
-        <translation>Zamjenjuje spojene linije, ili liniju spojenu s lukom ili splajnom, jednom glatkom krivuljom</translation>
+        <source>Replaces joined lines, arcs and splines with one smooth curve</source>
+        <translation>Zamjenjuje spojene linije, lukove i splajnove jednom glatkom krivuljom</translation>
     </message>
     <message>
         <source>Convert to Curve takes lines, arcs and open splines.</source>
@@ -24381,6 +28408,234 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>5% medijana duljina dijelova</translation>
     </message>
     <message>
+        <source>Maximum Control Points</source>
+        <translation>Najviše kontrolnih točaka</translation>
+    </message>
+    <message>
+        <source>The most control points the curve may have, 4 to 60</source>
+        <translation>Najveći broj kontrolnih točaka koje krivulja smije imati, od 4 do 60</translation>
+    </message>
+    <message>
+        <source>What the pieces need, plus three</source>
+        <translation>Koliko trebaju dijelovi, plus tri</translation>
+    </message>
+    <message>
+        <source>Keep Originals</source>
+        <translation>Zadrži izvornike</translation>
+    </message>
+    <message>
+        <source>Keep the pieces as construction geometry, with their constraints and dimensions</source>
+        <translation>Zadržava dijelove kao pomoćnu geometriju, s njihovim ograničenjima i mjerama</translation>
+    </message>
+    <message>
+        <source>Keep Sharp Corners</source>
+        <translation>Zadrži oštre kutove</translation>
+    </message>
+    <message>
+        <source>Where the path turns by more than Corner Angle, end one curve and start another</source>
+        <translation>Gdje put skreće za više od Kuta za prepoznavanje vrha, jedna krivulja završava i počinje druga</translation>
+    </message>
+    <message>
+        <source>A join that turns by more than this stays a corner</source>
+        <translation>Spoj koji skreće za više od ovoga ostaje kut</translation>
+    </message>
+    <message>
+        <source>The start of the path in the first picked piece&apos;s direction. Tangent keeps the direction there</source>
+        <translation>Početak putanje u smjeru prvog odabranog dijela. Opcija „Tangencijalnost” zadržava smjer u toj točki</translation>
+    </message>
+    <message>
+        <source>The end of the path in the first picked piece&apos;s direction. Tangent keeps the direction there</source>
+        <translation>Kraj putanje u smjeru prvog odabranog dijela. Opcija „Tangencijalnost” zadržava smjer u toj točki</translation>
+    </message>
+    <message>
+        <source>Start and End apply to an open path whose pieces share their end points.</source>
+        <translation>Opcije „Početak” i „Kraj” vrijede za otvorenu putanju čiji dijelovi dijele krajnje točke.</translation>
+    </message>
+    <message>
+        <source>Show Curvature</source>
+        <translation>Prikaži zakrivljenost</translation>
+    </message>
+    <message>
+        <source>A line of the sketch, or the sketch&apos;s x or y axis</source>
+        <translation>Linija skice ili os x ili y skice</translation>
+    </message>
+    <message>
+        <source>The sketch curves to offset</source>
+        <translation>Krivulje skice koje treba odmaknuti</translation>
+    </message>
+    <message>
+        <source>A pick takes the whole chain of curves joined end to end</source>
+        <translation>Odabir uzima cijeli lanac krivulja spojenih krajevima</translation>
+    </message>
+    <message>
+        <source>The distance of the copy from the picked curves</source>
+        <translation>Udaljenost kopije od odabranih krivulja</translation>
+    </message>
+    <message>
+        <source>The sketch curves and points to mirror</source>
+        <translation>Krivulje i točke skice koje treba zrcaliti</translation>
+    </message>
+    <message>
+        <source>The angle the copies spread over about the center; 360°: a full turn</source>
+        <translation>Kut preko kojeg su kopije raspoređene oko središta; 360°: puni okret</translation>
+    </message>
+    <message>
+        <source>The sketch curves and points to copy</source>
+        <translation>Krivulje i točke skice koje treba kopirati</translation>
+    </message>
+    <message>
+        <source>The point the copies turn about; none: the sketch origin</source>
+        <translation>Točka oko koje se kopije zakreću; nema: ishodište skice</translation>
+    </message>
+    <message>
+        <source>The number of instances around the center, the originals included</source>
+        <translation>Broj instanci oko središta, uključujući izvornike</translation>
+    </message>
+    <message>
+        <source>The number of instances along the direction, the originals included</source>
+        <translation>Broj instanci duž smjera, uključujući izvornike</translation>
+    </message>
+    <message>
+        <source>The radius of the arc that rounds each corner</source>
+        <translation>Polumjer luka koji zaobljuje svaki kut</translation>
+    </message>
+    <message>
+        <source>Equal Distance: one distance on both lines; or two distances; or a distance and an angle</source>
+        <translation>Jednake udaljenosti: jedna udaljenost na obje linije; ili dvije udaljenosti; ili udaljenost i kut</translation>
+    </message>
+    <message>
+        <source>How far the bevel starts from the corner along its line; Equal Distance: along both</source>
+        <translation>Koliko daleko skošenje počinje od kuta duž svoje linije; Jednake udaljenosti: duž obje</translation>
+    </message>
+    <message>
+        <source>How far the bevel starts from the corner, along the other line</source>
+        <translation>Koliko daleko skošenje počinje od kuta, duž druge linije</translation>
+    </message>
+    <message>
+        <source>The bevel&apos;s angle from the line that takes Distance</source>
+        <translation>Kut skošenja od linije na kojoj je Udaljenost</translation>
+    </message>
+    <message>
+        <source>The sketch curves, points and texts to move or copy</source>
+        <translation>Krivulje, točke i tekstovi skice koje treba pomaknuti ili kopirati</translation>
+    </message>
+    <message>
+        <source>Translate: by distances; Rotate: about a point; Point to Point: from one point to another</source>
+        <translation>Pomakni: za udaljenosti; Zakreni: oko točke; Od točke do točke: od jedne točke do druge</translation>
+    </message>
+    <message>
+        <source>How far the objects move along the sketch&apos;s x axis</source>
+        <translation>Koliko se objekti pomiču duž osi x skice</translation>
+    </message>
+    <message>
+        <source>How far the objects move along the sketch&apos;s y axis</source>
+        <translation>Koliko se objekti pomiču duž osi y skice</translation>
+    </message>
+    <message>
+        <source>How far the objects turn about the pivot; positive: counter-clockwise</source>
+        <translation>Koliko se objekti zakreću oko stožera; pozitivno: suprotno smjeru kazaljke na satu</translation>
+    </message>
+    <message>
+        <source>Moves a copy and leaves the objects where they are</source>
+        <translation>Pomiče kopiju, a objekte ostavlja gdje jesu</translation>
+    </message>
+    <message>
+        <source>The sketch curves, points and texts to scale</source>
+        <translation>Krivulje, točke i tekstovi skice koje treba skalirati</translation>
+    </message>
+    <message>
+        <source>Scale with Geometry: the objects&apos; dimensions scale too; Keep Values: they stay</source>
+        <translation>Skaliraj s geometrijom: skaliraju se i kote objekata; Zadrži vrijednosti: ostaju</translation>
+    </message>
+    <message>
+        <source>Scales a copy and leaves the objects as they are</source>
+        <translation>Skalira kopiju, a objekte ostavlja kakvi jesu</translation>
+    </message>
+    <message>
+        <source>A curve or point of the sketch pattern to change</source>
+        <translation>Krivulja ili točka uzorka skice koju treba promijeniti</translation>
+    </message>
+    <message>
+        <source>The number of instances, the originals included; a rectangular pattern&apos;s in its first direction</source>
+        <translation>Broj instanci, uključujući izvornike; kod pravokutnog uzorka u njegovu prvom smjeru</translation>
+    </message>
+    <message>
+        <source>A curve the offset made, which picks the offset to change</source>
+        <translation>Krivulja koju je odmak stvorio, a koja određuje odmak koji treba promijeniti</translation>
+    </message>
+    <message>
+        <source>The distance of the offset curves from their source</source>
+        <translation>Udaljenost odmaknutih krivulja od njihova izvora</translation>
+    </message>
+    <message>
+        <source>The conic curve whose Rho to change</source>
+        <translation>Konusna krivulja čiji Rho treba promijeniti</translation>
+    </message>
+    <message>
+        <source>The text&apos;s font: the bundled one, an installed one or a font file</source>
+        <translation>Font teksta: priloženi, instalirani ili datoteka fonta</translation>
+    </message>
+    <message>
+        <source>The text or web address the code reads as</source>
+        <translation>Tekst ili web adresa koju kod čita</translation>
+    </message>
+    <message>
+        <source>Where the code&apos;s lower left corner is along the sketch&apos;s x axis</source>
+        <translation>Gdje je donji lijevi kut koda duž osi x skice</translation>
+    </message>
+    <message>
+        <source>Where the code&apos;s lower left corner is along the sketch&apos;s y axis</source>
+        <translation>Gdje je donji lijevi kut koda duž osi y skice</translation>
+    </message>
+    <message>
+        <source>The QR code of the sketch to change, picked by its outline</source>
+        <translation>QR kod skice koji treba promijeniti, odabran njegovim obrisom</translation>
+    </message>
+    <message>
+        <source>The sketch text to change, picked by a letter&apos;s outline</source>
+        <translation>Tekst skice koji treba promijeniti, odabran obrisom slova</translation>
+    </message>
+    <message>
+        <source>How tall the letters are</source>
+        <translation>Visina slova</translation>
+    </message>
+    <message>
+        <source>How far the text turns about its anchor from the sketch&apos;s x axis</source>
+        <translation>Koliko se tekst zakreće oko svog sidra u odnosu na os x skice</translation>
+    </message>
+    <message>
+        <source>How the lines line up at the anchor or in the frame; on a path, placed from the curve&apos;s start</source>
+        <translation>Kako se linije poravnavaju na sidru ili u okviru; na putanji, postavljene od početka krivulje</translation>
+    </message>
+    <message>
+        <source>Extra space between the characters, in percent of the height; 0: the font&apos;s</source>
+        <translation>Dodatni razmak između znakova, u postocima visine; 0: kao u fontu</translation>
+    </message>
+    <message>
+        <source>Mirrors the text left to right; on a path, along the curve</source>
+        <translation>Zrcali tekst slijeva nadesno; na putanji, duž krivulje</translation>
+    </message>
+    <message>
+        <source>Mirrors the text upside down; on a path, to the curve&apos;s other side</source>
+        <translation>Zrcali tekst naopako; na putanji, na drugu stranu krivulje</translation>
+    </message>
+    <message>
+        <source>Spreads the text over the whole length of the curve</source>
+        <translation>Raspoređuje tekst preko cijele duljine krivulje</translation>
+    </message>
+    <message>
+        <source>Linked</source>
+        <translation>Povezano</translation>
+    </message>
+    <message>
+        <source>The curve follows the kept pieces when they change</source>
+        <translation>Krivulja prati zadržane dijelove kad se promijene</translation>
+    </message>
+    <message>
+        <source>Draw the Curvature Comb of the previewed curve</source>
+        <translation>Crta češalj zakrivljenosti krivulje u pregledu</translation>
+    </message>
+    <message>
         <source>Pick the joined pieces of one path, two or more.</source>
         <translation>Odaberite dva ili više spojenih dijelova jedne putanje.</translation>
     </message>
@@ -24389,8 +28644,48 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Tolerancija mora biti veća od 0.</translation>
     </message>
     <message>
+        <source>Maximum Control Points must be a whole number from 4 to 60.</source>
+        <translation>Najviše kontrolnih točaka mora biti cijeli broj od 4 do 60.</translation>
+    </message>
+    <message>
+        <source>The corner angle must be from 0 to 180 degrees.</source>
+        <translation>Kut vrha mora biti od 0 do 180 stupnjeva.</translation>
+    </message>
+    <message>
         <source>Convert to Curve in %1</source>
         <translation>Pretvori u krivulju u %1</translation>
+    </message>
+    <message>
+        <source>Edit Convert to Curve</source>
+        <translation>Uredi pretvorbu u krivulju</translation>
+    </message>
+    <message>
+        <source>The tolerance and the other settings of a curve that follows its original pieces</source>
+        <translation>Tolerancija i druge postavke krivulje koja prati svoje izvorne dijelove</translation>
+    </message>
+    <message>
+        <source>A curve that follows its original pieces</source>
+        <translation>Krivulja koja prati svoje izvorne dijelove</translation>
+    </message>
+    <message>
+        <source>Tangent keeps the direction of the end pieces at the path&apos;s ends</source>
+        <translation>Tangenta zadržava smjer završnih dijelova na krajevima putanje</translation>
+    </message>
+    <message>
+        <source>Pick a curve that follows its original pieces.</source>
+        <translation>Odaberite krivulju koja prati svoje izvorne dijelove.</translation>
+    </message>
+    <message>
+        <source>Edit Convert to Curve in %1</source>
+        <translation>Uredi pretvorbu u krivulju u %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Follows %n original pieces</source>
+        <translation>
+            <numerusform>Prati izvorne dijelove: %n</numerusform>
+            <numerusform>Prati izvorne dijelove: %n</numerusform>
+            <numerusform>Prati izvorne dijelove: %n</numerusform>
+        </translation>
     </message>
     <message>
         <source>Lines end to end; drag from an end for an arc, tangent along the curve or normal across it</source>
@@ -25185,6 +29480,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Granice profila te otvorene ili zatvorene krivulje iz jedne skice</translation>
     </message>
     <message>
+        <source>Profiles holds profiles or sketch curves, which body edges do not join: clear Profiles first.</source>
+        <translation>Profili sadrži profile ili krivulje skice s kojima se bridovi tijela ne spajaju: prvo očistite Profili.</translation>
+    </message>
+    <message>
         <source>Also take the curves joined to the selected ones</source>
         <translation>Obuhvaća i krivulje spojene s odabranima</translation>
     </message>
@@ -25197,6 +29496,22 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Izvlači granice profila i krivulje skice u površine bez završnih ploha</translation>
     </message>
     <message>
+        <source>One Side, Two Sides with a distance each, or Symmetric: Distance each way</source>
+        <translation>Jedna strana, Dvije strane s posebnom udaljenošću ili Simetrično: Udaljenost na svaku stranu</translation>
+    </message>
+    <message>
+        <source>How far the surfaces reach from the profiles&apos; sketch plane; Symmetric: each way</source>
+        <translation>Koliko plohe sežu od ravnine skice profila; Simetrično: na svaku stranu</translation>
+    </message>
+    <message>
+        <source>How far side two reaches against the normal; negative: it ends on the other side</source>
+        <translation>Koliko druga strana seže protiv normale; negativno: završava na drugoj strani</translation>
+    </message>
+    <message>
+        <source>Along takes a straight edge, an axis or a plane.</source>
+        <translation>Duž prima ravni brid, os ili ravninu.</translation>
+    </message>
+    <message>
         <source>Surface Revolve</source>
         <translation>Površinsko rotiranje</translation>
     </message>
@@ -25207,6 +29522,18 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>A sketch line, an origin or construction axis, or a straight edge</source>
         <translation>Linija skice, ishodišna ili konstrukcijska os, odnosno ravni brid</translation>
+    </message>
+    <message>
+        <source>Full: a whole turn. Angle: by the angles below</source>
+        <translation>Puno: cijeli okret. Kut: prema kutovima u nastavku</translation>
+    </message>
+    <message>
+        <source>How far the curves turn about the axis</source>
+        <translation>Koliko se krivulje zakreću oko osi</translation>
+    </message>
+    <message>
+        <source>How far side two turns, the other way about the axis</source>
+        <translation>Koliko se druga strana zakreće, na suprotnu stranu oko osi</translation>
     </message>
     <message>
         <source>Select the axis.</source>
@@ -25253,6 +29580,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Krivulje skice ili bridovi spojeni krajevima</translation>
     </message>
     <message>
+        <source>Perpendicular turns the profile with the path; Parallel keeps its direction</source>
+        <translation>Okomito zakreće profil s putanjom; Paralelno zadržava njegov smjer</translation>
+    </message>
+    <message>
         <source>Surface Loft</source>
         <translation>Površinski prijelaz</translation>
     </message>
@@ -25261,8 +29592,8 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Površina kroz niz presjeka: krivulje, profili, plohe ili točke</translation>
     </message>
     <message>
-        <source>Sections in order: sketch curves or chains of edges, or profiles and faces; points first or last</source>
-        <translation>Presjeci redom: krivulje skice ili lanci bridova, odnosno profili i plohe. Točke mogu biti na početku ili kraju</translation>
+        <source>Join the sections&apos; other ends, to untwist the loft</source>
+        <translation>Spojite druge krajeve presjeka kako biste odvrnuli prijelaz</translation>
     </message>
     <message>
         <source>Rails</source>
@@ -25309,8 +29640,12 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Spoji: glatko spojene krivulje presjeka tvore jednu plohu. Zadrži: jedna ploha po krivulji</translation>
     </message>
     <message>
-        <source>Select sketch curves and edges as sections, or profiles, faces and points; not both kinds.</source>
-        <translation>Za presjeke odaberite ili krivulje skice i bridove ili profile, plohe i točke.</translation>
+        <source>A loft has a centerline or rails, not both: remove the rails or clear the centerline.</source>
+        <translation>Prijelaz ima središnjicu ili vodilice, ne oboje: uklonite vodilice ili očistite središnjicu.</translation>
+    </message>
+    <message>
+        <source>A loft of sketch curves or edges has no centerline: clear the centerline, or select profiles and faces.</source>
+        <translation>Prijelaz krivulja skice ili bridova nema središnjicu: očistite središnjicu ili odaberite profile i plohe.</translation>
     </message>
     <message>
         <source>Whole Opening</source>
@@ -25469,8 +29804,20 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Za bridove između dviju ploha: ploha od koje polazi traka</translation>
     </message>
     <message>
+        <source>How wide the strip is, from the edges out</source>
+        <translation>Širina trake, od bridova prema van</translation>
+    </message>
+    <message>
         <source>Along the face&apos;s normal, continuing the face, or at an angle from the normal</source>
         <translation>Duž normale plohe, u nastavku plohe ili pod kutom u odnosu na normalu</translation>
+    </message>
+    <message>
+        <source>The strip&apos;s angle from the normal of the face beside</source>
+        <translation>Kut trake u odnosu na normalu susjedne plohe</translation>
+    </message>
+    <message>
+        <source>How the strips meet at the chain&apos;s corners: mitered or rounded</source>
+        <translation>Kako se trake susreću u kutovima lanca: kosim spojem ili zaobljeno</translation>
     </message>
     <message>
         <source>The face beside must be of the edges&apos; body.</source>
@@ -25553,6 +29900,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Vraća plohu prema punoj površini zatvaranjem otvora i vraćanjem obrisa</translation>
     </message>
     <message>
+        <source>The face to restore towards its underlying surface</source>
+        <translation>Ploha koju treba vratiti prema njezinoj temeljnoj površini</translation>
+    </message>
+    <message>
         <source>Close Holes</source>
         <translation>Zatvori otvore</translation>
     </message>
@@ -25629,6 +29980,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kontinuitet %1</translation>
     </message>
     <message>
+        <source>How the blend meets the faces at these edges</source>
+        <translation>Kako prijelaz dodiruje plohe na tim bridovima</translation>
+    </message>
+    <message>
         <source>%1 Bulge</source>
         <translation>Izbočenje %1</translation>
     </message>
@@ -25669,6 +30024,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Sašije prijelaz s oba tijela u prvo tijelo</translation>
     </message>
     <message>
+        <source>Pick an edge or a face of one of the loop&apos;s chains in each Own Continuity row.</source>
+        <translation>Odaberite brid ili plohu jednog od lanaca petlje u svakom retku Vlastiti kontinuitet.</translation>
+    </message>
+    <message>
+        <source>Give each chain its own continuity in one row only.</source>
+        <translation>Dajte svakom lancu vlastiti kontinuitet samo u jednom retku.</translation>
+    </message>
+    <message>
         <source>Boundary Surface</source>
         <translation>Rubna površina</translation>
     </message>
@@ -25679,10 +30042,6 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Boundary Curves</source>
         <translation>Granične krivulje</translation>
-    </message>
-    <message>
-        <source>Sketch curves round the loop, of one sketch or several, 3D sketches too</source>
-        <translation>Krivulje koje omeđuju petlju, iz jedne ili više skica, uključujući 3D skice</translation>
     </message>
     <message>
         <source>Tangent to Sketch Plane</source>
@@ -25697,10 +30056,6 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Krivulje vodilice</translation>
     </message>
     <message>
-        <source>Sketch curves inside the loop that the surface runs through, without bounding or splitting it</source>
-        <translation>Krivulje skice unutar petlje kroz koje površina prolazi bez omeđivanja ili dijeljenja</translation>
-    </message>
-    <message>
         <source>Portions to Keep</source>
         <translation>Dijelovi za zadržavanje</translation>
     </message>
@@ -25713,14 +30068,6 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Granični bridovi</translation>
     </message>
     <message>
-        <source>Edges of one body round the loop, open edges of a surface body too</source>
-        <translation>Bridovi jednog tijela koji omeđuju petlju, uključujući otvorene bridove površinskog tijela</translation>
-    </message>
-    <message>
-        <source>Faces of a surface body: their open edges close the loop</source>
-        <translation>Plohe površinskog tijela čiji otvoreni bridovi zatvaraju petlju</translation>
-    </message>
-    <message>
         <source>Edge Continuity</source>
         <translation>Kontinuitet na bridovima</translation>
     </message>
@@ -25729,16 +30076,160 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Krivulje u jednom smjeru</translation>
     </message>
     <message>
-        <source>Two or more sketch curves or edges, the surface lofted through them in order</source>
-        <translation>Dvije ili više krivulja skice ili bridova kroz koje redom prolazi prijelaz površine</translation>
+        <source>Two or more sketch curves, edges or curve features, the surface lofted through them in order</source>
+        <translation>Dvije ili više krivulja skice, bridova ili operacija krivulja; ploha provučena kroz njih zadanim redoslijedom</translation>
+    </message>
+    <message>
+        <source>None, or two or more sketch curves, edges or curve features crossing every curve one way</source>
+        <translation>Nijedna, ili dvije ili više krivulja skice, bridova ili operacija krivulja koje sijeku svaku krivulju u jednom smjeru</translation>
     </message>
     <message>
         <source>Crossing Curves</source>
         <translation>Poprečne krivulje</translation>
     </message>
     <message>
-        <source>None, or two or more sketch curves or edges crossing every curve one way</source>
-        <translation>Bez odabira ili dvije ili više krivulja skice ili bridova koji sijeku svaku krivulju u prvom smjeru</translation>
+        <source>Profiles&apos; boundaries, sketch curves, edges of one body, or a curve feature&apos;s curve</source>
+        <translation>Granice profila, krivulje skice, bridovi jednog tijela ili krivulja operacije krivulje</translation>
+    </message>
+    <message>
+        <source>Profiles&apos; boundaries, sketch curves of one sketch or several, or edges of one body</source>
+        <translation>Granice profila, krivulje jedne ili više skica ili bridovi jednog tijela</translation>
+    </message>
+    <message>
+        <source>Profiles&apos; boundaries, sketch curves of one sketch or several, or a curve feature&apos;s curve</source>
+        <translation>Granice profila, krivulje skice iz jedne ili više skica ili krivulja operacije krivulje</translation>
+    </message>
+    <message>
+        <source>This feature makes no curve: pick sketch curves, profiles or a curve feature&apos;s curve.</source>
+        <translation>Ova operacija ne stvara krivulju: odaberite krivulje skice, profile ili krivulju operacije krivulje.</translation>
+    </message>
+    <message>
+        <source>Pick one curve feature&apos;s curve; join several with Composite Curve.</source>
+        <translation>Odaberite krivulju jedne operacije krivulje; više njih spojite naredbom Složena krivulja.</translation>
+    </message>
+    <message>
+        <source>Pick sketch curves or a curve feature&apos;s curve, not both.</source>
+        <translation>Odaberite krivulje skice ili krivulju operacije krivulje, ne oboje.</translation>
+    </message>
+    <message>
+        <source>The way the surface goes: a straight edge, an axis, a sketch line or a plane&apos;s normal</source>
+        <translation>Smjer kojim ide površina: ravan brid, os, linija skice ili normala ravnine</translation>
+    </message>
+    <message>
+        <source>Pick a straight edge, an axis, a sketch line or a plane: the surface goes along it.</source>
+        <translation>Odaberite ravan brid, os, liniju skice ili ravninu: površina ide duž nje.</translation>
+    </message>
+    <message>
+        <source>The picked item gives no direction: pick a straight edge, an axis, a sketch line or a plane.</source>
+        <translation>Odabrana stavka ne daje smjer: odaberite ravan brid, os, liniju skice ili ravninu.</translation>
+    </message>
+    <message>
+        <source>Select what to extrude the curve feature&apos;s curve along: a straight edge, an axis, a sketch line or a plane.</source>
+        <translation>Odaberite duž čega se izvlači krivulja operacije krivulje: ravan brid, os, liniju skice ili ravninu.</translation>
+    </message>
+    <message>
+        <source>Sections in order: sketch curves, curve features, edge chains, profiles, faces; points first or last</source>
+        <translation>Presjeci redom: krivulje skice, operacije krivulja, nizovi bridova, profili, plohe; točke na početku ili na kraju</translation>
+    </message>
+    <message>
+        <source>Select sketch curves and edges as sections, or profiles and faces; not both kinds. A point can be first or last with either.</source>
+        <translation>Odaberite krivulje skice i bridove kao presjeke ili profile i plohe, ali ne obje vrste. Točka može biti prva ili zadnja u oba slučaja.</translation>
+    </message>
+    <message>
+        <source>Extends a face, sketch curves or a curve on the surface so that they cut across it</source>
+        <translation>Produljuje plohu, krivulje skice ili krivulju na površini tako da je presijecaju</translation>
+    </message>
+    <message>
+        <source>Pick a curve of Curves One Way or Crossing Curves in each Own Continuity row.</source>
+        <translation>Odaberite krivulju iz Krivulje u jednom smjeru ili Poprečne krivulje u svakom retku Vlastiti kontinuitet.</translation>
+    </message>
+    <message>
+        <source>Give each curve its own continuity in one row only.</source>
+        <translation>Svakoj krivulji zadajte vlastiti kontinuitet samo u jednom retku.</translation>
+    </message>
+    <message>
+        <source>Pick a face beside the edge, of the edge&apos;s body.</source>
+        <translation>Odaberite plohu pokraj brida, iz tijela tog brida.</translation>
+    </message>
+    <message>
+        <source>Pick the face that the curve meets.</source>
+        <translation>Odaberite plohu s kojom se krivulja susreće.</translation>
+    </message>
+    <message>
+        <source>Fill a Loop: a face inside a closed loop. Network: through curves and curves crossing them</source>
+        <translation>Ispuni petlju: ploha unutar zatvorene petlje. Mreža krivulja: kroz krivulje i krivulje koje ih sijeku</translation>
+    </message>
+    <message>
+        <source>Sketch curves round the loop, 3D sketches too, or whole curve features such as blend curves</source>
+        <translation>Krivulje skice oko petlje, također 3D skice, ili cijele značajke krivulja poput prijelaznih krivulja</translation>
+    </message>
+    <message>
+        <source>Sketch curves or curve features inside the loop that the surface runs through, not bounding it</source>
+        <translation>Krivulje skice ili značajke krivulja unutar petlje kroz koje površina prolazi, a ne ograničuju je</translation>
+    </message>
+    <message>
+        <source>Edges round the loop, of one body or several, open edges of surface bodies too</source>
+        <translation>Bridovi oko petlje, jednog ili više tijela, i otvoreni bridovi plošnih tijela</translation>
+    </message>
+    <message>
+        <source>Faces of surface bodies: their open edges close the loop</source>
+        <translation>Plohe plošnih tijela: njihovi otvoreni bridovi zatvaraju petlju</translation>
+    </message>
+    <message>
+        <source>How the surface meets the faces beside the edges, unless Own Continuity gives a chain another</source>
+        <translation>Kako se ploha spaja s plohama uz bridove, osim ako Vlastiti kontinuitet lancu ne daje drugačije</translation>
+    </message>
+    <message>
+        <source>Own Continuity</source>
+        <translation>Vlastiti kontinuitet</translation>
+    </message>
+    <message>
+        <source>An edge or a face of the body whose chain this row is for</source>
+        <translation>Brid ili ploha tijela čiji se lanac odnosi na ovaj redak</translation>
+    </message>
+    <message>
+        <source>How the surface meets the faces beside this chain</source>
+        <translation>Kako se ploha spaja s plohama uz ovaj lanac</translation>
+    </message>
+    <message>
+        <source>Add Chain</source>
+        <translation>Dodaj lanac</translation>
+    </message>
+    <message>
+        <source>Chain %1</source>
+        <translation>Lanac %1</translation>
+    </message>
+    <message>
+        <source>Chains of edges that meet the surface otherwise than Edge Continuity says</source>
+        <translation>Lanci bridova koji se spajaju s plohom drugačije nego što kaže Kontinuitet na bridovima</translation>
+    </message>
+    <message>
+        <source>Curve</source>
+        <translation>Krivulja</translation>
+    </message>
+    <message>
+        <source>The first or the last of Curves One Way or of Crossing Curves</source>
+        <translation>Prva ili posljednja od Krivulje u jednom smjeru ili od Poprečne krivulje</translation>
+    </message>
+    <message>
+        <source>The face the curve meets: beside an edge, or along a sketch curve or curve feature</source>
+        <translation>Ploha s kojom se krivulja susreće: pokraj brida ili uz krivulju skice ili operaciju krivulje</translation>
+    </message>
+    <message>
+        <source>How the surface meets the face along this curve</source>
+        <translation>Kako se površina susreće s plohom duž ove krivulje</translation>
+    </message>
+    <message>
+        <source>Add Curve</source>
+        <translation>Dodaj krivulju</translation>
+    </message>
+    <message>
+        <source>Curve %1</source>
+        <translation>Krivulja %1</translation>
+    </message>
+    <message>
+        <source>Outer curves that meet a face tangent or with curvature</source>
+        <translation>Vanjske krivulje koje se susreću s plohom tangencijalno ili sa zakrivljenošću</translation>
     </message>
     <message>
         <source>Select two curves or more one way.</source>
@@ -25801,6 +30292,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Za bridove između dviju ploha: ploha koju usklađena površina nastavlja</translation>
     </message>
     <message>
+        <source>How the rebuilt face meets the target at its edges</source>
+        <translation>Kako obnovljena ploha dodiruje cilj na svojim bridovima</translation>
+    </message>
+    <message>
         <source>Select the face to match.</source>
         <translation>Odaberite plohu koju treba uskladiti.</translation>
     </message>
@@ -25837,6 +30332,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Broj iteracija</translation>
     </message>
     <message>
+        <source>How many smoothing steps are run one after another</source>
+        <translation>Koliko se koraka zagladivanja izvodi jedan za drugim</translation>
+    </message>
+    <message>
         <source>Keep Tangents at Edges</source>
         <translation>Zadrži tangente na bridovima</translation>
     </message>
@@ -25865,8 +30364,8 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Provlači profile duž putanje uz neobveznu krivulju ili površinu vodilicu</translation>
     </message>
     <message>
-        <source>Profiles of one sketch, or sketch curves that close, of one sketch or several</source>
-        <translation>Profili jedne skice ili krivulje iz jedne ili više skica koje tvore zatvoreni obris</translation>
+        <source>Profiles of one sketch, or sketch curves that close; points at the path&apos;s ends make tips</source>
+        <translation>Profili jedne skice ili krivulje skice koje se zatvaraju; točke na krajevima putanje čine vrhove</translation>
     </message>
     <message>
         <source>Guide Rail</source>
@@ -25921,6 +30420,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Obrni smjer putanje</translation>
     </message>
     <message>
+        <source>Select a profile beside the points: a point is a profile only at an end of the path.</source>
+        <translation>Odaberite profil uz točke: točka je profil samo na kraju putanje.</translation>
+    </message>
+    <message>
         <source>End Condition</source>
         <translation>Krajnji uvjet</translation>
     </message>
@@ -25933,8 +30436,8 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Kako prijelaz izlazi iz presjeka: slobodno, u zadanom smjeru, tangencijalno, glatko, okomito ili sa šiljkom</translation>
     </message>
     <message>
-        <source>The face the section lies on, to leave at right angles; none: the section&apos;s own face or plane</source>
-        <translation>Ploha iz koje prijelaz izlazi pod pravim kutom. Ako nije odabrana, koristi se pripadna ploha ili ravnina presjeka</translation>
+        <source>The face to leave at right angles or to continue; none: the section&apos;s own face</source>
+        <translation>Ploha koju treba ostaviti pod pravim kutom ili nastaviti; nijedna: vlastita ploha presjeka</translation>
     </message>
     <message>
         <source>Takeoff Angle</source>
@@ -25951,6 +30454,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>How far the takeoff reaches: 1 leaves at about the pace the sections are apart (0 to 10)</source>
         <translation>Doseg uvjeta na izlazu: 1 približno odgovara razmaku presjeka (od 0 do 10)</translation>
+    </message>
+    <message>
+        <source>A closed loft takes no start or end condition: choose Free, or clear Closed.</source>
+        <translation>Zatvoreni prijelaz ne prihvaća početni ni završni uvjet: odaberite Slobodno ili isključite Zatvoreno.</translation>
+    </message>
+    <message>
+        <source>A ruled loft takes no start or end condition: choose Free, or clear Ruled.</source>
+        <translation>Pravčasti prijelaz ne prihvaća početni ni završni uvjet: odaberite Slobodno ili isključite Pravčasto.</translation>
     </message>
     <message>
         <source>Loft</source>
@@ -26137,6 +30648,94 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Broj okretaja, može biti i necijeli</translation>
     </message>
     <message>
+        <source>Along the path alone, or also turned by a guide rail or by the faces the path lies on</source>
+        <translation>Samo duž putanje ili zakrenuto i vodilicom ili plohama na kojima putanja leži</translation>
+    </message>
+    <message>
+        <source>Perpendicular: the profile keeps its angle to the path. Parallel: it keeps its direction</source>
+        <translation>Okomito: profil zadržava svoj kut prema putanji. Paralelno: zadržava svoj smjer</translation>
+    </message>
+    <message>
+        <source>Positive widens the profile as it goes along the path; negative narrows it</source>
+        <translation>Pozitivno proširuje profil dok ide duž putanje; negativno ga sužava</translation>
+    </message>
+    <message>
+        <source>How far the profile turns about the path over the swept length</source>
+        <translation>Koliko se profil zakreće oko putanje preko provučene duljine</translation>
+    </message>
+    <message>
+        <source>How the rail sizes the profile: Scale evenly, Stretch only toward the rail, or None</source>
+        <translation>Kako vodilica određuje veličinu profila: Skaliraj ravnomjerno, Rastegni samo prema vodilici ili Nema</translation>
+    </message>
+    <message>
+        <source>None, Rails the sections follow, or a Centerline the loft runs along</source>
+        <translation>Nema, Vodilice koje presjeci slijede ili Središnjica duž koje prijelaz ide</translation>
+    </message>
+    <message>
+        <source>Symmetric: the wall centered on the curves; Side 1 or Side 2: all of it on that side</source>
+        <translation>Simetrično: stijenka centrirana na krivuljama; Strana 1 ili Strana 2: cijela na toj strani</translation>
+    </message>
+    <message>
+        <source>How thick the wall is, across its curves</source>
+        <translation>Debljina stijenke, poprijeko na njezine krivulje</translation>
+    </message>
+    <message>
+        <source>To Next: the wall grows up to the faces it reaches. Depth: as far as Depth</source>
+        <translation>Do sljedećeg: stijenka raste do ploha koje dosegne. Dubina: do iznosa Dubine</translation>
+    </message>
+    <message>
+        <source>How far the wall grows from its curves</source>
+        <translation>Koliko stijenka raste od svojih krivulja</translation>
+    </message>
+    <message>
+        <source>Which two of revolutions, height and pitch size the coil; Spiral: a flat spiral</source>
+        <translation>Koja dva od okretaja, visine i koraka određuju oprugu; Spirala: ravna spirala</translation>
+    </message>
+    <message>
+        <source>The coil&apos;s diameter; Section Position puts the section inside, on or outside it</source>
+        <translation>Promjer opruge; Položaj presjeka postavlja presjek unutar njega, na njega ili izvan njega</translation>
+    </message>
+    <message>
+        <source>Which way the coil winds about its axis</source>
+        <translation>U kojem se smjeru opruga namata oko svoje osi</translation>
+    </message>
+    <message>
+        <source>How high the coil rises along its axis, at the section&apos;s center</source>
+        <translation>Koliko se visoko opruga izdiže duž svoje osi, u središtu presjeka</translation>
+    </message>
+    <message>
+        <source>How far the coil rises per turn; a spiral: how much its radius grows per turn</source>
+        <translation>Koliko se opruga izdiže po okretu; spirala: koliko joj polumjer naraste po okretu</translation>
+    </message>
+    <message>
+        <source>The coil&apos;s cross section: a circle, a square, or a triangle with a corner pointing out or in</source>
+        <translation>Poprečni presjek opruge: kružnica, kvadrat ili trokut s kutom usmjerenim prema van ili prema unutra</translation>
+    </message>
+    <message>
+        <source>Where the section lies against Diameter: inside it, centered on it or outside it</source>
+        <translation>Gdje presjek leži u odnosu na Promjer: unutar njega, centriran na njemu ili izvan njega</translation>
+    </message>
+    <message>
+        <source>The circle&apos;s diameter, the square&apos;s side or the triangle&apos;s height</source>
+        <translation>Promjer kružnice, stranica kvadrata ili visina trokuta</translation>
+    </message>
+    <message>
+        <source>The pipe&apos;s cross section, square to the path at its start</source>
+        <translation>Poprečni presjek cijevi, okomito na putanju na njezinu početku</translation>
+    </message>
+    <message>
+        <source>A tube with a wall of Section Thickness; off: a solid bar</source>
+        <translation>Cijev sa stijenkom Debljine presjeka; isključeno: puna šipka</translation>
+    </message>
+    <message>
+        <source>How thick the hollow pipe&apos;s wall is, inward from the outside</source>
+        <translation>Debljina stijenke šuplje cijevi, od vanjske strane prema unutra</translation>
+    </message>
+    <message>
+        <source>Which two of revolutions, height and pitch you give; the third follows</source>
+        <translation>Koja dva od okretaja, visine i koraka zadajete; treće slijedi</translation>
+    </message>
+    <message>
         <source>The rise per turn</source>
         <translation>Uspon po okretaju</translation>
     </message>
@@ -26167,6 +30766,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Turns sketch profiles about an axis while they rise along it, as a screw moves</source>
         <translation>Zakreće profile skice oko osi dok se podižu duž nje, poput vijka</translation>
+    </message>
+    <message>
+        <source>The sketch profiles that turn about the axis as they rise along it</source>
+        <translation>Profili skice koji se zakreću oko osi dok se izdižu duž nje</translation>
     </message>
     <message>
         <source>How far the profiles rise along the axis</source>
@@ -26211,6 +30814,46 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Select one plane by itself, or faces and bodies.</source>
         <translation>Odaberite samo jednu ravninu ili odaberite plohe i tijela.</translation>
+    </message>
+    <message>
+        <source>Projected Curve</source>
+        <translation>Projicirana krivulja</translation>
+    </message>
+    <message>
+        <source>A 3D curve where a sketch&apos;s curves fall onto faces, projected along a direction</source>
+        <translation>3D krivulja u kojoj krivulje skice padaju na plohe, projicirane duž smjera</translation>
+    </message>
+    <message>
+        <source>Curves of one sketch or 3D sketch, joined end to end</source>
+        <translation>Krivulje jedne skice ili 3D skice, spojene od kraja do kraja</translation>
+    </message>
+    <message>
+        <source>The faces or bodies the curves are projected onto</source>
+        <translation>Plohe ili tijela na koje se krivulje projiciraju</translation>
+    </message>
+    <message>
+        <source>An axis, a straight edge, a sketch line or a plane&apos;s normal; none: the sketch&apos;s normal</source>
+        <translation>Os, ravni brid, linija skice ili normala ravnine; ništa: normala skice</translation>
+    </message>
+    <message>
+        <source>Both Sides</source>
+        <translation>Obje strane</translation>
+    </message>
+    <message>
+        <source>Project both ways along the direction</source>
+        <translation>Projiciraj u oba smjera duž smjera</translation>
+    </message>
+    <message>
+        <source>Project against the direction</source>
+        <translation>Projiciraj suprotno od smjera</translation>
+    </message>
+    <message>
+        <source>Select the sketch curves to project.</source>
+        <translation>Odaberite krivulje skice za projiciranje.</translation>
+    </message>
+    <message>
+        <source>Select the faces or bodies to project onto.</source>
+        <translation>Odaberite plohe ili tijela na koje se projicira.</translation>
     </message>
     <message>
         <source>Helix Curve</source>
@@ -26293,8 +30936,8 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>3D krivulja koja glatko spaja krajeve dviju krivulja ili bridova</translation>
     </message>
     <message>
-        <source>A sketch curve or a model edge, picked near the end to join</source>
-        <translation>Krivulja skice ili brid modela odabran blizu kraja za spajanje</translation>
+        <source>A sketch curve, a model edge or a curve feature, picked near the end to join</source>
+        <translation>Krivulja skice, brid modela ili krivuljna značajka, odabrana blizu kraja koji se spaja</translation>
     </message>
     <message>
         <source>Continuity 1</source>
@@ -26353,28 +30996,80 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Unesite formulu %1(t).</translation>
     </message>
     <message>
+        <source>Pick the curve, edge or point the start meets.</source>
+        <translation>Odaberite krivulju, rub ili točku koju početak susreće.</translation>
+    </message>
+    <message>
+        <source>Pick the curve, edge or point the end meets.</source>
+        <translation>Odaberite krivulju, rub ili točku koju kraj susreće.</translation>
+    </message>
+    <message>
+        <source>A point has no direction: pick a curve or an edge for a Tangent or Curvature start.</source>
+        <translation>Točka nema smjer: odaberite krivulju ili rub za tangencijalni početak ili početak sa zakrivljenošću.</translation>
+    </message>
+    <message>
+        <source>A point has no direction: pick a curve or an edge for a Tangent or Curvature end.</source>
+        <translation>Točka nema smjer: odaberite krivulju ili rub za tangencijalni kraj ili kraj sa zakrivljenošću.</translation>
+    </message>
+    <message>
         <source>Curve on Face</source>
         <translation>Krivulja na plohi</translation>
     </message>
     <message>
-        <source>A free curve through points picked on a face, lying on the face</source>
-        <translation>Slobodna krivulja kroz odabrane točke na plohi, koja leži na toj plohi</translation>
+        <source>A free curve on one face or several that meet, through points picked on them</source>
+        <translation>Slobodna krivulja na jednoj plohi ili na više ploha koje se dodiruju, kroz točke odabrane na njima</translation>
     </message>
     <message>
-        <source>The face the curve lies on, and the points it runs through, clicked on it</source>
-        <translation>Ploha na kojoj leži krivulja i točke kroz koje prolazi, odabrane klikom na plohu</translation>
+        <source>One face, or several of one body meeting at edges, the curve lies on; click its points on them</source>
+        <translation>Jedna ploha ili više ploha jednog tijela koje se dodiruju po bridovima, na kojima leži krivulja; kliknite njezine točke na njima</translation>
     </message>
-    <message numerus="yes">
-        <source>1 face, %n point(s)</source>
-        <translation>
-            <numerusform>1 ploha, %n točka</numerusform>
-            <numerusform>1 ploha, %n točke</numerusform>
-            <numerusform>1 ploha, %n točaka</numerusform>
-        </translation>
+    <message>
+        <source>How the start meets another curve: at its end, along it, or with its curvature too</source>
+        <translation>Kako početak susreće drugu krivulju: na njezinu kraju, duž nje ili i s njezinom zakrivljenošću</translation>
+    </message>
+    <message>
+        <source>How the end meets another curve: at its end, along it, or with its curvature too</source>
+        <translation>Kako kraj susreće drugu krivulju: na njezinu kraju, duž nje ili i s njezinom zakrivljenošću</translation>
+    </message>
+    <message>
+        <source>Start Target</source>
+        <translation>Cilj početka</translation>
+    </message>
+    <message>
+        <source>End Target</source>
+        <translation>Cilj kraja</translation>
+    </message>
+    <message>
+        <source>The curve or edge the start meets at its nearer end, or a point it lies on</source>
+        <translation>Krivulja ili rub koje početak susreće na njihovu bližem kraju ili točka na kojoj leži</translation>
+    </message>
+    <message>
+        <source>The curve or edge the end meets at its nearer end, or a point it lies on</source>
+        <translation>Krivulja ili rub koje kraj susreće na njihovu bližem kraju ili točka na kojoj leži</translation>
+    </message>
+    <message>
+        <source>Flip Start</source>
+        <translation>Okreni početak</translation>
+    </message>
+    <message>
+        <source>Flip End</source>
+        <translation>Okreni kraj</translation>
+    </message>
+    <message>
+        <source>Leave the other curve the other way at the start</source>
+        <translation>Napusti drugu krivulju u suprotnom smjeru na početku</translation>
+    </message>
+    <message>
+        <source>Arrive the other way at the end</source>
+        <translation>Stigni iz suprotnog smjera na kraju</translation>
     </message>
     <message>
         <source>Click the face at two points or more where the curve runs.</source>
         <translation>Kliknite plohu u najmanje dvije točke kroz koje prolazi krivulja.</translation>
+    </message>
+    <message>
+        <source>Pick faces of one body: the curve lies on faces that meet at edges.</source>
+        <translation>Odaberite plohe jednog tijela: krivulja leži na plohama koje se dodiruju po bridovima.</translation>
     </message>
     <message>
         <source>Offset Curve</source>
@@ -26702,6 +31397,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Slika za precrtavanje. Klikom na drugu sliku u prikazu odabire se ta slika</translation>
     </message>
     <message>
+        <source>Whole Image: all; Region: an area; Magnetic: an edge by clicks; Brush Corridor: a brushed edge</source>
+        <translation>Cijela slika: sve; Područje: površina; Magnetski: rub klikovima; Koridor kista: rub nacrtan kistom</translation>
+    </message>
+    <message>
         <source>Box: drag over the part to trace. Paint: brush over it</source>
         <translation>Okvir: povucite preko dijela za precrtavanje. Kist: prijeđite kistom preko njega</translation>
     </message>
@@ -26808,6 +31507,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>A fillet, groove, spot or stake weld between two parts, its bead in the model</source>
         <translation>Kutni, žlijebni, točkasti ili utisni zavar između dvaju dijelova, s tragom zavara u modelu</translation>
+    </message>
+    <message>
+        <source>Fillet: in the corner. Groove: a butt joint&apos;s V. Spot: nuggets on a lap. Stake: through the other</source>
+        <translation>Zaobljenje: u kutu. Žlijebni: V sučeljenog spoja. Točkasti: točke na preklopu. Probojni: kroz drugi dio</translation>
     </message>
     <message>
         <source>The part whose edges are welded: a member&apos;s end, a plate&apos;s edge</source>
@@ -26922,6 +31625,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Promjer moždanika</translation>
     </message>
     <message>
+        <source>Each round dowel&apos;s diameter, and its holes&apos; in both parts</source>
+        <translation>Promjer svakog okruglog tipla i njegovih rupa u oba dijela</translation>
+    </message>
+    <message>
         <source>Fingers</source>
         <translation>Zupci</translation>
     </message>
@@ -26978,8 +31685,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>List pile glodalice za lamele, koji određuje zakrivljenost lamele</translation>
     </message>
     <message>
+        <source>The wide bore for the screw&apos;s head, out of the part&apos;s side</source>
+        <translation>Široki provrt za glavu vijka, sa strane dijela</translation>
+    </message>
+    <message>
         <source>Pilot Diameter</source>
         <translation>Promjer vodećeg provrta</translation>
+    </message>
+    <message>
+        <source>The narrow hole for the screw, from the end face on into the other part</source>
+        <translation>Uski provrt za vijak, od čelne plohe u drugi dio</translation>
     </message>
     <message>
         <source>Pilot Length</source>
@@ -27012,6 +31727,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>A woodworking joint between two parts, both cut to fit</source>
         <translation>Stolarski spoj između dva dijela, oba izrezana tako da pristaju</translation>
+    </message>
+    <message>
+        <source>The kind of joint between the two parts; the rows below change with it</source>
+        <translation>Vrsta spoja između dvaju dijelova; donji redci mijenjaju se s njom</translation>
     </message>
     <message>
         <source>Side Face</source>
@@ -27138,6 +31857,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Presjek</translation>
     </message>
     <message>
+        <source>Auxiliary View</source>
+        <translation>Pomoćni prikaz</translation>
+    </message>
+    <message>
         <source>Detail View</source>
         <translation>Detaljni pogled</translation>
     </message>
@@ -27170,6 +31893,126 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Filtriraj po nazivu</translation>
     </message>
     <message>
+        <source>The sheet&apos;s title, else the property Title, else the design&apos;s name</source>
+        <translation>Naslov lista, inače svojstvo Naslov, inače naziv modela</translation>
+    </message>
+    <message>
+        <source>The design&apos;s or the component&apos;s name</source>
+        <translation>Naziv modela ili komponente</translation>
+    </message>
+    <message>
+        <source>The drawing&apos;s name</source>
+        <translation>Naziv crteža</translation>
+    </message>
+    <message>
+        <source>The sheet&apos;s drawing number, else the part number</source>
+        <translation>Broj crteža lista, inače broj dijela</translation>
+    </message>
+    <message>
+        <source>The property Part number</source>
+        <translation>Svojstvo Broj dijela</translation>
+    </message>
+    <message>
+        <source>The property Description, else the design&apos;s comments</source>
+        <translation>Svojstvo Opis, inače komentari modela</translation>
+    </message>
+    <message>
+        <source>The sheet&apos;s Drawn By, else the property Author</source>
+        <translation>Nacrtao/la lista, inače svojstvo Autor</translation>
+    </message>
+    <message>
+        <source>The sheet&apos;s date, else today&apos;s</source>
+        <translation>Datum lista, inače današnji</translation>
+    </message>
+    <message>
+        <source>The sheet&apos;s scale</source>
+        <translation>Mjerilo lista</translation>
+    </message>
+    <message>
+        <source>The sheet and the number of sheets, such as 1/2</source>
+        <translation>List i broj listova, na primjer 1/2</translation>
+    </message>
+    <message>
+        <source>The sheet&apos;s number</source>
+        <translation>Broj lista</translation>
+    </message>
+    <message>
+        <source>The number of sheets</source>
+        <translation>Broj listova</translation>
+    </message>
+    <message>
+        <source>The sheet&apos;s size</source>
+        <translation>Veličina lista</translation>
+    </message>
+    <message>
+        <source>The unit of the sheet&apos;s dimensions</source>
+        <translation>Jedinica dimenzija lista</translation>
+    </message>
+    <message>
+        <source>The projection method</source>
+        <translation>Metoda projekcije</translation>
+    </message>
+    <message>
+        <source>The latest revision&apos;s letter</source>
+        <translation>Slovo posljednje revizije</translation>
+    </message>
+    <message>
+        <source>The release of the version history the design is</source>
+        <translation>Izdanje iz povijesti verzija u kojem se model nalazi</translation>
+    </message>
+    <message>
+        <source>The property Material, else the bodies&apos; materials</source>
+        <translation>Svojstvo Materijal, inače materijali tijela</translation>
+    </message>
+    <message>
+        <source>The property Mass, else the bodies&apos; mass</source>
+        <translation>Svojstvo Masa, inače masa tijela</translation>
+    </message>
+    <message>
+        <source>The template&apos;s own property, filled in per sheet</source>
+        <translation>Vlastito svojstvo predloška, ispunjeno za svaki list</translation>
+    </message>
+    <message>
+        <source>The mass, with the components below it</source>
+        <translation>Masa zajedno s podređenim komponentama</translation>
+    </message>
+    <message>
+        <source>The volume, with the components below it</source>
+        <translation>Obujam zajedno s podređenim komponentama</translation>
+    </message>
+    <message>
+        <source>The surface area, with the components below it</source>
+        <translation>Oplošje zajedno s podređenim komponentama</translation>
+    </message>
+    <message>
+        <source>A sheet metal component&apos;s thickness</source>
+        <translation>Debljina komponente od lima</translation>
+    </message>
+    <message>
+        <source>A library or BUILD part&apos;s length</source>
+        <translation>Duljina komponente iz biblioteke ili s kartice Izrada</translation>
+    </message>
+    <message>
+        <source>What kind of component it is</source>
+        <translation>Vrsta komponente</translation>
+    </message>
+    <message>
+        <source>The property Description</source>
+        <translation>Svojstvo Opis</translation>
+    </message>
+    <message>
+        <source>Insert Property</source>
+        <translation>Umetni svojstvo</translation>
+    </message>
+    <message>
+        <source>Shows</source>
+        <translation>Prikazuje</translation>
+    </message>
+    <message>
+        <source>Any other name in braces shows the component&apos;s property of that name.</source>
+        <translation>Svaki drugi naziv u vitičastim zagradama prikazuje svojstvo komponente s tim nazivom.</translation>
+    </message>
+    <message>
         <source>User parameter</source>
         <translation>Korisnički parametar</translation>
     </message>
@@ -27184,6 +32027,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Insert</source>
         <translation>Umetni</translation>
+    </message>
+    <message>
+        <source>Insert Pr&amp;operty…</source>
+        <translation>Umetni sv&amp;ojstvo…</translation>
     </message>
     <message>
         <source>This design has no parameter %1: the sheet shows its reference as written.</source>
@@ -27914,6 +32761,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Jedinica za %1:</translation>
     </message>
     <message>
+        <source>&amp;Move to origin</source>
+        <translation>P&amp;omakni u ishodište</translation>
+    </message>
+    <message>
+        <source>Moves the mesh so its middle is at the origin and its bottom on the XY plane</source>
+        <translation>Pomiče mrežu tako da joj je sredina u ishodištu, a dno na ravnini XY</translation>
+    </message>
+    <message>
         <source>&amp;Convert to solid</source>
         <translation>&amp;Pretvori u puno tijelo</translation>
     </message>
@@ -27938,6 +32793,22 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Umetnuti %1 kao poveznicu koja prati datoteku ili kao kopiju koju možete urediti ovdje?</translation>
     </message>
     <message>
+        <source>%1 is linked in one of its presets.</source>
+        <translation>%1 je povezan u jednoj od svojih unaprijed zadanih postavki.</translation>
+    </message>
+    <message>
+        <source>%1 is linked in one of its configuration rows.</source>
+        <translation>%1 je povezan u jednom od redaka svoje konfiguracije.</translation>
+    </message>
+    <message>
+        <source>The copy of %1 in the project is linked in one of its presets. Changes to the copy come in with Update Link.</source>
+        <translation>Kopija datoteke %1 u projektu povezana je u jednoj od svojih zadanih postavki. Promjene kopije preuzimaju se naredbom Ažuriraj vezu.</translation>
+    </message>
+    <message>
+        <source>The copy of %1 in the project is linked in one of its configuration rows. Changes to the copy come in with Update Link.</source>
+        <translation>Kopija datoteke %1 u projektu povezana je u jednom od svojih konfiguracijskih redaka. Promjene kopije preuzimaju se naredbom Ažuriraj vezu.</translation>
+    </message>
+    <message>
         <source>&amp;Linked</source>
         <translation>&amp;Povezano</translation>
     </message>
@@ -27958,12 +32829,16 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Vidljiva tijela modela ili skice i konstrukcijska geometrija ako model nema tijela</translation>
     </message>
     <message>
-        <source>Only the occurrences and bodies you tick</source>
-        <translation>Samo pojavljivanja i tijela koja označite</translation>
+        <source>Only the occurrences and bodies you tick, linked or copied with their features</source>
+        <translation>Samo instance i tijela koje označite, povezana ili kopirana sa svojim operacijama</translation>
     </message>
     <message>
         <source>The design and its history become a component of this design</source>
         <translation>Model i njegova povijest postaju sastavnica ovog modela</translation>
+    </message>
+    <message>
+        <source>What comes in:</source>
+        <translation>Što se umeće:</translation>
     </message>
     <message>
         <source>The preset the design is linked in</source>
@@ -27980,6 +32855,26 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Configuration &amp;row:</source>
         <translation>&amp;Redak konfiguracije:</translation>
+    </message>
+    <message numerus="yes">
+        <source>Insert these %n designs linked, so that they follow their files, or as copies that can be edited here?</source>
+        <translation>
+            <numerusform>Umetnuti ovaj %n model povezano, tako da prati svoju datoteku, ili kao kopiju koja se ovdje može uređivati?</numerusform>
+            <numerusform>Umetnuti ova %n modela povezano, tako da prate svoje datoteke, ili kao kopije koje se ovdje mogu uređivati?</numerusform>
+            <numerusform>Umetnuti ovih %n modela povezano, tako da prate svoje datoteke, ili kao kopije koje se ovdje mogu uređivati?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Each design comes in whole and follows its file</source>
+        <translation>Svaki model dolazi cijel i prati svoju datoteku</translation>
+    </message>
+    <message>
+        <source>Each design and its history become a component of this design</source>
+        <translation>Svaki model i njegova povijest postaju komponenta ovog modela</translation>
+    </message>
+    <message>
+        <source>To bring only chosen parts of a design, insert that design on its own.</source>
+        <translation>Da biste unijeli samo odabrane dijelove modela, umetnite taj model zasebno.</translation>
     </message>
     <message>
         <source>Hidden in the design: it brings no bodies while it is hidden</source>
@@ -28034,6 +32929,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Nijedan drugi redak konfiguracije ne mijenja označene dijelove.</translation>
     </message>
     <message>
+        <source>Reading the presets…</source>
+        <translation>Očitavanje unaprijed postavljenih vrijednosti…</translation>
+    </message>
+    <message>
+        <source>Reading the configuration rows…</source>
+        <translation>Očitavanje redaka konfiguracije…</translation>
+    </message>
+    <message>
         <source>%1 is outside this design&apos;s project, so a link to it is not followed: changes to the file will not come in.</source>
         <translation>%1 se nalazi izvan projekta ovog modela pa se veza ne prati. Promjene datoteke neće se prenijeti.</translation>
     </message>
@@ -28061,9 +32964,37 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <source>Insert as a &amp;Copy</source>
         <translation>Umetni kao &amp;kopiju</translation>
     </message>
+    <message numerus="yes">
+        <source>%n designs are outside this design&apos;s project, so links to them are not followed: changes to their files will not come in.</source>
+        <translation>
+            <numerusform>%n model je izvan projekta ovog modela, pa se veza na njega ne prati: promjene u njegovoj datoteci neće stići.</numerusform>
+            <numerusform>%n modela su izvan projekta ovog modela, pa se veze na njih ne prate: promjene u njihovim datotekama neće stići.</numerusform>
+            <numerusform>%n modela je izvan projekta ovog modela, pa se veze na njih ne prate: promjene u njihovim datotekama neće stići.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n designs are outside this design&apos;s folder, so links to them are not followed: changes to their files will not come in.</source>
+        <translation>
+            <numerusform>%n model je izvan mape ovog modela, pa se veza na njega ne prati: promjene u njegovoj datoteci neće stići.</numerusform>
+            <numerusform>%n modela su izvan mape ovog modela, pa se veze na njih ne prate: promjene u njihovim datotekama neće stići.</numerusform>
+            <numerusform>%n modela je izvan mape ovog modela, pa se veze na njih ne prate: promjene u njihovim datotekama neće stići.</numerusform>
+        </translation>
+    </message>
     <message>
-        <source>Link only the occurrences and bodies you tick of the copy</source>
-        <translation>Povezuje samo označena pojavljivanja i tijela iz kopije</translation>
+        <source>Copy them into the project&apos;s parts folder and link the copies, or insert them as copies that can be edited here.</source>
+        <translation>Kopiraj ih u mapu dijelova projekta i poveži kopije, ili ih umetni kao kopije koje se ovdje mogu uređivati.</translation>
+    </message>
+    <message>
+        <source>Copy them into the parts folder beside this design and link the copies, or insert them as copies that can be edited here.</source>
+        <translation>Kopiraj ih u mapu dijelova pokraj ovog modela i poveži kopije, ili ih umetni kao kopije koje se ovdje mogu uređivati.</translation>
+    </message>
+    <message>
+        <source>The copies in the project are linked and followed when the design opens</source>
+        <translation>Kopije u projektu su povezane i prate se pri otvaranju modela</translation>
+    </message>
+    <message>
+        <source>Insert as &amp;Copies</source>
+        <translation>Umetni kao &amp;kopije</translation>
     </message>
     <message>
         <source>Import STEP Assembly</source>
@@ -28182,6 +33113,42 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>Uvozi sklop s ovim odabirom i pamti ga</translation>
     </message>
     <message>
+        <source>%1 part files: %2 imported, %3 missing, %4 failed</source>
+        <translation>Datoteke dijelova: %1 (uvezeno %2, nedostaje %3, neuspjelo %4)</translation>
+    </message>
+    <message>
+        <source>%1 valid, %2 not valid, %3 not built</source>
+        <translation>Ispravno %1, neispravno %2, nije izrađeno %3</translation>
+    </message>
+    <message>
+        <source>The bodies only: the part&apos;s feature history was not read.</source>
+        <translation>Samo tijela: povijest operacija dijela nije pročitana.</translation>
+    </message>
+    <message>
+        <source>The bodies only: the part&apos;s feature history was not read: %1.</source>
+        <translation>Samo tijela: povijest operacija dijela nije pročitana: %1.</translation>
+    </message>
+    <message>
+        <source>%1 %2 of %3</source>
+        <translation>%1 %2 od %3</translation>
+    </message>
+    <message>
+        <source>The part&apos;s feature history came in, its replay giving the stored bodies.&lt;br&gt;Features read (translated of read): %1.</source>
+        <translation>Povijest operacija dijela je učitana, a njezinim ponovnim izvođenjem nastaju pohranjena tijela.&lt;br&gt;Pročitane operacije (prevedeno / pročitano): %1.</translation>
+    </message>
+    <message>
+        <source>The bodies only: the part&apos;s feature history is not used: %1.&lt;br&gt;Features read (translated of read): %2.</source>
+        <translation>Samo tijela: povijest operacija dijela ne koristi se: %1.&lt;br&gt;Pročitane operacije (prevedeno / pročitano): %2.</translation>
+    </message>
+    <message>
+        <source>&lt;br&gt;Not translated:</source>
+        <translation>&lt;br&gt;Nije prevedeno:</translation>
+    </message>
+    <message>
+        <source>&lt;br&gt;&amp;nbsp;&amp;nbsp;and %1 more not translated</source>
+        <translation>&lt;br&gt;&amp;nbsp;&amp;nbsp;i još %1 neprevedeno</translation>
+    </message>
+    <message>
         <source>%1 bodies, the shapes FreeCAD stored (the history was not imported).</source>
         <translation>Tijela (%1) u obliku koji je FreeCAD spremio (povijest nije uvezena).</translation>
     </message>
@@ -28238,6 +33205,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
         <translation>%1 (nema u MitCadovoj biblioteci pa tijela zadržavaju zadanu vrijednost)</translation>
     </message>
     <message>
+        <source>&lt;b&gt;%1&lt;/b&gt; (part, %2, configuration %3)&lt;br&gt;%4 bodies stored in the file: %5.&lt;br&gt;%6</source>
+        <translation>&lt;b&gt;%1&lt;/b&gt; (dio, %2, konfiguracija %3)&lt;br&gt;Tijela pohranjena u datoteci (%4): %5.&lt;br&gt;%6</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;%1&lt;/b&gt; (part, %2, configuration %3)&lt;br&gt;%4 bodies stored in the file, one base feature: %5.&lt;br&gt;%6</source>
+        <translation>&lt;b&gt;%1&lt;/b&gt; (dio, %2, konfiguracija %3)&lt;br&gt;Tijela pohranjena u datoteci (%4), jedna osnovna operacija: %5.&lt;br&gt;%6</translation>
+    </message>
+    <message>
         <source>none</source>
         <translation>nema</translation>
     </message>
@@ -28252,6 +33227,10 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>&lt;b&gt;%1&lt;/b&gt; (drawing %2)&lt;br&gt;%3 bodies (%4 solids, %5 meshes), %6 components.&lt;br&gt;Entities taken: %7.&lt;br&gt;Left out: %8.&lt;br&gt;Units: %9.</source>
         <translation>&lt;b&gt;%1&lt;/b&gt; (crtež %2)&lt;br&gt;Tijela: %3 (puna: %4, mreže: %5), sastavnice: %6.&lt;br&gt;Uvezeni elementi: %7.&lt;br&gt;Izostavljeno: %8.&lt;br&gt;Jedinice: %9.</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;%1&lt;/b&gt; (assembly, %2)&lt;br&gt;%3; %4 sub-assemblies, %5 occurrences placed.&lt;br&gt;Checked against the file: %6 of %7 parts&apos; bodies lie within the boxes it stores for them.&lt;br&gt;The parts&apos; bodies only: their feature history is not imported.</source>
+        <translation>&lt;b&gt;%1&lt;/b&gt; (sklop, %2)&lt;br&gt;%3; podsklopovi: %4, postavljene instance: %5.&lt;br&gt;Provjereno prema datoteci: tijela %6 od %7 dijelova leže unutar okvira koje datoteka za njih pohranjuje.&lt;br&gt;Samo tijela dijelova: njihova povijest operacija nije uvezena.</translation>
     </message>
     <message>
         <source>&lt;b&gt;%1&lt;/b&gt; (%2, view %3, from %4)&lt;br&gt;%5 products: %6.&lt;br&gt;%7 bodies, %8 features, %9 type shapes as components; %10 storey planes, %11 grid axes.&lt;br&gt;Checked against the file: %12 of %13 element volumes agree with its quantities.</source>
@@ -28868,6 +33847,14 @@ Provjerite internetsku vezu i ponovno otvorite vodič.</translation>
     <message>
         <source>Default design preset on the General page of Tools › Preferences asks again</source>
         <translation>Zadana vrsta modela na stranici Općenito pod Alati › Postavke ponovno prikazuje ovaj upit</translation>
+    </message>
+    <message>
+        <source>This project&apos;s design policy allows only these presets: %1.</source>
+        <translation>Pravila modela ovog projekta dopuštaju samo ove predloške postavki: %1.</translation>
+    </message>
+    <message>
+        <source>This project&apos;s design policy starts new designs as %1.</source>
+        <translation>Pravila modela ovog projekta pokreću nove modele kao %1.</translation>
     </message>
     <message>
         <source>Ask</source>
@@ -29945,6 +34932,22 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <source>Not read</source>
         <translation>Nije očitano</translation>
     </message>
+    <message numerus="yes">
+        <source>%n setting(s)</source>
+        <translation>
+            <numerusform>%n postavka</numerusform>
+            <numerusform>%n postavke</numerusform>
+            <numerusform>%n postavki</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n other setting(s)</source>
+        <translation>
+            <numerusform>%n druga postavka</numerusform>
+            <numerusform>%n druge postavke</numerusform>
+            <numerusform>%n drugih postavki</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Slicer settings (*.3mf *.json *.ini *.bbscfg *.bbsflmt *.zip *.orca_printer *.orca_filament);;All files (*)</source>
         <translation>Postavke programa za rezanje (*.3mf *.json *.ini *.bbscfg *.bbsflmt *.zip *.orca_printer *.orca_filament);;Sve datoteke (*)</translation>
@@ -30270,6 +35273,18 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Ažurira postojeću stavku preuzetim vrijednostima</translation>
     </message>
     <message>
+        <source>Update print settings only</source>
+        <translation>Ažuriraj samo postavke ispisa</translation>
+    </message>
+    <message>
+        <source>Preserves the material and its appearances</source>
+        <translation>Zadržava materijal i njegove izglede</translation>
+    </message>
+    <message>
+        <source>Not set</source>
+        <translation>Nije postavljeno</translation>
+    </message>
+    <message>
         <source>Row %1, column %2 (page %3 of %4)</source>
         <translation>Redak %1, stupac %2 (stranica %3 od %4)</translation>
     </message>
@@ -30312,6 +35327,30 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Could not start sheet %1 on %2.</source>
         <translation>Nije bilo moguće započeti ispis lista %1 na %2.</translation>
+    </message>
+    <message>
+        <source>The paper does not have the sheet&apos;s size: it would print at %1 of its size, not at the drawing&apos;s scale.</source>
+        <translation>Papir nema veličinu lista: ispis bi bio u %1 njegove veličine, a ne u mjerilu crteža.</translation>
+    </message>
+    <message numerus="yes">
+        <source>The paper does not have the size of %n sheet(s), which would print scaled, not at the drawing&apos;s scale.</source>
+        <translation>
+            <numerusform>Papir nema veličinu %n lista koji bi se ispisao u promijenjenom mjerilu, a ne u mjerilu crteža.</numerusform>
+            <numerusform>Papir nema veličinu %n lista koji bi se ispisali u promijenjenom mjerilu, a ne u mjerilu crteža.</numerusform>
+            <numerusform>Papir nema veličinu %n listova koji bi se ispisali u promijenjenom mjerilu, a ne u mjerilu crteža.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Page %1 at %2 of its size</source>
+        <translation>Stranica %1 u %2 svoje veličine</translation>
+    </message>
+    <message numerus="yes">
+        <source>and %n more page(s)</source>
+        <translation>
+            <numerusform>i još %n stranica</numerusform>
+            <numerusform>i još %n stranice</numerusform>
+            <numerusform>i još %n stranica</numerusform>
+        </translation>
     </message>
     <message>
         <source>Could not read %1.</source>
@@ -30618,12 +35657,28 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Konika: kliknite sjecište krajnjih tangenti.</translation>
     </message>
     <message>
-        <source>%1: click points; double-click or Enter finishes.</source>
-        <translation>%1: kliknite točke. Dvostruki klik ili Enter završava crtanje.</translation>
-    </message>
-    <message>
         <source>%1: click points, or drag to set a point&apos;s tangent; double-click or Enter finishes; click the first point to close.</source>
         <translation>%1: kliknite točke ili povucite za zadavanje tangente u točki. Dvostruki klik ili Enter završava crtanje. Klik na prvu točku zatvara krivulju.</translation>
+    </message>
+    <message>
+        <source>Degree</source>
+        <translation>Stupanj</translation>
+    </message>
+    <message>
+        <source>%1: click control points; double-click or Enter finishes (Tab: Degree).</source>
+        <translation>%1: kliknite kontrolne točke; dvostruki klik ili Enter završava (Tab: Stupanj).</translation>
+    </message>
+    <message>
+        <source>The degree is a whole number from 1 to 5; it stays %1.</source>
+        <translation>Stupanj je cijeli broj od 1 do 5; ostaje %1.</translation>
+    </message>
+    <message>
+        <source>With %1 points the spline is of degree %2: degree %3 needs at least %4 points.</source>
+        <translation>S %1 točaka splajn ima stupanj %2: stupanj %3 traži najmanje %4 točaka.</translation>
+    </message>
+    <message>
+        <source>%1: made of degree %2, as degree %3 needs at least %4 points</source>
+        <translation>%1: izrađen sa stupnjem %2, jer stupanj %3 traži najmanje %4 točaka</translation>
     </message>
     <message>
         <source>Point: click where it goes.</source>
@@ -30726,16 +35781,20 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Dalja tangenta</translation>
     </message>
     <message>
+        <source>Arc Length</source>
+        <translation>Duljina luka</translation>
+    </message>
+    <message>
+        <source>Arc Angle</source>
+        <translation>Kut luka</translation>
+    </message>
+    <message>
         <source>Driven</source>
         <translation>Izvedena kota</translation>
     </message>
     <message>
         <source>Driving</source>
         <translation>Upravljačka kota</translation>
-    </message>
-    <message>
-        <source>Sketch Dimension: pick a line, circle, arc or point, of the sketch or a body edge or vertex (projected onto the sketch plane), a sketch axis or the origin, or a Fit Point Spline&apos;s handle, then right-click for Driven.</source>
-        <translation>Kota skice: odaberite liniju, kružnicu, luk ili točku skice, brid ili vrh tijela (projicira se na ravninu skice), os ili ishodište skice, ili ručicu splajna kroz točke. Za izvedenu kotu kliknite desnom tipkom.</translation>
     </message>
     <message>
         <source>Sketch Dimension: pick another point or curve. Right-click: Driven.</source>
@@ -30838,12 +35897,48 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>odaberite liniju, kružnicu ili luk</translation>
     </message>
     <message>
+        <source>%1 added: the midpoints of the two curves coincide.</source>
+        <translation>Dodano %1: polovišta dviju krivulja podudaraju se.</translation>
+    </message>
+    <message>
+        <source>%1 added.</source>
+        <translation>%1 dodano.</translation>
+    </message>
+    <message>
+        <source>a point and a line or arc, or two lines or arcs</source>
+        <translation>točka i crta ili luk, ili dvije crte ili dva luka</translation>
+    </message>
+    <message>
         <source>two lines, a line and a circle, arc or spline, two circles or arcs, or a spline handle and a line or another handle</source>
         <translation>dvije dužine, dužina i kružnica, luk ili splajn, dvije kružnice ili luka, ili ručica splajna i dužina ili druga ručica</translation>
     </message>
     <message>
         <source>pick a curve</source>
         <translation>odaberite krivulju</translation>
+    </message>
+    <message>
+        <source>Sketch Dimension: pick a line, circle, arc or point, of the sketch or a body edge or vertex (projected onto the sketch plane), a sketch axis or the origin, a Fit Point Spline&apos;s handle or a control polygon segment, then right-click for Driven.</source>
+        <translation>Kota skice: odaberite liniju, kružnicu, luk ili točku skice ili brid ili vrh tijela (projiciran na ravninu skice), os skice ili ishodište, ručku splajna kroz točke ili segment kontrolnog poligona, a zatim desnim klikom odaberite Izvedena kota.</translation>
+    </message>
+    <message>
+        <source>it does not take a control polygon segment</source>
+        <translation>ne prihvaća segment kontrolnog poligona</translation>
+    </message>
+    <message>
+        <source>pick a line or a control polygon segment</source>
+        <translation>odaberite liniju ili segment kontrolnog poligona</translation>
+    </message>
+    <message>
+        <source>the point picked is an end of this curve: pick another curve</source>
+        <translation>odabrana točka je kraj ove krivulje: odaberite drugu krivulju</translation>
+    </message>
+    <message>
+        <source>pick the curve near that end</source>
+        <translation>odaberite krivulju blizu tog kraja</translation>
+    </message>
+    <message>
+        <source>the point is an end of the curve picked: pick an end of another curve</source>
+        <translation>točka je kraj odabrane krivulje: odaberite kraj druge krivulje</translation>
     </message>
     <message>
         <source>pick a second line</source>
@@ -30864,10 +35959,6 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>pick a line or an arc</source>
         <translation>odaberite liniju ili luk</translation>
-    </message>
-    <message>
-        <source>pick a point</source>
-        <translation>odaberite točku</translation>
     </message>
     <message>
         <source>pick a line to mirror about or a point as the center</source>
@@ -30922,10 +36013,6 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>linija ili ručica splajna, odnosno dvije točke ili dva polovišta</translation>
     </message>
     <message>
-        <source>a point and a line or arc</source>
-        <translation>točka i linija ili luk</translation>
-    </message>
-    <message>
         <source>a line to mirror about or a point as the center</source>
         <translation>linija zrcaljenja ili točka kao središte</translation>
     </message>
@@ -30948,6 +36035,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>two lines, or a spline handle and a line or another handle</source>
         <translation>dvije linije, odnosno ručica splajna i linija ili druga ručica</translation>
+    </message>
+    <message>
+        <source>two curves, or a curve&apos;s end point and a curve; pick each near the end where it should be tangent</source>
+        <translation>dvije krivulje ili krajnja točka krivulje i krivulja; svaku odaberite blizu kraja gdje treba biti tangentna</translation>
     </message>
     <message>
         <source>two curves; pick each near the end where it should be tangent</source>
@@ -31942,6 +37033,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Koder videa:</translation>
     </message>
     <message>
+        <source>Higher quality keeps more detail in a larger video file</source>
+        <translation>Viša kvaliteta zadržava više detalja u većoj video datoteci</translation>
+    </message>
+    <message>
+        <source>&amp;Quality:</source>
+        <translation>&amp;Kvaliteta:</translation>
+    </message>
+    <message>
         <source>Camera Turn</source>
         <translation>Zakretanje kamere</translation>
     </message>
@@ -32094,8 +37193,8 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Nema procesa za renderiranje uz MitCad</translation>
     </message>
     <message>
-        <source>Rendered frames use the render settings of Render Image</source>
-        <translation>Renderirane sličice koriste postavke naredbe Renderiraj sliku</translation>
+        <source>Rendered, or the view&apos;s style in a rendered view: rendered as Render Image does</source>
+        <translation>Renderirano, ili stil prikaza u renderiranom prikazu: renderirano kao što to radi Renderiraj sliku</translation>
     </message>
     <message>
         <source>St&amp;yle:</source>
@@ -32110,12 +37209,20 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Prati dijelove</translation>
     </message>
     <message>
-        <source>Follow the parts moves and zooms evenly from the first frame&apos;s fit to the last&apos;s</source>
-        <translation>Praćenje dijelova ravnomjerno pomiče i zumira prikaz od kadriranja prvog do kadriranja posljednjeg kadra</translation>
+        <source>Follow the parts keeps the moving parts in the frame</source>
+        <translation>Prati dijelove drži pomične dijelove u kadru</translation>
     </message>
     <message>
         <source>Framin&amp;g:</source>
         <translation>&amp;Kadriranje:</translation>
+    </message>
+    <message>
+        <source>&amp;Preview</source>
+        <translation>&amp;Pregled</translation>
+    </message>
+    <message>
+        <source>Plays the frames once in the 3D view in its visual style; Esc stops it</source>
+        <translation>Jednom reproducira kadrove u 3D prikazu u njegovu vizualnom stilu; Esc ga zaustavlja</translation>
     </message>
     <message>
         <source>Motion st&amp;udy:</source>
@@ -32148,6 +37255,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>&amp;Folder:</source>
         <translation>&amp;Mapa:</translation>
+    </message>
+    <message>
+        <source>Only a video has a quality: PNG frames keep every pixel</source>
+        <translation>Kvalitetu ima samo video: PNG kadrovi zadržavaju svaki piksel</translation>
+    </message>
+    <message>
+        <source>Stop &amp;Preview</source>
+        <translation>Zaustavi &amp;pregled</translation>
     </message>
     <message>
         <source>WebM video (*.webm)</source>
@@ -32218,8 +37333,20 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Animaciju nije moguće izvesti jer se projektu ovdje ne može zadati položaj.</translation>
     </message>
     <message>
+        <source>Could not preview the animation: the design cannot be posed here.</source>
+        <translation>Animaciju nije moguće pregledati jer se projektu ovdje ne može zadati položaj.</translation>
+    </message>
+    <message>
+        <source>Could not preview the animation at frame %1: %2</source>
+        <translation>Animaciju nije moguće pregledati zbog pogreške u kadru %1: %2</translation>
+    </message>
+    <message>
         <source>Could not export the animation at frame %1: %2</source>
         <translation>Animaciju nije moguće izvesti zbog pogreške u kadru %1: %2</translation>
+    </message>
+    <message>
+        <source>Framing the parts…</source>
+        <translation>Kadriranje dijelova…</translation>
     </message>
     <message>
         <source>Could not follow the parts: no body is shown.</source>
@@ -32569,6 +37696,346 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <source>Drag: the %1 follows in steps of the grid (Shift or Alt: freely).</source>
         <translation>Pri povlačenju %1 slijedi u koracima mreže (Shift ili Alt: slobodno).</translation>
     </message>
+    <message>
+        <source>Unified</source>
+        <translation>Objedinjeni</translation>
+    </message>
+    <message>
+        <source>Whitworth</source>
+        <translation>Whitworth</translation>
+    </message>
+    <message>
+        <source>Trapezoidal</source>
+        <translation>Trapezni</translation>
+    </message>
+    <message>
+        <source>ISO Metric</source>
+        <translation>Metrički ISO</translation>
+    </message>
+    <message>
+        <source>%1 TPI</source>
+        <translation>%1 TPI</translation>
+    </message>
+    <message>
+        <source>The standard whose profile and classes the size takes</source>
+        <translation>Norma čiji profil i razrede veličina preuzima</translation>
+    </message>
+    <message>
+        <source>The size&apos;s name, unique within its list, such as RMS 0.8 in - 36</source>
+        <translation>Naziv veličine, jedinstven unutar popisa, npr. RMS 0.8 in - 36</translation>
+    </message>
+    <message>
+        <source>threads per inch</source>
+        <translation>navoja po inču</translation>
+    </message>
+    <message>
+        <source>Measured Parameter</source>
+        <translation>Izmjereni parametar</translation>
+    </message>
+    <message>
+        <source>A value measured in the design, kept in a read-only parameter later features use</source>
+        <translation>Vrijednost izmjerena u dizajnu, pohranjena u parametru samo za čitanje koji koriste kasnije značajke</translation>
+    </message>
+    <message>
+        <source>What is measured: one pick, or several edges or faces for a total</source>
+        <translation>Što se mjeri: jedan odabir ili više bridova ili ploha za zbroj</translation>
+    </message>
+    <message>
+        <source>What the distance or the angle is measured to</source>
+        <translation>Prema čemu se mjeri udaljenost ili kut</translation>
+    </message>
+    <message>
+        <source>Which value of the picks the parameter keeps</source>
+        <translation>Koju vrijednost odabira parametar zadržava</translation>
+    </message>
+    <message>
+        <source>Pick what to measure</source>
+        <translation>Odaberite što mjeriti</translation>
+    </message>
+    <message>
+        <source>Pick what the distance or the angle is measured to</source>
+        <translation>Odaberite prema čemu se mjeri udaljenost ili kut</translation>
+    </message>
+    <message>
+        <source>Sketch curves, fixed planes and frames cannot be measured here</source>
+        <translation>Krivulje skice, fiksne ravnine i koordinatni sustavi ovdje se ne mogu mjeriti</translation>
+    </message>
+    <message>
+        <source>Make a measured parameter from a value of Measure</source>
+        <translation>Izradi izmjereni parametar iz vrijednosti Mjerenja</translation>
+    </message>
+    <message>
+        <source>Parameter %1, read-only</source>
+        <translation>Parametar %1, samo za čitanje</translation>
+    </message>
+    <message>
+        <source>Parameter %1 = %2, read-only</source>
+        <translation>Parametar %1 = %2, samo za čitanje</translation>
+    </message>
+    <message>
+        <source>Make Parameter</source>
+        <translation>Izradi parametar</translation>
+    </message>
+    <message>
+        <source>Type a name for the parameter.</source>
+        <translation>Upišite naziv parametra.</translation>
+    </message>
+    <message>
+        <source>Make Parameter…</source>
+        <translation>Izradi parametar…</translation>
+    </message>
+    <message>
+        <source>Fixed Plane tilts faces about a plane; Parting Line drafts them from edges of the body</source>
+        <translation>Fiksna ravnina naginje plohe oko ravnine; Linija razdvajanja im daje nagib od bridova tijela</translation>
+    </message>
+    <message>
+        <source>Knurl</source>
+        <translation>Narovašenje</translation>
+    </message>
+    <message>
+        <source>A knurled grip on the round side of a shaft: straight, diagonal or crossed</source>
+        <translation>Narovašena površina za hvatište na obloj strani vratila: ravna, dijagonalna ili ukrštena</translation>
+    </message>
+    <message>
+        <source>Round sides of shafts: cylindrical faces on the outside</source>
+        <translation>Obli dijelovi vratila: cilindrične plohe s vanjske strane</translation>
+    </message>
+    <message>
+        <source>The grooves along the axis, winding left or right, or both crossing</source>
+        <translation>Utori duž osi, uvijeni ulijevo ili udesno, ili oba ukrštena</translation>
+    </message>
+    <message>
+        <source>Across the grooves; the teeth are rounded to close round the face</source>
+        <translation>Poprijeko na utore; zubi se zaokružuju tako da se zatvore oko plohe</translation>
+    </message>
+    <message>
+        <source>Custom Pitch</source>
+        <translation>Prilagođeni korak</translation>
+    </message>
+    <message>
+        <source>A pitch outside the series, across the grooves</source>
+        <translation>Korak izvan serije, poprijeko na utore</translation>
+    </message>
+    <message>
+        <source>The knurl covers the whole face; cleared: a band of Length</source>
+        <translation>Narovašenje prekriva cijelu plohu; isključeno: pojas Duljine</translation>
+    </message>
+    <message>
+        <source>How long the knurled band is along the shaft&apos;s axis</source>
+        <translation>Duljina narovašenog pojasa duž osi vratila</translation>
+    </message>
+    <message>
+        <source>How far the band starts from the face&apos;s end chosen in Measured From</source>
+        <translation>Koliko daleko pojas počinje od kraja plohe odabranog u Mjereno od</translation>
+    </message>
+    <message>
+        <source>Measured From</source>
+        <translation>Mjereno od</translation>
+    </message>
+    <message>
+        <source>The end of the face the offset is measured from</source>
+        <translation>Kraj plohe od kojeg se mjeri odmak</translation>
+    </message>
+    <message>
+        <source>Profile %1 is a point the panel cannot pick.</source>
+        <translation>Profil %1 je točka koju ploča ne može odabrati.</translation>
+    </message>
+    <message>
+        <source>Section %1 is a point the panel cannot pick.</source>
+        <translation>Presjek %1 je točka koju ploča ne može odabrati.</translation>
+    </message>
+    <message>
+        <source>Profile %1 is a profile of curves the panel cannot show: its curves are chained differently or keep only portions of curves.</source>
+        <translation>Profil %1 je profil krivulja koji ploča ne može prikazati: njegove su krivulje drukčije povezane u lanac ili zadržavaju samo dijelove krivulja.</translation>
+    </message>
+    <message>
+        <source>Section %1 is a profile of curves, which the panel cannot show.</source>
+        <translation>Presjek %1 je profil krivulja, koji ploča ne može prikazati.</translation>
+    </message>
+    <message>
+        <source>Section %1 is a chain of edges the panel cannot show.</source>
+        <translation>Presjek %1 je lanac bridova koji ploča ne može prikazati.</translation>
+    </message>
+    <message>
+        <source>Section %1 holds sketch curves the panel cannot show.</source>
+        <translation>Presjek %1 sadrži krivulje skice koje ploča ne može prikazati.</translation>
+    </message>
+    <message>
+        <source>Profile %1 is an input the panel cannot show.</source>
+        <translation>Profil %1 je ulaz koji ploča ne može prikazati.</translation>
+    </message>
+    <message>
+        <source>Section %1 is an input the panel cannot show.</source>
+        <translation>Presjek %1 je ulaz koji ploča ne može prikazati.</translation>
+    </message>
+    <message>
+        <source>Rail %1 is a path of fixed geometry, which the panel cannot pick.</source>
+        <translation>Vodilica %1 je putanja fiksne geometrije, koju ploča ne može odabrati.</translation>
+    </message>
+    <message>
+        <source>Rail %1 holds curves or edges the panel cannot show.</source>
+        <translation>Vodilica %1 sadrži krivulje ili bridove koje ploča ne može prikazati.</translation>
+    </message>
+    <message>
+        <source>The centerline is a path of fixed geometry, which the panel cannot pick.</source>
+        <translation>Središnjica je putanja fiksne geometrije, koju ploča ne može odabrati.</translation>
+    </message>
+    <message>
+        <source>The centerline holds curves or edges the panel cannot show.</source>
+        <translation>Središnjica sadrži krivulje ili bridove koje ploča ne može prikazati.</translation>
+    </message>
+    <message>
+        <source>The design has no purchased item %1.</source>
+        <translation>Model nema kupljenu stavku %1.</translation>
+    </message>
+    <message>
+        <source>Add Purchased Item…</source>
+        <translation>Dodaj kupljenu stavku…</translation>
+    </message>
+    <message>
+        <source>Adds something bought but not modeled, such as grease, to the Bill of Materials</source>
+        <translation>Dodaje u sastavnicu nešto kupljeno, ali nemodelirano, na primjer mast</translation>
+    </message>
+    <message>
+        <source>Support Regions</source>
+        <translation>Područja potpora</translation>
+    </message>
+    <message>
+        <source>Marks areas of a body where the slicer adds supports or adds none</source>
+        <translation>Označava područja tijela na kojima rezač dodaje potpore ili ih ne dodaje</translation>
+    </message>
+    <message>
+        <source>Mark As</source>
+        <translation>Označi kao</translation>
+    </message>
+    <message>
+        <source>Enforcer: supports are added there. Blocker: none are</source>
+        <translation>Nametač: tamo se dodaju potpore. Blokator: ne dodaju se nikakve</translation>
+    </message>
+    <message>
+        <source>Whole faces to mark; with profiles, the faces they mark on</source>
+        <translation>Cijele plohe za označavanje; uz profile, plohe na kojima ih označavaju</translation>
+    </message>
+    <message>
+        <source>Sketch profiles projected along their sketch&apos;s normal onto the body</source>
+        <translation>Profili skice projicirani na tijelo duž normale njihove skice</translation>
+    </message>
+    <message>
+        <source>The solid or mesh body the profiles mark, when no face is picked</source>
+        <translation>Puno ili mrežasto tijelo koje profili označavaju kad nije odabrana nijedna ploha</translation>
+    </message>
+    <message>
+        <source>The faces picked are not on the body picked.</source>
+        <translation>Odabrane plohe nisu na odabranom tijelu.</translation>
+    </message>
+    <message>
+        <source>Pick faces to mark, or sketch profiles and the body they mark.</source>
+        <translation>Odaberite plohe za označavanje ili profile skice i tijelo koje označavaju.</translation>
+    </message>
+    <message>
+        <source>Pick the body the profiles mark.</source>
+        <translation>Odaberite tijelo koje profili označavaju.</translation>
+    </message>
+    <message>
+        <source>Wrap Body</source>
+        <translation>Omotaj tijelo</translation>
+    </message>
+    <message>
+        <source>Bends bodies round an axis, keeping the lengths of a neutral face</source>
+        <translation>Savija tijela oko osi, čuvajući duljine neutralne plohe</translation>
+    </message>
+    <message>
+        <source>Solids and surface bodies to bend</source>
+        <translation>Puna i površinska tijela za savijanje</translation>
+    </message>
+    <message>
+        <source>Neutral Face</source>
+        <translation>Neutralna ploha</translation>
+    </message>
+    <message>
+        <source>A planar face or a plane whose lengths stay</source>
+        <translation>Ravna ploha ili ravnina čije se duljine ne mijenjaju</translation>
+    </message>
+    <message>
+        <source>An axis parallel to the neutral face; it sets the bend&apos;s side, and with Axis Distance its radius</source>
+        <translation>Os paralelna s neutralnom plohom; određuje stranu savijanja, a zajedno s Udaljenošću osi njegov polumjer</translation>
+    </message>
+    <message>
+        <source>Bend By</source>
+        <translation>Savij prema</translation>
+    </message>
+    <message>
+        <source>Axis Distance: the axis sets the radius; Angle: the bodies wrap through an angle</source>
+        <translation>Udaljenost osi: os određuje polumjer; Kut: tijela se omataju za kut</translation>
+    </message>
+    <message>
+        <source>How far the bodies wrap round the axis, up to 360 degrees for a closed ring</source>
+        <translation>Koliko se tijela omataju oko osi, do 360 stupnjeva za zatvoreni prsten</translation>
+    </message>
+    <message>
+        <source>Bend the other way, round the axis mirrored in the neutral face</source>
+        <translation>Savij na drugu stranu, oko osi zrcaljene u neutralnoj plohi</translation>
+    </message>
+    <message>
+        <source>Why the body&apos;s Flat Pattern cannot be developed</source>
+        <translation>Zašto se razvijeni lim tijela ne može izraditi</translation>
+    </message>
+    <message>
+        <source>The Flat Pattern&apos;s outer boundary and all its holes and cut-outs added together</source>
+        <translation>Vanjska granica razvijenog lima i sve njegove rupe i izrezi zbrojeni</translation>
+    </message>
+    <message>
+        <source>The Flat Pattern&apos;s outer boundary alone: the blank&apos;s outer cutting perimeter</source>
+        <translation>Samo vanjska granica razvijenog lima: vanjski opseg rezanja pripremka</translation>
+    </message>
+    <message>
+        <source>The boundaries of all the Flat Pattern&apos;s holes and cut-outs added together</source>
+        <translation>Granice svih rupa i izreza razvijenog lima zbrojene</translation>
+    </message>
+    <message>
+        <source>Edit Named View</source>
+        <translation>Uredi imenovani prikaz</translation>
+    </message>
+    <message>
+        <source>Sets a named view&apos;s Pitch, Yaw and Roll as numbers</source>
+        <translation>Postavlja nagib, skretanje i valjanje imenovanog prikaza kao brojeve</translation>
+    </message>
+    <message>
+        <source>How far above the horizon the view looks from: 90° from the top, -90° from below</source>
+        <translation>Koliko iznad horizonta prikaz gleda: 90° odozgo, -90° odozdo</translation>
+    </message>
+    <message>
+        <source>Yaw</source>
+        <translation>Skretanje</translation>
+    </message>
+    <message>
+        <source>The turn about Z: 0° from the front, 90° from the left, -90° from the right</source>
+        <translation>Zakret oko osi Z: 0° sprijeda, 90° slijeva, -90° zdesna</translation>
+    </message>
+    <message>
+        <source>Roll</source>
+        <translation>Valjanje</translation>
+    </message>
+    <message>
+        <source>The turn about the line of sight; a positive roll turns the model clockwise</source>
+        <translation>Zakret oko smjera pogleda; pozitivno valjanje zakreće model u smjeru kazaljke na satu</translation>
+    </message>
+    <message>
+        <source>Open the named view from its row in the Browser.</source>
+        <translation>Imenovani prikaz otvorite iz njegova retka u pregledniku modela.</translation>
+    </message>
+    <message>
+        <source>Pitch: check the value.</source>
+        <translation>Nagib: provjerite vrijednost.</translation>
+    </message>
+    <message>
+        <source>Yaw: check the value.</source>
+        <translation>Skretanje: provjerite vrijednost.</translation>
+    </message>
+    <message>
+        <source>Roll: check the value.</source>
+        <translation>Valjanje: provjerite vrijednost.</translation>
+    </message>
 </context>
 <context>
     <name>QPlatformTheme</name>
@@ -32689,6 +38156,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Slika HDR okruženja nije pronađena. Ponovno je odaberite u koraku Svjetlo.</translation>
     </message>
     <message>
+        <source>Nothing is checked to render: check shots or views in the list.</source>
+        <translation>Ništa nije označeno za renderiranje. Označite snimke ili poglede na popisu.</translation>
+    </message>
+    <message>
         <source>There are no shots yet: save one in the Frame stage.</source>
         <translation>Još nema snimki. Spremite jednu u koraku Kadriranje.</translation>
     </message>
@@ -32715,6 +38186,146 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
 <context>
     <name>RibbonLabel</name>
     <message>
+        <source>Add Light</source>
+        <translation>Dodaj svjetlo</translation>
+    </message>
+    <message>
+        <source>3D Roughing</source>
+        <translation>3D grubo</translation>
+    </message>
+    <message>
+        <source>Turn Roughing</source>
+        <translation>Grubo tokar.</translation>
+    </message>
+    <message>
+        <source>Gear Drive</source>
+        <translation>Zupčanici</translation>
+    </message>
+    <message>
+        <source>Midplane</source>
+        <translation>Središnja</translation>
+    </message>
+    <message>
+        <source>Offset Curve</source>
+        <translation>Odm. krivulja</translation>
+    </message>
+    <message>
+        <source>Casework</source>
+        <translation>Korpus</translation>
+    </message>
+    <message>
+        <source>Finger Joint</source>
+        <translation>Prstasti spoj</translation>
+    </message>
+    <message>
+        <source>End Cap</source>
+        <translation>Poklopac</translation>
+    </message>
+    <message>
+        <source>Cut List</source>
+        <translation>Popis rez.</translation>
+    </message>
+    <message>
+        <source>Rotate 90°</source>
+        <translation>Zakreni 90°</translation>
+    </message>
+    <message>
+        <source>Base View</source>
+        <translation>Bazni prikaz</translation>
+    </message>
+    <message>
+        <source>Explode</source>
+        <translation>Rastavi</translation>
+    </message>
+    <message>
+        <source>Revolve</source>
+        <translation>Rotiraj</translation>
+    </message>
+    <message>
+        <source>Fix/Unfix</source>
+        <translation>Fiksiraj</translation>
+    </message>
+    <message>
+        <source>Contour</source>
+        <translation>Kontura</translation>
+    </message>
+    <message>
+        <source>Patch</source>
+        <translation>Zakrpa</translation>
+    </message>
+    <message>
+        <source>Timber</source>
+        <translation>Drvena građa</translation>
+    </message>
+    <message>
+        <source>Appearance</source>
+        <translation>Izgled</translation>
+    </message>
+    <message>
+        <source>Rendered</source>
+        <translation>Renderirano</translation>
+    </message>
+    <message>
+        <source>Units</source>
+        <translation>Jedinice</translation>
+    </message>
+    <message>
+        <source>Plates</source>
+        <translation>Podloge</translation>
+    </message>
+    <message>
+        <source>Joint</source>
+        <translation>Spoj</translation>
+    </message>
+    <message>
+        <source>Chamfer</source>
+        <translation>Skošenje</translation>
+    </message>
+    <message>
+        <source>Coincident</source>
+        <translation>Podudarnost</translation>
+    </message>
+    <message>
+        <source>Parallel</source>
+        <translation>Paralelno</translation>
+    </message>
+    <message>
+        <source>Tangent</source>
+        <translation>Tangenta</translation>
+    </message>
+    <message>
+        <source>Connector</source>
+        <translation>Spojnica</translation>
+    </message>
+    <message>
+        <source>Flip</source>
+        <translation>Preokreni</translation>
+    </message>
+    <message>
+        <source>Welds</source>
+        <translation>Zavari</translation>
+    </message>
+    <message>
+        <source>Save Shot</source>
+        <translation>Spremi</translation>
+    </message>
+    <message>
+        <source>Look Through</source>
+        <translation>Pogled</translation>
+    </message>
+    <message>
+        <source>Pick Up</source>
+        <translation>Preuzmi izgled</translation>
+    </message>
+    <message>
+        <source>Bead</source>
+        <translation>Rebro</translation>
+    </message>
+    <message>
+        <source>Mount</source>
+        <translation>Montiraj</translation>
+    </message>
+    <message>
         <source>Sketch</source>
         <translation>Skica</translation>
     </message>
@@ -32724,7 +38335,7 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     </message>
     <message>
         <source>New Setup</source>
-        <translation>Nova priprema</translation>
+        <translation>Priprema</translation>
     </message>
     <message>
         <source>Auto Constrain</source>
@@ -32820,7 +38431,7 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     </message>
     <message>
         <source>Flat DXF</source>
-        <translation>DXF razvijenog lima</translation>
+        <translation>DXF razvoja</translation>
     </message>
     <message>
         <source>Face DXF</source>
@@ -32833,6 +38444,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Regions</source>
         <translation>Područja</translation>
+    </message>
+    <message>
+        <source>Supports</source>
+        <translation>Potpore</translation>
     </message>
     <message>
         <source>Parameters</source>
@@ -32896,11 +38511,15 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     </message>
     <message>
         <source>Flat View</source>
-        <translation>Razvijeni prikaz</translation>
+        <translation>Razvijeni</translation>
     </message>
     <message>
         <source>Projected</source>
         <translation>Projekcija</translation>
+    </message>
+    <message>
+        <source>Auxiliary</source>
+        <translation>Pomoćni</translation>
     </message>
     <message>
         <source>Detail</source>
@@ -32984,11 +38603,11 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     </message>
     <message>
         <source>Bend Table</source>
-        <translation>Tablica savijanja</translation>
+        <translation>Savijanja</translation>
     </message>
     <message>
         <source>As-Built</source>
-        <translation>Spoji na mjestu</translation>
+        <translation>Na mjestu</translation>
     </message>
     <message>
         <source>Origin</source>
@@ -33021,6 +38640,1186 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Intersect</source>
         <translation>Presjek</translation>
+    </message>
+    <message>
+        <source>2-Point Circle</source>
+        <translation>Kružn. 2 točke</translation>
+    </message>
+    <message>
+        <source>2D Chamfer</source>
+        <translation>2D skošenje</translation>
+    </message>
+    <message>
+        <source>3-Point Circle</source>
+        <translation>Kružn. 3 točke</translation>
+    </message>
+    <message>
+        <source>Add Comment</source>
+        <translation>Komentar</translation>
+    </message>
+    <message>
+        <source>Add Revision</source>
+        <translation>Dodaj reviziju</translation>
+    </message>
+    <message>
+        <source>Align Mesh</source>
+        <translation>Poravnaj mrežu</translation>
+    </message>
+    <message>
+        <source>Combine</source>
+        <translation>Kombiniraj</translation>
+    </message>
+    <message>
+        <source>Back View</source>
+        <translation>Pogled straga</translation>
+    </message>
+    <message>
+        <source>Balloon</source>
+        <translation>Poz. oznaka</translation>
+    </message>
+    <message>
+        <source>Baseline</source>
+        <translation>Kote od osnov.</translation>
+    </message>
+    <message>
+        <source>Belt Drive</source>
+        <translation>Rem. prijenos</translation>
+    </message>
+    <message>
+        <source>Bend Order</source>
+        <translation>Redosl. savij.</translation>
+    </message>
+    <message>
+        <source>Blend Curve</source>
+        <translation>Prijel. krivulja</translation>
+    </message>
+    <message>
+        <source>Blend Surface</source>
+        <translation>Prijel. površina</translation>
+    </message>
+    <message>
+        <source>Bottom View</source>
+        <translation>Pogled odozdo</translation>
+    </message>
+    <message>
+        <source>Boundary Fill</source>
+        <translation>Ispuna prostora</translation>
+    </message>
+    <message>
+        <source>Box</source>
+        <translation>Kvadar</translation>
+    </message>
+    <message>
+        <source>Break</source>
+        <translation>Prekid</translation>
+    </message>
+    <message>
+        <source>Bridge</source>
+        <translation>Premosti</translation>
+    </message>
+    <message>
+        <source>Cancel Block</source>
+        <translation>Otkaži blok</translation>
+    </message>
+    <message>
+        <source>Cell Grid</source>
+        <translation>Mreža ćelija</translation>
+    </message>
+    <message>
+        <source>Center of Mass</source>
+        <translation>Središte mase</translation>
+    </message>
+    <message>
+        <source>Centerline</source>
+        <translation>Središnjica</translation>
+    </message>
+    <message>
+        <source>Circular Pattern</source>
+        <translation>Kružni uzorak</translation>
+    </message>
+    <message>
+        <source>Clone Body</source>
+        <translation>Kloniraj tijelo</translation>
+    </message>
+    <message>
+        <source>Close Project</source>
+        <translation>Zatvori projekt</translation>
+    </message>
+    <message>
+        <source>Collinear</source>
+        <translation>Kolinearnost</translation>
+    </message>
+    <message>
+        <source>Comment Pins</source>
+        <translation>Oznake kom.</translation>
+    </message>
+    <message>
+        <source>Concentric</source>
+        <translation>Koncentričnost</translation>
+    </message>
+    <message>
+        <source>Conic Curve</source>
+        <translation>Konika</translation>
+    </message>
+    <message>
+        <source>Constraint Set</source>
+        <translation>Skup ogranič.</translation>
+    </message>
+    <message>
+        <source>Construction</source>
+        <translation>Pomoćna</translation>
+    </message>
+    <message>
+        <source>Contact Set</source>
+        <translation>Skup kontakata</translation>
+    </message>
+    <message>
+        <source>Contour Flange</source>
+        <translation>Kont. prirub.</translation>
+    </message>
+    <message>
+        <source>Contour Roll</source>
+        <translation>Kont. valjanje</translation>
+    </message>
+    <message>
+        <source>Convert Mesh</source>
+        <translation>Pretvori mrežu</translation>
+    </message>
+    <message>
+        <source>Corner Relief</source>
+        <translation>Kutni izrez</translation>
+    </message>
+    <message>
+        <source>Corner Round</source>
+        <translation>Zaobljenje kuta</translation>
+    </message>
+    <message>
+        <source>Corner Seam</source>
+        <translation>Kutni šav</translation>
+    </message>
+    <message>
+        <source>Create Block</source>
+        <translation>Izradi blok</translation>
+    </message>
+    <message>
+        <source>Create Drawing</source>
+        <translation>Izradi crtež</translation>
+    </message>
+    <message>
+        <source>Curvature Map</source>
+        <translation>Karta zakrivlj.</translation>
+    </message>
+    <message>
+        <source>Cut</source>
+        <translation>Izreži</translation>
+    </message>
+    <message>
+        <source>Cycle Arcs</source>
+        <translation>Izmj. lukove</translation>
+    </message>
+    <message>
+        <source>Cycle Bodies</source>
+        <translation>Listaj tijela</translation>
+    </message>
+    <message>
+        <source>Cycle Circles</source>
+        <translation>Izmj. kružnice</translation>
+    </message>
+    <message>
+        <source>Cycle Lines</source>
+        <translation>Izmjenjuj linije</translation>
+    </message>
+    <message>
+        <source>Datum Label</source>
+        <translation>Ozn. reference</translation>
+    </message>
+    <message>
+        <source>Decimate Mesh</source>
+        <translation>Pojedn. mrežu</translation>
+    </message>
+    <message>
+        <source>Delete Face</source>
+        <translation>Izbriši plohu</translation>
+    </message>
+    <message>
+        <source>Design Policy</source>
+        <translation>Pravila modela</translation>
+    </message>
+    <message>
+        <source>Dogbone</source>
+        <translation>Rasteretni rez</translation>
+    </message>
+    <message>
+        <source>Draft</source>
+        <translation>Nagib</translation>
+    </message>
+    <message>
+        <source>Draft Analysis</source>
+        <translation>Kut vađenja</translation>
+    </message>
+    <message>
+        <source>Drawing Book</source>
+        <translation>Knjiga crteža</translation>
+    </message>
+    <message>
+        <source>Edge Polygon</source>
+        <translation>Mnogokut iz str.</translation>
+    </message>
+    <message>
+        <source>Edit Block</source>
+        <translation>Uredi blok</translation>
+    </message>
+    <message>
+        <source>Edit Form</source>
+        <translation>Uredi oblik</translation>
+    </message>
+    <message>
+        <source>Edit Offset</source>
+        <translation>Uredi odmak</translation>
+    </message>
+    <message>
+        <source>Edit Options</source>
+        <translation>Uredi mogućn.</translation>
+    </message>
+    <message>
+        <source>Edit Parameters</source>
+        <translation>Uredi param.</translation>
+    </message>
+    <message>
+        <source>Edit Pattern</source>
+        <translation>Uredi uzorak</translation>
+    </message>
+    <message>
+        <source>Edit QR Code</source>
+        <translation>Uredi QR kod</translation>
+    </message>
+    <message>
+        <source>Edit Rho</source>
+        <translation>Uredi Rho</translation>
+    </message>
+    <message>
+        <source>Edit Sheet Rules</source>
+        <translation>Pravila lima</translation>
+    </message>
+    <message>
+        <source>Edit Text</source>
+        <translation>Uredi tekst</translation>
+    </message>
+    <message>
+        <source>Emboss</source>
+        <translation>Reljef</translation>
+    </message>
+    <message>
+        <source>End Cycle</source>
+        <translation>Završi listanje</translation>
+    </message>
+    <message>
+        <source>Envelope</source>
+        <translation>Ovojnica</translation>
+    </message>
+    <message>
+        <source>Equal Spacing</source>
+        <translation>Jednaki razmaci</translation>
+    </message>
+    <message>
+        <source>Equation Curve</source>
+        <translation>Krivulja jedn.</translation>
+    </message>
+    <message>
+        <source>Explode Block</source>
+        <translation>Rastavi blok</translation>
+    </message>
+    <message>
+        <source>Explode Step</source>
+        <translation>Korak rastavlj.</translation>
+    </message>
+    <message>
+        <source>Explode Text</source>
+        <translation>Rastavi tekst</translation>
+    </message>
+    <message>
+        <source>Export Die Line</source>
+        <translation>Izvezi iskroj</translation>
+    </message>
+    <message>
+        <source>Export Drawing</source>
+        <translation>Izvezi crtež</translation>
+    </message>
+    <message>
+        <source>Extend to Meet</source>
+        <translation>Produlji do sj.</translation>
+    </message>
+    <message>
+        <source>Facing</source>
+        <translation>Čelno glodanje</translation>
+    </message>
+    <message>
+        <source>Fade Bodies</source>
+        <translation>Izblijedi tijela</translation>
+    </message>
+    <message>
+        <source>Fair Surface</source>
+        <translation>Zagladi površ.</translation>
+    </message>
+    <message>
+        <source>Fill Cavity</source>
+        <translation>Ispuni šupljinu</translation>
+    </message>
+    <message>
+        <source>Fill Hole</source>
+        <translation>Ispuni rupu</translation>
+    </message>
+    <message>
+        <source>Find in Design</source>
+        <translation>Pronađi</translation>
+    </message>
+    <message>
+        <source>Finish Block</source>
+        <translation>Završi blok</translation>
+    </message>
+    <message>
+        <source>Fit</source>
+        <translation>Uklopi u prikaz</translation>
+    </message>
+    <message>
+        <source>Fit Point Spline</source>
+        <translation>Splajn kroz t.</translation>
+    </message>
+    <message>
+        <source>Fit Surface</source>
+        <translation>Prilagodi površ.</translation>
+    </message>
+    <message>
+        <source>Flat Pack</source>
+        <translation>Ravni paket</translation>
+    </message>
+    <message>
+        <source>Flex</source>
+        <translation>Savitljivi el.</translation>
+    </message>
+    <message>
+        <source>Front View</source>
+        <translation>Pogled sprijeda</translation>
+    </message>
+    <message>
+        <source>Full Screen</source>
+        <translation>Cijeli zaslon</translation>
+    </message>
+    <message>
+        <source>Gear</source>
+        <translation>Zupčanik</translation>
+    </message>
+    <message>
+        <source>Gear Pair</source>
+        <translation>Zupčanički par</translation>
+    </message>
+    <message>
+        <source>Glue Flap</source>
+        <translation>Jezičac</translation>
+    </message>
+    <message>
+        <source>Grid Settings</source>
+        <translation>Postavke mreže</translation>
+    </message>
+    <message>
+        <source>Grooving</source>
+        <translation>Urez. utora</translation>
+    </message>
+    <message>
+        <source>Helix Curve</source>
+        <translation>Krivulja zavoj.</translation>
+    </message>
+    <message>
+        <source>Hem</source>
+        <translation>Porub</translation>
+    </message>
+    <message>
+        <source>Hide/Show</source>
+        <translation>Sakrij ili prikaži</translation>
+    </message>
+    <message>
+        <source>Highlight Only</source>
+        <translation>Samo isticanje</translation>
+    </message>
+    <message>
+        <source>Hole Callout</source>
+        <translation>Oznaka provrta</translation>
+    </message>
+    <message>
+        <source>Hole Table</source>
+        <translation>Tablica provrta</translation>
+    </message>
+    <message>
+        <source>Home</source>
+        <translation>Početni prikaz</translation>
+    </message>
+    <message>
+        <source>Insert Block</source>
+        <translation>Umetni blok</translation>
+    </message>
+    <message>
+        <source>Insert Board</source>
+        <translation>Umetni pločicu</translation>
+    </message>
+    <message>
+        <source>Insert Points</source>
+        <translation>Umetni točke</translation>
+    </message>
+    <message>
+        <source>Insert SVG</source>
+        <translation>Umetni SVG</translation>
+    </message>
+    <message>
+        <source>Interference</source>
+        <translation>Preklop</translation>
+    </message>
+    <message>
+        <source>Invert Selection</source>
+        <translation>Preokreni odab.</translation>
+    </message>
+    <message>
+        <source>Invert Visibility</source>
+        <translation>Obrni vidljivost</translation>
+    </message>
+    <message>
+        <source>Isometric View</source>
+        <translation>Izometrijski</translation>
+    </message>
+    <message>
+        <source>Kerf Bend</source>
+        <translation>Savij. s prorez.</translation>
+    </message>
+    <message>
+        <source>Kerf Cuts</source>
+        <translation>Prorezi</translation>
+    </message>
+    <message>
+        <source>Layout Grid</source>
+        <translation>Mreža rasp.</translation>
+    </message>
+    <message>
+        <source>Leave Tutorial</source>
+        <translation>Napusti vodič</translation>
+    </message>
+    <message>
+        <source>Left View</source>
+        <translation>Pogled slijeva</translation>
+    </message>
+    <message>
+        <source>Let It Hang</source>
+        <translation>Pusti da visi</translation>
+    </message>
+    <message>
+        <source>Library Sources</source>
+        <translation>Izvori biblioteka</translation>
+    </message>
+    <message>
+        <source>Lock Rotation</source>
+        <translation>Zaklj. zakret.</translation>
+    </message>
+    <message>
+        <source>Loft</source>
+        <translation>Prijelaz</translation>
+    </message>
+    <message>
+        <source>Lofted Flange</source>
+        <translation>Prijel. prirub.</translation>
+    </message>
+    <message>
+        <source>Look At</source>
+        <translation>Pogledaj</translation>
+    </message>
+    <message>
+        <source>Match Surface</source>
+        <translation>Uskladi površ.</translation>
+    </message>
+    <message>
+        <source>Material Library</source>
+        <translation>Bibl. materijala</translation>
+    </message>
+    <message>
+        <source>Material Note</source>
+        <translation>Napom. o mat.</translation>
+    </message>
+    <message>
+        <source>Mesh Section</source>
+        <translation>Presjek mreže</translation>
+    </message>
+    <message>
+        <source>Midpoint Line</source>
+        <translation>Linija iz polov.</translation>
+    </message>
+    <message>
+        <source>Midsurface</source>
+        <translation>Sred. površina</translation>
+    </message>
+    <message>
+        <source>Mirror</source>
+        <translation>Zrcali</translation>
+    </message>
+    <message>
+        <source>Motion Link</source>
+        <translation>Veza gibanja</translation>
+    </message>
+    <message>
+        <source>Motion Study</source>
+        <translation>Analiza gibanja</translation>
+    </message>
+    <message>
+        <source>Mount Setup</source>
+        <translation>Post. montaže</translation>
+    </message>
+    <message>
+        <source>Move Face</source>
+        <translation>Premjesti plohu</translation>
+    </message>
+    <message>
+        <source>Move/Copy</source>
+        <translation>Premj./kopiraj</translation>
+    </message>
+    <message>
+        <source>My Reports</source>
+        <translation>Moje prijave</translation>
+    </message>
+    <message>
+        <source>Nest Parts</source>
+        <translation>Rasp. dijelove</translation>
+    </message>
+    <message>
+        <source>New Design</source>
+        <translation>Novi model</translation>
+    </message>
+    <message>
+        <source>New Pattern</source>
+        <translation>Novi uzorak</translation>
+    </message>
+    <message>
+        <source>New Project</source>
+        <translation>Novi projekt</translation>
+    </message>
+    <message>
+        <source>New Window</source>
+        <translation>Novi prozor</translation>
+    </message>
+    <message>
+        <source>Next Design</source>
+        <translation>Sljedeći model</translation>
+    </message>
+    <message>
+        <source>Next Tab</source>
+        <translation>Sljedeća kartica</translation>
+    </message>
+    <message>
+        <source>Offset Face</source>
+        <translation>Odmakni plohu</translation>
+    </message>
+    <message>
+        <source>Offset Mesh</source>
+        <translation>Odmak mreže</translation>
+    </message>
+    <message>
+        <source>Offset Surface</source>
+        <translation>Odmak površ.</translation>
+    </message>
+    <message>
+        <source>Open Designs</source>
+        <translation>Otv. modeli</translation>
+    </message>
+    <message>
+        <source>Open Project</source>
+        <translation>Otvori projekt</translation>
+    </message>
+    <message>
+        <source>Open from Git</source>
+        <translation>Otvori iz Gita</translation>
+    </message>
+    <message>
+        <source>Ordinate</source>
+        <translation>Koord. kota</translation>
+    </message>
+    <message>
+        <source>Origins</source>
+        <translation>Ishodišta</translation>
+    </message>
+    <message>
+        <source>Orthographic</source>
+        <translation>Ortografski</translation>
+    </message>
+    <message>
+        <source>Overall Slot</source>
+        <translation>Utor kraj-kraj</translation>
+    </message>
+    <message>
+        <source>Panelize</source>
+        <translation>Izdvoji ploče</translation>
+    </message>
+    <message>
+        <source>Parting Off</source>
+        <translation>Odrezivanje</translation>
+    </message>
+    <message>
+        <source>Pattern on Path</source>
+        <translation>Uzorak po put.</translation>
+    </message>
+    <message>
+        <source>Perspective</source>
+        <translation>Perspektiva</translation>
+    </message>
+    <message>
+        <source>Placement</source>
+        <translation>Postavljanje</translation>
+    </message>
+    <message>
+        <source>Plane Cut</source>
+        <translation>Rez ravninom</translation>
+    </message>
+    <message>
+        <source>Plastic Feature</source>
+        <translation>Oper. za plast.</translation>
+    </message>
+    <message>
+        <source>Pocket</source>
+        <translation>Glodanje džepa</translation>
+    </message>
+    <message>
+        <source>Pocket Insert</source>
+        <translation>Umetak u džep</translation>
+    </message>
+    <message>
+        <source>Point Cloud</source>
+        <translation>Oblak točaka</translation>
+    </message>
+    <message>
+        <source>Point at Vertex</source>
+        <translation>Točka u vrhu</translation>
+    </message>
+    <message>
+        <source>Points Profile</source>
+        <translation>Profil iz točaka</translation>
+    </message>
+    <message>
+        <source>Post Process</source>
+        <translation>Postprocesor</translation>
+    </message>
+    <message>
+        <source>Previous Tab</source>
+        <translation>Preth. kartica</translation>
+    </message>
+    <message>
+        <source>Printable Circle</source>
+        <translation>Kružn. za ispis</translation>
+    </message>
+    <message>
+        <source>Printer Library</source>
+        <translation>Bibl. pisača</translation>
+    </message>
+    <message>
+        <source>Process Library</source>
+        <translation>Bibl. postupaka</translation>
+    </message>
+    <message>
+        <source>Process Note</source>
+        <translation>Napom. o post.</translation>
+    </message>
+    <message>
+        <source>Project Again</source>
+        <translation>Ponovno proj.</translation>
+    </message>
+    <message>
+        <source>Project Settings</source>
+        <translation>Post. projekta</translation>
+    </message>
+    <message>
+        <source>Projection Link</source>
+        <translation>Veza projekcije</translation>
+    </message>
+    <message>
+        <source>Property Sets</source>
+        <translation>Skupovi svojst.</translation>
+    </message>
+    <message>
+        <source>Pulley</source>
+        <translation>Remenica</translation>
+    </message>
+    <message>
+        <source>Punch</source>
+        <translation>Probij</translation>
+    </message>
+    <message>
+        <source>Quick New</source>
+        <translation>Brzi novi model</translation>
+    </message>
+    <message>
+        <source>Raster Finishing</source>
+        <translation>Rasterska obr.</translation>
+    </message>
+    <message>
+        <source>Record Macro</source>
+        <translation>Snimi makro</translation>
+    </message>
+    <message>
+        <source>Redo</source>
+        <translation>Ponovi</translation>
+    </message>
+    <message>
+        <source>Refold</source>
+        <translation>Ponovno savij</translation>
+    </message>
+    <message>
+        <source>Remove Region</source>
+        <translation>Ukloni područje</translation>
+    </message>
+    <message>
+        <source>Repair Mesh</source>
+        <translation>Popravi mrežu</translation>
+    </message>
+    <message>
+        <source>Repeat</source>
+        <translation>Ponovi naredbu</translation>
+    </message>
+    <message>
+        <source>Replace Face</source>
+        <translation>Zamijeni plohu</translation>
+    </message>
+    <message>
+        <source>Reset Home</source>
+        <translation>Vrati početni</translation>
+    </message>
+    <message>
+        <source>Rest Machining</source>
+        <translation>Obrada ostatka</translation>
+    </message>
+    <message>
+        <source>Reverse Normal</source>
+        <translation>Obrni normalu</translation>
+    </message>
+    <message>
+        <source>Rib</source>
+        <translation>Rebro</translation>
+    </message>
+    <message>
+        <source>Right View</source>
+        <translation>Pogled zdesna</translation>
+    </message>
+    <message>
+        <source>Rights</source>
+        <translation>Prava</translation>
+    </message>
+    <message>
+        <source>Router Edge</source>
+        <translation>Glodanje brida</translation>
+    </message>
+    <message>
+        <source>Ruled Surface</source>
+        <translation>Pravč. površina</translation>
+    </message>
+    <message>
+        <source>Run Script</source>
+        <translation>Pokreni skriptu</translation>
+    </message>
+    <message>
+        <source>Save As</source>
+        <translation>Spremi kao</translation>
+    </message>
+    <message>
+        <source>Save Macro</source>
+        <translation>Spremi makro</translation>
+    </message>
+    <message>
+        <source>Save to Project</source>
+        <translation>Spremi u proj.</translation>
+    </message>
+    <message>
+        <source>Search Timeline</source>
+        <translation>Pretraži crtu</translation>
+    </message>
+    <message>
+        <source>Segment Mesh</source>
+        <translation>Segmentiraj</translation>
+    </message>
+    <message>
+        <source>Send Feedback</source>
+        <translation>Povratne inf.</translation>
+    </message>
+    <message>
+        <source>Shaft Spline</source>
+        <translation>Ožljeb. vratila</translation>
+    </message>
+    <message>
+        <source>Sheet Cut</source>
+        <translation>Rez lima</translation>
+    </message>
+    <message>
+        <source>Show Position</source>
+        <translation>Prikaži položaj</translation>
+    </message>
+    <message>
+        <source>Sketch Chamfer</source>
+        <translation>Skošenje skice</translation>
+    </message>
+    <message>
+        <source>Sketch Scale</source>
+        <translation>Mjerilo skice</translation>
+    </message>
+    <message>
+        <source>Smooth Mesh</source>
+        <translation>Zagladi mrežu</translation>
+    </message>
+    <message>
+        <source>Snap to Grid</source>
+        <translation>Prianjaj uz mr.</translation>
+    </message>
+    <message>
+        <source>Split Body</source>
+        <translation>Podijeli tijelo</translation>
+    </message>
+    <message>
+        <source>Split Face</source>
+        <translation>Podijeli plohu</translation>
+    </message>
+    <message>
+        <source>Split at Point</source>
+        <translation>Podijeli u točki</translation>
+    </message>
+    <message>
+        <source>Standard Box</source>
+        <translation>Stand. kutija</translation>
+    </message>
+    <message>
+        <source>Stitch</source>
+        <translation>Sašij</translation>
+    </message>
+    <message>
+        <source>Stop Recording</source>
+        <translation>Zaustavi snim.</translation>
+    </message>
+    <message>
+        <source>Surface Helix</source>
+        <translation>Površ. zavojnica</translation>
+    </message>
+    <message>
+        <source>Surface Loft</source>
+        <translation>Površ. prijelaz</translation>
+    </message>
+    <message>
+        <source>Surface Revolve</source>
+        <translation>Površ. rotiranje</translation>
+    </message>
+    <message>
+        <source>Surface Sweep</source>
+        <translation>Površ. provlač.</translation>
+    </message>
+    <message>
+        <source>Swap Fastener</source>
+        <translation>Zamijeni spoj.</translation>
+    </message>
+    <message>
+        <source>Sweep</source>
+        <translation>Provuci</translation>
+    </message>
+    <message>
+        <source>Sync</source>
+        <translation>Sinkroniziraj</translation>
+    </message>
+    <message>
+        <source>T-Nut Slot</source>
+        <translation>T-utor</translation>
+    </message>
+    <message>
+        <source>Table Pattern</source>
+        <translation>Uzorak iz tabl.</translation>
+    </message>
+    <message>
+        <source>Tangent Arc</source>
+        <translation>Tang. luk</translation>
+    </message>
+    <message>
+        <source>Tangent Plane</source>
+        <translation>Tang. ravnina</translation>
+    </message>
+    <message>
+        <source>Terrain Volume</source>
+        <translation>Volumen terena</translation>
+    </message>
+    <message>
+        <source>Thread Library</source>
+        <translation>Bibl. navoja</translation>
+    </message>
+    <message>
+        <source>Threading</source>
+        <translation>Narez. navoja</translation>
+    </message>
+    <message>
+        <source>Timeline</source>
+        <translation>Vremenska crta</translation>
+    </message>
+    <message>
+        <source>Toolbar Panel</source>
+        <translation>Alatna ploča</translation>
+    </message>
+    <message>
+        <source>Top View</source>
+        <translation>Pogled odozgo</translation>
+    </message>
+    <message>
+        <source>Trace Image</source>
+        <translation>Precrtaj sliku</translation>
+    </message>
+    <message>
+        <source>Translucent</source>
+        <translation>Poluprozirno</translation>
+    </message>
+    <message>
+        <source>Turn Facing</source>
+        <translation>Čelno tokarenje</translation>
+    </message>
+    <message>
+        <source>Turn Finishing</source>
+        <translation>Završno tokar.</translation>
+    </message>
+    <message>
+        <source>Turn View Left</source>
+        <translation>Zakreni ulijevo</translation>
+    </message>
+    <message>
+        <source>Turn View Right</source>
+        <translation>Zakreni udesno</translation>
+    </message>
+    <message>
+        <source>Turn View Up</source>
+        <translation>Zakreni gore</translation>
+    </message>
+    <message>
+        <source>Turntable</source>
+        <translation>Okretno post.</translation>
+    </message>
+    <message>
+        <source>Tutorials</source>
+        <translation>Vodiči</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Poništi</translation>
+    </message>
+    <message>
+        <source>Unisolate</source>
+        <translation>Izađi iz izolacije</translation>
+    </message>
+    <message>
+        <source>Unstitch</source>
+        <translation>Razdvoji plohe</translation>
+    </message>
+    <message>
+        <source>Untrim</source>
+        <translation>Ukloni obrez.</translation>
+    </message>
+    <message>
+        <source>User Guide</source>
+        <translation>Priručnik</translation>
+    </message>
+    <message>
+        <source>Version History</source>
+        <translation>Povijest verzija</translation>
+    </message>
+    <message>
+        <source>Web</source>
+        <translation>Stijenka</translation>
+    </message>
+    <message>
+        <source>Web Viewer</source>
+        <translation>Mrežni pregl.</translation>
+    </message>
+    <message>
+        <source>Wireframe</source>
+        <translation>Žičani prikaz</translation>
+    </message>
+    <message>
+        <source>Zebra</source>
+        <translation>Zebra</translation>
+    </message>
+    <message>
+        <source>Wrap Body</source>
+        <translation>Omotavanje</translation>
+    </message>
+    <message>
+        <source>Preferences: Git</source>
+        <translation>Postavke: Git</translation>
+    </message>
+    <message>
+        <source>Selection Filters</source>
+        <translation>Filtri odabira</translation>
+    </message>
+    <message>
+        <source>Selection Filter</source>
+        <translation>Filtar odabira</translation>
+    </message>
+    <message>
+        <source>Projected Curve</source>
+        <translation>Proj. krivulja</translation>
+    </message>
+    <message>
+        <source>Zoom to Scale</source>
+        <translation>Na mjerilo</translation>
+    </message>
+    <message>
+        <source>Optimize</source>
+        <translation>Optimiziraj</translation>
+    </message>
+    <message>
+        <source>Select Parent</source>
+        <translation>Nadređeno</translation>
+    </message>
+    <message>
+        <source>Select Child</source>
+        <translation>Podređeno</translation>
+    </message>
+    <message>
+        <source>Cycle</source>
+        <translation>Prebaci</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Isprobavanje</translation>
+    </message>
+    <message>
+        <source>Joints</source>
+        <translation>Spojevi</translation>
+    </message>
+    <message>
+        <source>Capture Position</source>
+        <translation>Zabilježi položaj</translation>
+    </message>
+    <message>
+        <source>Reorient Design</source>
+        <translation>Promj. orijent.</translation>
+    </message>
+    <message>
+        <source>Point Along Path</source>
+        <translation>Točka na putu</translation>
+    </message>
+    <message>
+        <source>Open Read-Only</source>
+        <translation>Samo čitanje</translation>
+    </message>
+    <message>
+        <source>Recover Designs</source>
+        <translation>Oporavi modele</translation>
+    </message>
+    <message>
+        <source>Open in Browser</source>
+        <translation>U pregledniku</translation>
+    </message>
+    <message>
+        <source>Extract Contours</source>
+        <translation>Izvuci izohipse</translation>
+    </message>
+    <message>
+        <source>Image Reference</source>
+        <translation>Referentna slika</translation>
+    </message>
+    <message>
+        <source>Check Geometry</source>
+        <translation>Provj. geom.</translation>
+    </message>
+    <message>
+        <source>Curvature Comb</source>
+        <translation>Češalj zakr.</translation>
+    </message>
+    <message>
+        <source>Symmetry Check</source>
+        <translation>Simetrija</translation>
+    </message>
+    <message>
+        <source>Export Nest PDF</source>
+        <translation>Raspored PDF</translation>
+    </message>
+    <message>
+        <source>Corner Chamfer</source>
+        <translation>Skošenje kuta</translation>
+    </message>
+    <message>
+        <source>Center Point Arc</source>
+        <translation>Luk središta</translation>
+    </message>
+    <message>
+        <source>2-Tangent Circle</source>
+        <translation>Kružn. 2 tang.</translation>
+    </message>
+    <message>
+        <source>3-Tangent Circle</source>
+        <translation>Kružn. 3 tang.</translation>
+    </message>
+    <message>
+        <source>Cycle Rectangles</source>
+        <translation>Pravokutnici</translation>
+    </message>
+    <message>
+        <source>Next Sketch Tool</source>
+        <translation>Sljed. alat</translation>
+    </message>
+    <message>
+        <source>Profile Boundary</source>
+        <translation>Granica profila</translation>
+    </message>
+    <message>
+        <source>Pattern at Points</source>
+        <translation>Uzorak točke</translation>
+    </message>
+    <message>
+        <source>Reference Edges</source>
+        <translation>Ref. bridovi</translation>
+    </message>
+    <message>
+        <source>Machine Library</source>
+        <translation>Bibl. strojeva</translation>
+    </message>
+    <message>
+        <source>Export Snapshot</source>
+        <translation>Izvoz snimke</translation>
+    </message>
+    <message>
+        <source>Export Turntable</source>
+        <translation>Izvoz kruženja</translation>
+    </message>
+    <message>
+        <source>Message History</source>
+        <translation>Povijest poruka</translation>
+    </message>
+    <message>
+        <source>Turn View Down</source>
+        <translation>Zakreni dolje</translation>
+    </message>
+    <message>
+        <source>Previous Design</source>
+        <translation>Preth. model</translation>
+    </message>
+    <message>
+        <source>Plane Along Path</source>
+        <translation>Ravn. na putu</translation>
+    </message>
+    <message>
+        <source>Open Log Folder</source>
+        <translation>Mapa zapisnika</translation>
+    </message>
+    <message>
+        <source>Isocurve Analysis</source>
+        <translation>Izokrivulje</translation>
+    </message>
+    <message>
+        <source>Minimum Radius</source>
+        <translation>Min. polumjer</translation>
+    </message>
+    <message>
+        <source>Convert to Curve</source>
+        <translation>U krivulju</translation>
+    </message>
+    <message>
+        <source>Center Rectangle</source>
+        <translation>Pravok. središta</translation>
+    </message>
+    <message>
+        <source>Center Point Slot</source>
+        <translation>Utor središta</translation>
     </message>
 </context>
 <context>
@@ -33060,6 +39859,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Assembly</source>
         <translation>Sklop</translation>
+    </message>
+    <message>
+        <source>Repair</source>
+        <translation>Popravi</translation>
+    </message>
+    <message>
+        <source>Convert</source>
+        <translation>Pretvori</translation>
     </message>
     <message>
         <source>Create</source>
@@ -33110,12 +39917,12 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Završi skicu</translation>
     </message>
     <message>
-        <source>Profile</source>
-        <translation>Profil</translation>
-    </message>
-    <message>
         <source>Timber</source>
         <translation>Drvena građa</translation>
+    </message>
+    <message>
+        <source>Place</source>
+        <translation>Postavi</translation>
     </message>
     <message>
         <source>Connect</source>
@@ -33314,8 +40121,15 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Dijeli</translation>
     </message>
     <message>
-        <source>Project / Include</source>
-        <translation>Projiciraj / Uključi</translation>
+        <source>Project / Intersect</source>
+        <translation>Projiciraj / Presijeci</translation>
+    </message>
+</context>
+<context>
+    <name>SavedState</name>
+    <message>
+        <source>%1 is saved, but the window could not mark it as saved: %2</source>
+        <translation>%1 je spremljen, ali prozor ga nije mogao označiti kao spremljenog: %2</translation>
     </message>
 </context>
 <context>
@@ -33349,6 +40163,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Koordinatni okvir montaže</translation>
     </message>
     <message>
+        <source>Text</source>
+        <translation>Tekst</translation>
+    </message>
+    <message>
+        <source>Text of %1</source>
+        <translation>Tekst iz %1</translation>
+    </message>
+    <message>
         <source>Origin</source>
         <translation>Ishodište</translation>
     </message>
@@ -33367,6 +40189,62 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Body</source>
         <translation>Tijelo</translation>
+    </message>
+    <message>
+        <source> in %1</source>
+        <translation> u %1</translation>
+    </message>
+    <message>
+        <source>a curved face that is gone</source>
+        <translation>zakrivljena ploha koja više ne postoji</translation>
+    </message>
+    <message>
+        <source>a face that is gone</source>
+        <translation>ploha koja više ne postoji</translation>
+    </message>
+    <message>
+        <source>a curved face of %1</source>
+        <translation>zakrivljena ploha elementa %1</translation>
+    </message>
+    <message>
+        <source>a face of %1</source>
+        <translation>ploha elementa %1</translation>
+    </message>
+    <message>
+        <source>%1 plane of Origin</source>
+        <translation>ravnina %1 ishodišta</translation>
+    </message>
+    <message>
+        <source>%1 plane of %2&apos;s Origin</source>
+        <translation>ravnina %1 ishodišta elementa %2</translation>
+    </message>
+    <message>
+        <source>a plane that is gone</source>
+        <translation>ravnina koja više ne postoji</translation>
+    </message>
+    <message>
+        <source>offset %1</source>
+        <translation>odmak %1</translation>
+    </message>
+    <message>
+        <source>x %1</source>
+        <translation>x %1</translation>
+    </message>
+    <message>
+        <source>y %1</source>
+        <translation>y %1</translation>
+    </message>
+    <message>
+        <source>angle %1</source>
+        <translation>kut %1</translation>
+    </message>
+    <message>
+        <source>flipped</source>
+        <translation>preokrenuto</translation>
+    </message>
+    <message>
+        <source>On: %1</source>
+        <translation>Na: %1</translation>
     </message>
     <message>
         <source>Length</source>
@@ -33411,6 +40289,74 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Items under the pointer</source>
         <translation>Stavke ispod pokazivača</translation>
+    </message>
+    <message>
+        <source>%1: unavailable</source>
+        <translation>%1: nedostupno</translation>
+    </message>
+    <message>
+        <source>%1: unavailable (%2)</source>
+        <translation>%1: nedostupno (%2)</translation>
+    </message>
+    <message>
+        <source>Mass</source>
+        <translation>Masa</translation>
+    </message>
+    <message>
+        <source>no material</source>
+        <translation>bez materijala</translation>
+    </message>
+    <message>
+        <source>a body has no material</source>
+        <translation>tijelo nema materijal</translation>
+    </message>
+    <message>
+        <source>Material</source>
+        <translation>Materijal</translation>
+    </message>
+    <message>
+        <source>Mixed</source>
+        <translation>Mješovito</translation>
+    </message>
+    <message>
+        <source>none</source>
+        <translation>nema</translation>
+    </message>
+    <message>
+        <source>Total length</source>
+        <translation>Ukupna duljina</translation>
+    </message>
+    <message>
+        <source>Total length of edges</source>
+        <translation>Ukupna duljina bridova</translation>
+    </message>
+    <message>
+        <source>Total length of curves</source>
+        <translation>Ukupna duljina krivulja</translation>
+    </message>
+    <message>
+        <source>Total area</source>
+        <translation>Ukupna površina</translation>
+    </message>
+    <message>
+        <source>Total area of faces</source>
+        <translation>Ukupna površina ploha</translation>
+    </message>
+    <message>
+        <source>Total area of profiles</source>
+        <translation>Ukupna površina profila</translation>
+    </message>
+    <message>
+        <source>Total area of bodies</source>
+        <translation>Ukupna površina tijela</translation>
+    </message>
+    <message>
+        <source>Total volume</source>
+        <translation>Ukupni obujam</translation>
+    </message>
+    <message>
+        <source>Total mass</source>
+        <translation>Ukupna masa</translation>
     </message>
 </context>
 <context>
@@ -34009,6 +40955,18 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Iznos tangente</translation>
     </message>
     <message>
+        <source>Select a control polygon segment and a line, an arc or circle (its normal) or another segment.</source>
+        <translation>Odaberite segment kontrolnog poligona i liniju, luk ili kružnicu (njezinu normalu) ili drugi segment.</translation>
+    </message>
+    <message>
+        <source>Select a control polygon segment and a line or another segment.</source>
+        <translation>Odaberite segment kontrolnog poligona i liniju ili drugi segment.</translation>
+    </message>
+    <message>
+        <source>A control polygon segment takes Length, Delta X, Y and Z, Angle, Parallel, Perpendicular, Equal and the axis alignments.</source>
+        <translation>Segment kontrolnog poligona prihvaća Duljina, Pomak X, Y i Z, Kut, Paralelno, Okomito, Jednakost i poravnanja s osima.</translation>
+    </message>
+    <message>
         <source>%1 and %2 are coincident already</source>
         <translation>%1 i %2 već se podudaraju</translation>
     </message>
@@ -34123,6 +41081,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>%1 and %2 share no end: select the point where they join too.</source>
         <translation>%1 i %2 nemaju zajednički kraj. Odaberite i točku njihova spoja.</translation>
+    </message>
+    <message>
+        <source>Select one control polygon segment: its true length.</source>
+        <translation>Odaberite jedan segment kontrolnog poligona: njegova prava duljina.</translation>
+    </message>
+    <message>
+        <source>Select one control polygon segment: the signed offset from its first point to its second.</source>
+        <translation>Odaberite jedan segment kontrolnog poligona: predznačeni pomak od njegove prve do druge točke.</translation>
     </message>
     <message>
         <source>Select one line: its true length.</source>
@@ -34345,12 +41311,24 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Smjer normale</translation>
     </message>
     <message>
+        <source>Segment axis alignment</source>
+        <translation>Poravnanje segmenta s osi</translation>
+    </message>
+    <message>
+        <source>Segment direction alignment</source>
+        <translation>Poravnanje smjera segmenta</translation>
+    </message>
+    <message>
         <source>Offset</source>
         <translation>Odmak</translation>
     </message>
     <message>
         <source>In-plane dimension</source>
         <translation>Kota u ravnini</translation>
+    </message>
+    <message>
+        <source>Segment Length</source>
+        <translation>Duljina segmenta</translation>
     </message>
     <message>
         <source>Dimension</source>
@@ -35305,6 +42283,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Sjenčano sa skrivenim bridovima</translation>
     </message>
     <message>
+        <source>Shaded with Hidden Edges on Hover</source>
+        <translation>Sjenčano sa skrivenim bridovima pri prelasku mišem</translation>
+    </message>
+    <message>
+        <source>Shows the bodies shaded; the body under the pointer see-through, with its hidden edges</source>
+        <translation>Prikazuje tijela sjenčana; tijelo pod pokazivačem je poluprozirno, sa skrivenim bridovima</translation>
+    </message>
+    <message>
         <source>Translucent</source>
         <translation>Poluprozirno</translation>
     </message>
@@ -35522,23 +42508,35 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     </message>
     <message>
         <source>BACK</source>
+        <extracomment>A face of the view cube, in capitals; a short word that fits the face.</extracomment>
         <translation>STRAGA</translation>
     </message>
     <message>
         <source>LEFT</source>
+        <extracomment>A face of the view cube, in capitals; a short word that fits the face.</extracomment>
         <translation>SLIJEVA</translation>
     </message>
     <message>
         <source>RIGHT</source>
+        <extracomment>A face of the view cube, in capitals; a short word that fits the face.</extracomment>
         <translation>ZDESNA</translation>
     </message>
     <message>
         <source>TOP</source>
+        <extracomment>A face of the view cube, in capitals; a short word that fits the face.</extracomment>
         <translation>ODOZGO</translation>
     </message>
     <message>
         <source>BOTTOM</source>
+        <extracomment>A face of the view cube, in capitals; a short word that fits the face.</extracomment>
         <translation>ODOZDO</translation>
+    </message>
+</context>
+<context>
+    <name>WeldLabel</name>
+    <message>
+        <source>Bead</source>
+        <translation>Zavareni šav</translation>
     </message>
 </context>
 <context>
@@ -35614,6 +42612,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Radius</source>
         <translation>Polumjer</translation>
+    </message>
+    <message>
+        <source>Segment angle</source>
+        <translation>Kut segmenta</translation>
+    </message>
+    <message>
+        <source>Segment length</source>
+        <translation>duljina segmenta</translation>
     </message>
     <message>
         <source>Spacing</source>
@@ -36339,8 +43345,16 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>X</translation>
     </message>
     <message>
+        <source>X Offset</source>
+        <translation>Odmak X</translation>
+    </message>
+    <message>
         <source>Y</source>
         <translation>Y</translation>
+    </message>
+    <message>
+        <source>Y Offset</source>
+        <translation>Odmak Y</translation>
     </message>
     <message>
         <source>Z</source>
@@ -37077,6 +44091,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Dodaj svojstvo</translation>
     </message>
     <message>
+        <source>Automatic: masses, areas and volumes take the design&apos;s decimals, other values as many as they have</source>
+        <translation>Automatski: mase, površine i obujmovi imaju decimalna mjesta modela, ostale vrijednosti onoliko koliko ih imaju</translation>
+    </message>
+    <message>
         <source>Level</source>
         <translation>Razina</translation>
     </message>
@@ -37095,6 +44113,65 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Value</source>
         <translation>Vrijednost</translation>
+    </message>
+    <message>
+        <source>Decimals</source>
+        <translation>Decimalna mjesta</translation>
+    </message>
+</context>
+<context>
+    <name>mitcad::AmbientCgTextureSource</name>
+    <message>
+        <source>Textures from &lt;a href=&quot;https://ambientcg.com&quot;&gt;ambientCG&lt;/a&gt;: CC0 textures, free for any use.</source>
+        <translation>Teksture s web-mjesta &lt;a href=&quot;https://ambientcg.com&quot;&gt;ambientCG&lt;/a&gt;: CC0 teksture, slobodne za bilo kakvu uporabu.</translation>
+    </message>
+    <message>
+        <source>ambientCG could not be reached (%1). Check the internet connection.</source>
+        <translation>ambientCG nije dostupan (%1). Provjerite internetsku vezu.</translation>
+    </message>
+    <message>
+        <source>no answer</source>
+        <translation>nema odgovora</translation>
+    </message>
+    <message>
+        <source>ambientCG did not answer in time. Try again later.</source>
+        <translation>ambientCG nije odgovorio na vrijeme. Pokušajte ponovno kasnije.</translation>
+    </message>
+    <message>
+        <source>ambientCG answered with an error (HTTP %1). Try again later.</source>
+        <translation>ambientCG je odgovorio pogreškom (HTTP %1). Pokušajte ponovno kasnije.</translation>
+    </message>
+    <message>
+        <source>ambientCG sent more data than expected.</source>
+        <translation>ambientCG je poslao više podataka nego što se očekivalo.</translation>
+    </message>
+    <message>
+        <source>ambientCG has no texture %1 in %2.</source>
+        <translation>ambientCG nema teksturu %1 u %2.</translation>
+    </message>
+    <message>
+        <source>There is no folder for the texture cache.</source>
+        <translation>Nema mape za predmemoriju tekstura.</translation>
+    </message>
+    <message>
+        <source>Could not write %1: %2</source>
+        <translation>Nije bilo moguće zapisati %1: %2</translation>
+    </message>
+    <message>
+        <source>ambientCG&apos;s textures cannot be unpacked here.</source>
+        <translation>Teksture s ambientCG-a ovdje se ne mogu raspakirati.</translation>
+    </message>
+    <message>
+        <source>The %1 image of ambientCG&apos;s %2 could not be unpacked: %3</source>
+        <translation>Sliku %1 teksture %2 s ambientCG-a nije bilo moguće raspakirati: %3</translation>
+    </message>
+    <message>
+        <source>The %1 image of ambientCG&apos;s %2 is larger than a design embeds (%3).</source>
+        <translation>Slika %1 teksture %2 s ambientCG-a veća je od slike koju model može ugraditi (%3).</translation>
+    </message>
+    <message>
+        <source>ambientCG sent no base color image of %1.</source>
+        <translation>ambientCG nije poslao sliku osnovne boje za %1.</translation>
     </message>
 </context>
 <context>
@@ -37375,28 +44452,64 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Tekstura</translation>
     </message>
     <message>
-        <source>No image</source>
-        <translation>Nema slike</translation>
-    </message>
-    <message>
         <source>A PNG or JPEG image for the base color, relative to the design&apos;s folder or absolute</source>
         <translation>Slika PNG ili JPEG za osnovnu boju. Put može biti relativan u odnosu na mapu modela ili apsolutan</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Normala</translation>
+    </message>
+    <message>
+        <source>A normal map: the surface&apos;s small dents and bumps, green up</source>
+        <translation>Karta normala: sitna udubljenja i ispupčenja površine, zeleno prema gore</translation>
+    </message>
+    <message>
+        <source>A gray image of the roughness: black a mirror finish, white fully matt</source>
+        <translation>Siva slika hrapavosti: crno je zrcalni sjaj, bijelo potpuno mat</translation>
+    </message>
+    <message>
+        <source>A gray image of the metalness: black a non-metal, white a metal</source>
+        <translation>Siva slika metalnosti: crno je nemetal, bijelo metal</translation>
+    </message>
+    <message>
+        <source>Ambient occlusion</source>
+        <translation>Ambijentalna okluzija</translation>
+    </message>
+    <message>
+        <source>A gray image that darkens the base color in creases and gaps</source>
+        <translation>Siva slika koja zatamnjuje osnovnu boju u naborima i procjepima</translation>
+    </message>
+    <message>
+        <source>Displacement</source>
+        <translation>Pomak</translation>
+    </message>
+    <message>
+        <source>A gray height image: the rendered view shows white raised over black</source>
+        <translation>Siva slika visine: renderirani prikaz pokazuje bijelo izdignuto iznad crnog</translation>
     </message>
     <message>
         <source>Choose…</source>
         <translation>Odaberi…</translation>
     </message>
     <message>
+        <source>Choose the image file</source>
+        <translation>Odaberite datoteku slike</translation>
+    </message>
+    <message>
         <source>Remove</source>
         <translation>Ukloni</translation>
     </message>
     <message>
-        <source>No texture: the base color only</source>
-        <translation>Bez teksture: samo osnovna boja</translation>
+        <source>Remove this image; the other images stay</source>
+        <translation>Ukloni ovu sliku; ostale slike ostaju</translation>
     </message>
     <message>
-        <source>Image</source>
-        <translation>Slika</translation>
+        <source>How far the displacement image&apos;s white stands above its black</source>
+        <translation>Koliko bijelo na slici pomaka stoji iznad crnog</translation>
+    </message>
+    <message>
+        <source>Displacement amount</source>
+        <translation>Iznos pomaka</translation>
     </message>
     <message>
         <source>How wide one repeat of the image is on the body</source>
@@ -37449,6 +44562,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>The design file keeps a copy of the image, so it goes with the design</source>
         <translation>Datoteka modela čuva kopiju slike kako bi slika putovala s modelom</translation>
+    </message>
+    <message>
+        <source>Fetch Texture</source>
+        <translation>Dohvati teksturu</translation>
+    </message>
+    <message>
+        <source>Fetch the texture from the internet and add it to the design</source>
+        <translation>Dohvati teksturu s interneta i dodaj je u model</translation>
     </message>
     <message>
         <source>New</source>
@@ -37591,12 +44712,36 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>%1 – kopija %2</translation>
     </message>
     <message>
-        <source>No texture: choose a PNG or JPEG image for the base color.</source>
-        <translation>Nema teksture. Odaberite sliku PNG ili JPEG za osnovnu boju.</translation>
+        <source>Fetching the texture from %1 (%2)…</source>
+        <translation>Dohvaćanje teksture s %1 (%2)…</translation>
+    </message>
+    <message>
+        <source>The views show the color of the appearance until the texture arrives.</source>
+        <translation>Prikazi prikazuju boju izgleda dok tekstura ne stigne.</translation>
+    </message>
+    <message>
+        <source>Texture from %1 not fetched: %2</source>
+        <translation>Tekstura s %1 nije dohvaćena: %2</translation>
+    </message>
+    <message>
+        <source>Texture from %1 not fetched (%2)</source>
+        <translation>Tekstura s %1 nije dohvaćena (%2)</translation>
+    </message>
+    <message>
+        <source>The design does not have the texture of this appearance; the views show its color.</source>
+        <translation>Model nema teksturu ovog izgleda, a prikazi prikazuju njegovu boju.</translation>
+    </message>
+    <message>
+        <source>No texture: choose a PNG or JPEG image for the base color or another map.</source>
+        <translation>Nema teksture: odaberite PNG ili JPEG sliku za osnovnu boju ili drugu kartu.</translation>
     </message>
     <message>
         <source>The texture is not drawn: %1. The rendered view shows the base color.</source>
         <translation>Tekstura nije prikazana: %1. Renderirani prikaz pokazuje osnovnu boju.</translation>
+    </message>
+    <message>
+        <source>No base color image: the rendered view draws the other images over the base color.</source>
+        <translation>Nema slike osnovne boje: renderirani prikaz crta ostale slike preko osnovne boje.</translation>
     </message>
     <message>
         <source>The images are built into MitCad. </source>
@@ -37613,14 +44758,6 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>The shaded view draws the image; the rendered view draws the whole set.</source>
         <translation>Osjenčani prikaz iscrtava sliku, a renderirani prikaz iscrtava sve mape teksture.</translation>
-    </message>
-    <message>
-        <source>Maps: base color, %1%2.</source>
-        <translation>Mape: osnovna boja, %1%2.</translation>
-    </message>
-    <message>
-        <source> (embedded)</source>
-        <translation> (ugrađeno)</translation>
     </message>
     <message>
         <source>From %1: %2%3.</source>
@@ -38005,6 +45142,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>položaj %1</translation>
     </message>
     <message>
+        <source>purchased item %1</source>
+        <translation>kupljena stavka %1</translation>
+    </message>
+    <message>
         <source>drawing %1</source>
         <translation>crtež %1</translation>
     </message>
@@ -38051,6 +45192,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>manual G-code %1</source>
         <translation>ručni G-kod %1</translation>
+    </message>
+    <message>
+        <source>pattern %1 (its operations stay)</source>
+        <translation>Uzorak putanje alata %1 (operacije su zadržane)</translation>
     </message>
     <message>
         <source>points profile %1</source>
@@ -38208,6 +45353,46 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <source>Paste %1</source>
         <translation>Zalijepi %1</translation>
     </message>
+    <message numerus="yes">
+        <source>Paste New %n Component(s)</source>
+        <translation>
+            <numerusform>Zalijepi %n novu komponentu</numerusform>
+            <numerusform>Zalijepi %n nove komponente</numerusform>
+            <numerusform>Zalijepi %n novih komponenti</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Paste %n Component(s)</source>
+        <translation>
+            <numerusform>Zalijepi %n komponentu</numerusform>
+            <numerusform>Zalijepi %n komponente</numerusform>
+            <numerusform>Zalijepi %n komponenti</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Could not copy: %1</source>
+        <translation>Kopiranje nije uspjelo: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Copied %n component(s): Paste places them again in this design, or puts their bodies into another open design.</source>
+        <translation>
+            <numerusform>Kopirana je %n komponenta: Zalijepi je ponovno postavlja u ovom modelu ili umeće njezina tijela u drugi otvoreni model.</numerusform>
+            <numerusform>Kopirane su %n komponente: Zalijepi ih ponovno postavlja u ovom modelu ili umeće njihova tijela u drugi otvoreni model.</numerusform>
+            <numerusform>Kopirano je %n komponenti: Zalijepi ih ponovno postavlja u ovom modelu ili umeće njihova tijela u drugi otvoreni model.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Copied 1 body: Paste puts it into this design or another open design.</source>
+        <translation>Kopirano 1 tijelo: Zalijepi ga umeće u ovaj model ili u drugi otvoreni model.</translation>
+    </message>
+    <message>
+        <source>Copied %1 bodies: Paste puts them into this design or another open design.</source>
+        <translation>Kopirana tijela: %1. Zalijepi ih umeće u ovaj model ili u drugi otvoreni model.</translation>
+    </message>
+    <message>
+        <source>Paste %1 Bodies</source>
+        <translation>Zalijepi tijela: %1</translation>
+    </message>
     <message>
         <source>Open</source>
         <translation>Otvori</translation>
@@ -38223,6 +45408,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Create Drawing…</source>
         <translation>Izradi crtež…</translation>
+    </message>
+    <message>
+        <source>Show Warning History</source>
+        <translation>Prikaži povijest upozorenja</translation>
     </message>
     <message>
         <source>Hide</source>
@@ -38299,6 +45488,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Save as Holder…</source>
         <translation>Spremi kao držač…</translation>
+    </message>
+    <message>
+        <source>Save as Fixture…</source>
+        <translation>Spremi kao steznik…</translation>
     </message>
     <message>
         <source>Export…</source>
@@ -38384,6 +45577,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Release from Pattern</source>
         <translation>Oslobodi iz uzorka</translation>
+    </message>
+    <message>
+        <source>Bring the Holes Along</source>
+        <translation>Povedi provrte sa sobom</translation>
     </message>
     <message>
         <source>Show When…</source>
@@ -38516,10 +45713,6 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Pronađi ponovljene dijelove</translation>
     </message>
     <message>
-        <source>Appearance…</source>
-        <translation>Izgled…</translation>
-    </message>
-    <message>
         <source>Edit Sheet Rules</source>
         <translation>Uredi pravila za lim</translation>
     </message>
@@ -38564,6 +45757,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Ponovno projiciraj</translation>
     </message>
     <message>
+        <source>Project Sketch Again</source>
+        <translation>Ponovno projiciraj skicu</translation>
+    </message>
+    <message>
         <source>Look At</source>
         <translation>Pogledaj</translation>
     </message>
@@ -38578,6 +45775,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Create Sketch</source>
         <translation>Izradi skicu</translation>
+    </message>
+    <message>
+        <source>Keep Screen Size</source>
+        <translation>Zadrži veličinu na zaslonu</translation>
     </message>
     <message>
         <source>Change Active Units</source>
@@ -38598,6 +45799,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Update with Current View</source>
         <translation>Ažuriraj trenutačnim prikazom</translation>
+    </message>
+    <message>
+        <source>Edit Named View…</source>
+        <translation>Uredi imenovani prikaz…</translation>
     </message>
     <message>
         <source>New Section Analysis</source>
@@ -38780,6 +45985,18 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Snimi ponovno</translation>
     </message>
     <message>
+        <source>Add Purchased Item…</source>
+        <translation>Dodaj kupljenu stavku…</translation>
+    </message>
+    <message>
+        <source>Edit Purchased Item…</source>
+        <translation>Uredi kupljenu stavku…</translation>
+    </message>
+    <message>
+        <source>Remove Purchased Item</source>
+        <translation>Ukloni kupljenu stavku</translation>
+    </message>
+    <message>
         <source>Edit Flat Pattern</source>
         <translation>Uredi razvijeni lim</translation>
     </message>
@@ -38892,6 +46109,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Nova priprema obrade</translation>
     </message>
     <message>
+        <source>Paste Setup</source>
+        <translation>Zalijepi pripremu</translation>
+    </message>
+    <message>
+        <source>Copy a setup first</source>
+        <translation>Prvo kopirajte pripremu</translation>
+    </message>
+    <message>
         <source>Generate</source>
         <translation>Generiraj</translation>
     </message>
@@ -38908,8 +46133,44 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Naknadno obradi…</translation>
     </message>
     <message>
+        <source>Setup Sheet…</source>
+        <translation>List pripreme…</translation>
+    </message>
+    <message>
+        <source>Sort by Tool</source>
+        <translation>Sortiraj prema alatu za rezanje</translation>
+    </message>
+    <message>
+        <source>A lathe setup keeps its order</source>
+        <translation>Postupci tokarenja zadržavaju svoj izvorni redoslijed</translation>
+    </message>
+    <message>
+        <source>Insert Fixture…</source>
+        <translation>Umetni steznik…</translation>
+    </message>
+    <message>
+        <source>Fixtures are for mill setups</source>
+        <translation>Steznici su za pripreme na glodalici</translation>
+    </message>
+    <message>
         <source>Update Tools from Crib…</source>
         <translation>Ažuriraj alate iz skladišta…</translation>
+    </message>
+    <message>
+        <source>New Operation</source>
+        <translation>Nova operacija</translation>
+    </message>
+    <message>
+        <source>Make Hole Operations…</source>
+        <translation>Izradi operacije za provrte…</translation>
+    </message>
+    <message>
+        <source>Paste Operations</source>
+        <translation>Zalijepi operacije</translation>
+    </message>
+    <message>
+        <source>Copy operations first</source>
+        <translation>Prvo kopirajte operacije</translation>
     </message>
     <message>
         <source>It is the first setup</source>
@@ -38928,6 +46189,30 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Simuliraj iz sirovog pripremka</translation>
     </message>
     <message>
+        <source>Edit Pattern…</source>
+        <translation>Uredi uzorak putanje alata…</translation>
+    </message>
+    <message>
+        <source>It is the pattern&apos;s only operation: Delete the pattern instead</source>
+        <translation>To je jedina operacija strojne obrade u uzorku. Umjesto toga izbrišite uzorak</translation>
+    </message>
+    <message>
+        <source>Only the pattern&apos;s first or last operation can leave it</source>
+        <translation>Iz uzorka se može ukloniti samo prva ili posljednja operacija strojne obrade</translation>
+    </message>
+    <message>
+        <source>Remove from Pattern</source>
+        <translation>Ukloni iz uzorka putanje alata</translation>
+    </message>
+    <message>
+        <source>Add to New Pattern</source>
+        <translation>Dodaj u novi uzorak putanje alata</translation>
+    </message>
+    <message>
+        <source>A lathe setup has no patterns</source>
+        <translation>Obrasci putanja alata nisu dostupni za postavke tokarskih strojeva</translation>
+    </message>
+    <message>
         <source>It is the setup&apos;s first operation</source>
         <translation>To je prva operacija u pripremi obrade</translation>
     </message>
@@ -38938,6 +46223,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Duplicate</source>
         <translation>Dupliciraj</translation>
+    </message>
+    <message>
+        <source>Paste After</source>
+        <translation>Zalijepi nakon</translation>
+    </message>
+    <message>
+        <source>New Operation After</source>
+        <translation>Nova operacija nakon</translation>
     </message>
     <message>
         <source>The set is empty</source>
@@ -38962,6 +46255,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Select</source>
         <translation>Odaberi</translation>
+    </message>
+    <message>
+        <source>The set has no bodies or components</source>
+        <translation>Skup nema tijela ni komponenti</translation>
     </message>
     <message>
         <source>Add Selection</source>
@@ -39030,6 +46327,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Edit Feature</source>
         <translation>Uredi operaciju</translation>
+    </message>
+    <message>
+        <source>Edit Hole Positions</source>
+        <translation>Uredi položaje provrta</translation>
     </message>
     <message>
         <source>Re-attach…</source>
@@ -39151,6 +46452,22 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <source>Make Unselectable</source>
         <translation>Onemogući odabir</translation>
     </message>
+    <message numerus="yes">
+        <source>Ground %n Component(s)</source>
+        <translation>
+            <numerusform>Fiksiraj položaj: %n komponenta</numerusform>
+            <numerusform>Fiksiraj položaj: %n komponente</numerusform>
+            <numerusform>Fiksiraj položaj: %n komponenti</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Unground %n Component(s)</source>
+        <translation>
+            <numerusform>Oslobodi položaj: %n komponenta</numerusform>
+            <numerusform>Oslobodi položaj: %n komponente</numerusform>
+            <numerusform>Oslobodi položaj: %n komponenti</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Delete Components</source>
         <translation>Izbriši komponente</translation>
@@ -39166,6 +46483,86 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>The results have no bodies to give an appearance.</source>
         <translation>U rezultatima nema tijela kojima se može dodijeliti izgled.</translation>
+    </message>
+    <message>
+        <source>Point: %1</source>
+        <translation>Točka: %1</translation>
+    </message>
+    <message>
+        <source>Hole: %1</source>
+        <translation>Provrt: %1</translation>
+    </message>
+    <message>
+        <source>Joint: %1</source>
+        <translation>Spoj: %1</translation>
+    </message>
+    <message>
+        <source>Component: %1</source>
+        <translation>Komponenta: %1</translation>
+    </message>
+    <message>
+        <source>Set: the first of %1, mounted by a pattern</source>
+        <translation>Skup: prvi od %1, montiran uzorkom</translation>
+    </message>
+    <message>
+        <source>Set: the first of %1, %2 apart</source>
+        <translation>Skup: prvi od %1, na razmaku %2</translation>
+    </message>
+    <message>
+        <source>Set: copy %1 of %2 of %3, mounted by a pattern</source>
+        <translation>Skup: kopija %1 od %2 od %3, montirana uzorkom</translation>
+    </message>
+    <message>
+        <source>Set: copy %1 of %2 of %3, %4 apart</source>
+        <translation>Skup: kopija %1 od %2 od %3, na razmaku %4</translation>
+    </message>
+    <message>
+        <source>Mount setup: %1</source>
+        <translation>Postavke montaže: %1</translation>
+    </message>
+    <message>
+        <source>Copied feature: %1</source>
+        <translation>Kopirana operacija: %1</translation>
+    </message>
+    <message>
+        <source>Fastener: %1</source>
+        <translation>Spojni element: %1</translation>
+    </message>
+    <message>
+        <source>Mount %1</source>
+        <translation>Montaža: %1</translation>
+    </message>
+    <message>
+        <source>Edit on Its Own</source>
+        <translation>Uredi zasebno</translation>
+    </message>
+    <message>
+        <source>Edit %1 on its own?</source>
+        <translation>Urediti %1 zasebno?</translation>
+    </message>
+    <message>
+        <source>%1 is part of the mount of %2. Editing it on its own turns the mount into separate features: the joint, the points, the holes and the fasteners stay as they are, but Mount Component no longer edits them, and a change to the mount is then made to each of them on its own.
+
+Undo takes back the edit and the separation together.</source>
+        <translation>%1 dio je montaže %2. Zasebno uređivanje pretvara montažu u zasebne operacije: spoj, točke, provrti i spojni elementi ostaju kakvi jesu, ali ih Montiraj komponentu više ne uređuje, a promjena montaže tada se radi na svakom od njih zasebno.
+
+Poništavanje vraća uređivanje i razdvajanje zajedno.</translation>
+    </message>
+    <message>
+        <source>Continue</source>
+        <translation>Nastavi</translation>
+    </message>
+    <message>
+        <source>The mount of %1 is now separate features: Undo takes that back as a step of its own.</source>
+        <translation>Montaža %1 sada se sastoji od zasebnih operacija: poništavanje to vraća kao zaseban korak.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Removed %n unused item(s), %1 in all.</source>
+        <translation>
+            <numerusform>Uklonjena je %n nekorištena stavka, ukupno %1.</numerusform>
+            <numerusform>Uklonjene su %n nekorištene stavke, ukupno %1.</numerusform>
+            <numerusform>Uklonjeno je %n nekorištenih stavki, ukupno %1.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select the component to replace, in the Browser or the view.</source>
@@ -39264,8 +46661,16 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Obrni vidljivost</translation>
     </message>
     <message>
+        <source>Appearance</source>
+        <translation>Izgled</translation>
+    </message>
+    <message>
         <source>More…</source>
         <translation>Više…</translation>
+    </message>
+    <message>
+        <source>This design</source>
+        <translation>Ovaj model</translation>
     </message>
     <message>
         <source>Default Material…</source>
@@ -39288,12 +46693,24 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Postavljeno u povezanom modelu koji ovdje nije moguće otvoriti</translation>
     </message>
     <message>
+        <source>1 linked component: its material is set in its linked design</source>
+        <translation>1 povezana komponenta: njezin je materijal postavljen u njezinu povezanom modelu</translation>
+    </message>
+    <message>
+        <source>%1 linked components: their materials are set in their linked designs</source>
+        <translation>povezanih komponenti: %1; njihovi su materijali postavljeni u njihovim povezanim modelima</translation>
+    </message>
+    <message>
         <source>Assign to &amp;All</source>
         <translation>Dodijeli &amp;svima</translation>
     </message>
     <message>
         <source>&amp;Choose Bodies…</source>
         <translation>&amp;Odaberi tijela…</translation>
+    </message>
+    <message>
+        <source>Some rows were left as they are: dimmed by Isolate, hidden with a component above them, or following a Show When condition.</source>
+        <translation>Neki su reci ostavljeni kakvi jesu: zatamnjeni s Izoliraj, skriveni komponentom iznad njih ili podložni uvjetu Prikaži kada.</translation>
     </message>
 </context>
 <context>
@@ -39325,6 +46742,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Not selectable in the view</source>
         <translation>Odabir u prikazu nije moguć</translation>
+    </message>
+    <message>
+        <source>Something in it is not selectable in the view</source>
+        <translation>Nešto u njemu nije moguće odabrati u prikazu</translation>
     </message>
     <message>
         <source>Hidden by Isolate: click to show it too</source>
@@ -39403,6 +46824,22 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Ovojnica</translation>
     </message>
     <message>
+        <source>%1, a mesh body, made by %2</source>
+        <translation>%1, mrežasto tijelo, izradio %2</translation>
+    </message>
+    <message>
+        <source>%1, a mesh body</source>
+        <translation>%1, mrežasto tijelo</translation>
+    </message>
+    <message>
+        <source>%1, a surface body, made by %2</source>
+        <translation>%1, plošno tijelo, izradio %2</translation>
+    </message>
+    <message>
+        <source>%1, a surface body</source>
+        <translation>%1, plošno tijelo</translation>
+    </message>
+    <message>
         <source>%1, made by %2</source>
         <translation>%1, rezultat operacije %2</translation>
     </message>
@@ -39417,6 +46854,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Print orientation: %1</source>
         <translation>Orijentacija ispisa: %1</translation>
+    </message>
+    <message>
+        <source>Grain along a chosen direction</source>
+        <translation>Vlakna duž odabranog smjera</translation>
     </message>
     <message>
         <source>Appearance = %1</source>
@@ -39517,6 +46958,26 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>, conflicting joints</source>
         <translation>, proturječni spojevi</translation>
+    </message>
+    <message>
+        <source>Hide the joints in the view</source>
+        <translation>Sakrij spojeve u prikazu</translation>
+    </message>
+    <message>
+        <source>Show every joint in the view</source>
+        <translation>Prikaži sve spojeve u prikazu</translation>
+    </message>
+    <message>
+        <source>Shown with the Joints folder: click to hide this joint only</source>
+        <translation>Prikazuje se s mapom Spojevi: kliknite za skrivanje samo ovog spoja</translation>
+    </message>
+    <message>
+        <source>Hide the joint in the view</source>
+        <translation>Sakrij spoj u prikazu</translation>
+    </message>
+    <message>
+        <source>Show the joint in the view</source>
+        <translation>Prikaži spoj u prikazu</translation>
     </message>
     <message>
         <source>Motion Links</source>
@@ -39750,6 +47211,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <source>Preset: %1</source>
         <translation>Predložak postavki: %1</translation>
     </message>
+    <message>
+        <source>Right-click it and choose Bring the Holes Along.</source>
+        <translation>Kliknite je desnom tipkom miša i odaberite Povedi provrte sa sobom.</translation>
+    </message>
     <message numerus="yes">
         <source>%1: one component, %n occurrence(s), each with the values it keeps of its own</source>
         <translation>
@@ -39827,6 +47292,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>%1: ručno uneseni G-kod. Zapisuje se u izvornom obliku, bez simulacije ili ponovnog učitavanja</translation>
     </message>
     <message>
+        <source>Suppressed: its operations are cut once, where they are</source>
+        <translation>Onemogućeno: operacije strojne obrade izvode se jednom na izvornim položajima</translation>
+    </message>
+    <message>
         <source>toolpath up to date</source>
         <translation>putanja alata je ažurna</translation>
     </message>
@@ -39849,6 +47318,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Its tool T%1 has other values in the machine&apos;s crib: Update Tools from Crib… on its setup.</source>
         <translation>Njegov alat T%1 ima drukčije vrijednosti u skladištu stroja: Ažuriraj alate iz skladišta… na njegovoj pripremi obrade.</translation>
+    </message>
+    <message>
+        <source>T%1: not in the setup&apos;s machine&apos;s tools</source>
+        <translation>T%1: nije među alatima stroja pripreme</translation>
+    </message>
+    <message>
+        <source>%1: the tool of %2</source>
+        <translation>%1: alat operacije %2</translation>
     </message>
     <message numerus="yes">
         <source>%1: points profile, %n point(s)</source>
@@ -39927,6 +47404,26 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>ništa</translation>
     </message>
     <message>
+        <source>Purchased Items</source>
+        <translation>Kupljene stavke</translation>
+    </message>
+    <message>
+        <source>Bought but not modeled: rows of the Bill of Materials after the components</source>
+        <translation>Kupljeno, ali nemodelirano: reci sastavnice nakon komponenata</translation>
+    </message>
+    <message>
+        <source>%1 × %2</source>
+        <translation>%1 × %2</translation>
+    </message>
+    <message>
+        <source>Quantity %1</source>
+        <translation>Količina %1</translation>
+    </message>
+    <message>
+        <source>%1, part number %2</source>
+        <translation>%1, broj dijela %2</translation>
+    </message>
+    <message>
         <source>Print Analysis</source>
         <translation>Analiza ispisa</translation>
     </message>
@@ -39969,6 +47466,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Section Analysis</source>
         <translation>Analiza presjeka</translation>
+    </message>
+    <message>
+        <source>%1: something it uses is not there at the timeline marker</source>
+        <translation>%1: nešto što koristi ne postoji na oznaci vremenske crte</translation>
     </message>
     <message>
         <source>%1 uses %2 in %3</source>
@@ -40228,6 +47729,168 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     </message>
 </context>
 <context>
+    <name>mitcad::CamCuttingDataPage</name>
+    <message>
+        <source>Materials for:</source>
+        <translation>Materijali za:</translation>
+    </message>
+    <message>
+        <source>Milling</source>
+        <translation>Glodanje</translation>
+    </message>
+    <message>
+        <source>Router</source>
+        <translation>CNC glodalica za drvo</translation>
+    </message>
+    <message>
+        <source>The materials a mill offers, or a router (a machine whose rigidity is Router)</source>
+        <translation>Materijali koje nudi glodalica ili glodalica za drvo (stroj čija je krutost CNC glodalica za drvo)</translation>
+    </message>
+    <message>
+        <source>Add Material…</source>
+        <translation>Dodaj materijal…</translation>
+    </message>
+    <message>
+        <source>Type your shop&apos;s numbers over MitCad&apos;s (gray). An empty cell uses MitCad&apos;s number. Shared by every machine; Calculate… uses them.</source>
+        <translation>Upišite vlastite vrijednosti preko MitCadovih (sivo). Prazna ćelija koristi MitCadovu vrijednost. Zajedničko je svim strojevima; Izračunaj… ih koristi.</translation>
+    </message>
+    <message>
+        <source>Material</source>
+        <translation>Materijal</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Spremi</translation>
+    </message>
+    <message>
+        <source>There is no user library folder: the numbers cannot be saved.</source>
+        <translation>Ne postoji korisnička mapa biblioteke: vrijednosti se ne mogu spremiti.</translation>
+    </message>
+    <message>
+        <source>Saved in %1 (version %2)</source>
+        <translation>Spremljeno u %1 (verzija %2)</translation>
+    </message>
+    <message>
+        <source>Every material is on the list</source>
+        <translation>Svi su materijali na popisu</translation>
+    </message>
+    <message>
+        <source>Reset to MitCad&apos;s Numbers</source>
+        <translation>Vrati na MitCadove vrijednosti</translation>
+    </message>
+    <message>
+        <source>Remove from List</source>
+        <translation>Ukloni s popisa</translation>
+    </message>
+</context>
+<context>
+    <name>mitcad::CamHolePlanDialog</name>
+    <message>
+        <source>Make Hole Operations</source>
+        <translation>Izradi operacije za provrte</translation>
+    </message>
+    <message>
+        <source>The setup&apos;s holes in groups. Tick the ones to drill: one Spot starts every drill, then one Drill a group, each kept to its group as the model changes. Tools not in the machine are put in it.</source>
+        <translation>Provrti pripreme po skupinama. Označite one koje treba izbušiti: jedno centriranje započinje svako bušenje, zatim po jedno bušenje za skupinu, svako vezano uz svoju skupinu kad se model promijeni. Alati kojih nema u stroju stavljaju se u njega.</translation>
+    </message>
+    <message>
+        <source>Holes</source>
+        <translation>Provrti</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Veličina</translation>
+    </message>
+    <message>
+        <source>Depth</source>
+        <translation>Dubina</translation>
+    </message>
+    <message>
+        <source>Drill</source>
+        <translation>Bušenje</translation>
+    </message>
+    <message>
+        <source>Note</source>
+        <translation>Napomena</translation>
+    </message>
+    <message>
+        <source>Spot Drill First</source>
+        <translation>Prvo centriranje</translation>
+    </message>
+    <message>
+        <source>One Spot for all the holes, to start the drills (not a chamfer)</source>
+        <translation>Jedno centriranje za sve provrte, kojim započinju bušenja (nije skošenje)</translation>
+    </message>
+    <message>
+        <source>Spot Diameter</source>
+        <translation>Promjer centriranja</translation>
+    </message>
+    <message>
+        <source>Auto (smallest drill)</source>
+        <translation>Automatski (najmanje svrdlo)</translation>
+    </message>
+    <message>
+        <source>How wide the spot is at the top (mm); empty: the smallest drill&apos;s diameter</source>
+        <translation>Koliko je centriranje široko na vrhu (mm); prazno: promjer najmanjeg svrdla</translation>
+    </message>
+    <message>
+        <source>Spot Tool</source>
+        <translation>Alat za centriranje</translation>
+    </message>
+    <message>
+        <source>Make Operations</source>
+        <translation>Izradi operacije</translation>
+    </message>
+    <message>
+        <source>%1 (tap drill Ø%2)</source>
+        <translation>%1 (svrdlo za navoj Ø%2)</translation>
+    </message>
+    <message>
+        <source>Ø%1</source>
+        <translation>Ø%1</translation>
+    </message>
+    <message>
+        <source>through</source>
+        <translation>prolazni</translation>
+    </message>
+    <message>
+        <source>drill point</source>
+        <translation>vrh svrdla</translation>
+    </message>
+    <message>
+        <source>flat</source>
+        <translation>ravno</translation>
+    </message>
+    <message>
+        <source>%1 %2</source>
+        <translation>%1 %2</translation>
+    </message>
+    <message>
+        <source>T%1 %2</source>
+        <translation>T%1 %2</translation>
+    </message>
+    <message>
+        <source>%1 (from %2)</source>
+        <translation>%1 (iz %2)</translation>
+    </message>
+    <message>
+        <source>Ø%1 drill, made</source>
+        <translation>Svrdlo Ø%1, izrađeno</translation>
+    </message>
+    <message>
+        <source>Suggested: %1</source>
+        <translation>Predloženo: %1</translation>
+    </message>
+    <message>
+        <source>a spot drill, made</source>
+        <translation>svrdlo za centriranje, izrađeno</translation>
+    </message>
+    <message>
+        <source>Put in the machine: %1.</source>
+        <translation>Stavljeno u stroj: %1.</translation>
+    </message>
+</context>
+<context>
     <name>mitcad::CamLibrariesDialog</name>
     <message>
         <source>Libraries</source>
@@ -40278,6 +47941,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Držači</translation>
     </message>
     <message>
+        <source>Fixtures</source>
+        <translation>Steznici</translation>
+    </message>
+    <message>
+        <source>Cutting Data</source>
+        <translation>Podaci o rezanju</translation>
+    </message>
+    <message>
         <source>The holder library cannot be read.</source>
         <translation>Biblioteku držača nije moguće učitati.</translation>
     </message>
@@ -40316,6 +47987,257 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>collet chuck</source>
         <translation>stezna glava s čahurom</translation>
+    </message>
+    <message>
+        <source>Insert for:</source>
+        <translation>Umetni za:</translation>
+    </message>
+    <message>
+        <source>The setup whose stock it holds: it is put under it and joins its Fixtures</source>
+        <translation>Priprema čiji sirovac drži: steznik se stavlja pod nju i postaje dio njezinih steznika</translation>
+    </message>
+    <message>
+        <source>No setup (at the design&apos;s origin)</source>
+        <translation>Bez pripreme (u ishodištu modela)</translation>
+    </message>
+    <message>
+        <source>Insert in Design</source>
+        <translation>Umetni u model</translation>
+    </message>
+    <message>
+        <source>Copies the fixture into this design, as a component of its own</source>
+        <translation>Kopira steznik u ovaj model, kao zasebnu komponentu</translation>
+    </message>
+    <message>
+        <source>To add a fixture of your own, right-click its bodies or its component in a design and choose Save as Fixture…. Its file is an ordinary design: open it to change it.</source>
+        <translation>Za dodavanje vlastitog steznika desnom tipkom miša kliknite njegova tijela ili njegovu komponentu u modelu i odaberite Spremi kao steznik…. Njegova je datoteka obični model: otvorite je za izmjenu.</translation>
+    </message>
+    <message>
+        <source>Open Fixtures Folder</source>
+        <translation>Otvori mapu steznika</translation>
+    </message>
+    <message>
+        <source>Your fixtures&apos; design files, in your library</source>
+        <translation>Datoteke modela vaših steznika, u vašoj biblioteci</translation>
+    </message>
+    <message>
+        <source>Your fixture library is empty.</source>
+        <translation>Vaša biblioteka steznika je prazna.</translation>
+    </message>
+    <message>
+        <source>Choose a fixture to see it.</source>
+        <translation>Odaberite steznik da biste ga vidjeli.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n body(ies)</source>
+        <translation>
+            <numerusform>%n tijelo</numerusform>
+            <numerusform>%n tijela</numerusform>
+            <numerusform>%n tijela</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Size: X %1, Y %2, Z %3</source>
+        <translation>Veličina: X %1, Y %2, Z %3</translation>
+    </message>
+    <message>
+        <source>Insert Fixture</source>
+        <translation>Umetni steznik</translation>
+    </message>
+    <message>
+        <source>%1 names no bodies, so it now machines the fixture too. Edit it and pick its Bodies.</source>
+        <translation>%1 ne navodi nijedno tijelo, pa sada obrađuje i steznik. Uredite ga i odaberite njegova tijela.</translation>
+    </message>
+</context>
+<context>
+    <name>mitcad::CamMachineTablePage</name>
+    <message>
+        <source>None</source>
+        <translation>Nijedan</translation>
+    </message>
+    <message>
+        <source>T-Slot Table</source>
+        <translation>Stol s T-utorima</translation>
+    </message>
+    <message>
+        <source>Grid Plate</source>
+        <translation>Rešetkasta ploča</translation>
+    </message>
+    <message>
+        <source>Flat Bed</source>
+        <translation>Ravni stol</translation>
+    </message>
+    <message>
+        <source>From a Part File</source>
+        <translation>Iz datoteke dijela</translation>
+    </message>
+    <message>
+        <source>What Simulate draws under the stock; toolpaths are not checked against it</source>
+        <translation>Ono što Simuliraj crta ispod sirovca; putanje alata ne provjeravaju se s obzirom na njega</translation>
+    </message>
+    <message>
+        <source>Table</source>
+        <translation>Stol</translation>
+    </message>
+    <message>
+        <source>Choose File…</source>
+        <translation>Odaberi datoteku…</translation>
+    </message>
+    <message>
+        <source>A MitCad design or a STEP, IGES, STL or OBJ file; its shape is kept with the machine</source>
+        <translation>MitCad model ili datoteka STEP, IGES, STL ili OBJ; njezin se oblik čuva sa strojem</translation>
+    </message>
+    <message>
+        <source>Part</source>
+        <translation>Dio</translation>
+    </message>
+    <message>
+        <source>Z</source>
+        <translation>Z</translation>
+    </message>
+    <message>
+        <source>Y</source>
+        <translation>Y</translation>
+    </message>
+    <message>
+        <source>X</source>
+        <translation>X</translation>
+    </message>
+    <message>
+        <source>The axis that points up from the table in the file</source>
+        <translation>Os koja u datoteci pokazuje prema gore od stola</translation>
+    </message>
+    <message>
+        <source>Up in the File</source>
+        <translation>Gore u datoteci</translation>
+    </message>
+    <message>
+        <source>Length X</source>
+        <translation>Duljina X</translation>
+    </message>
+    <message>
+        <source>Width Y</source>
+        <translation>Širina Y</translation>
+    </message>
+    <message>
+        <source>Thickness</source>
+        <translation>Debljina</translation>
+    </message>
+    <message>
+        <source>T-slots along X, in the middle of the table</source>
+        <translation>T-utori duž X, na sredini stola</translation>
+    </message>
+    <message>
+        <source>Slots</source>
+        <translation>Utori</translation>
+    </message>
+    <message>
+        <source>Slot Spacing</source>
+        <translation>Razmak utora</translation>
+    </message>
+    <message>
+        <source>From the middle of one slot to the next</source>
+        <translation>Od sredine jednog utora do sredine sljedećeg</translation>
+    </message>
+    <message>
+        <source>Slot Width</source>
+        <translation>Širina utora</translation>
+    </message>
+    <message>
+        <source>The slot&apos;s opening at the top of the table</source>
+        <translation>Otvor utora na vrhu stola</translation>
+    </message>
+    <message>
+        <source>Hole Spacing</source>
+        <translation>Razmak provrta</translation>
+    </message>
+    <message>
+        <source>From one hole to the next, along X and Y</source>
+        <translation>Od jednog provrta do sljedećeg, duž X i Y</translation>
+    </message>
+    <message>
+        <source>First Hole X</source>
+        <translation>X prvog provrta</translation>
+    </message>
+    <message>
+        <source>The first hole (A1) from the plate&apos;s front left corner</source>
+        <translation>Prvi provrt (A1) od prednjeg lijevog kuta ploče</translation>
+    </message>
+    <message>
+        <source>First Hole Y</source>
+        <translation>Y prvog provrta</translation>
+    </message>
+    <message>
+        <source>Hole Diameter</source>
+        <translation>Promjer provrta</translation>
+    </message>
+    <message>
+        <source>Counterbored holes</source>
+        <translation>Provrti s cilindričnim upuštenjem</translation>
+    </message>
+    <message>
+        <source>Each hole has a wider seat at the top, as for a dowel</source>
+        <translation>Svaki provrt ima širi naslon na vrhu, kao za svornjak</translation>
+    </message>
+    <message>
+        <source>Counterbore Diameter</source>
+        <translation>Promjer upuštenja</translation>
+    </message>
+    <message>
+        <source>Counterbore Depth</source>
+        <translation>Dubina upuštenja</translation>
+    </message>
+    <message>
+        <source>Position on the machine is known</source>
+        <translation>Položaj na stroju je poznat</translation>
+    </message>
+    <message>
+        <source>Off: Simulate draws the table centered under the stock</source>
+        <translation>Isključeno: Simuliraj crta stol centriran ispod sirovca</translation>
+    </message>
+    <message>
+        <source>Machine coordinates of the top&apos;s front left corner, read with no tool</source>
+        <translation>Koordinate stroja prednjeg lijevog kuta vrha, očitane bez alata</translation>
+    </message>
+    <message>
+        <source>Corner X</source>
+        <translation>Kut X</translation>
+    </message>
+    <message>
+        <source>Corner Y</source>
+        <translation>Kut Y</translation>
+    </message>
+    <message>
+        <source>Corner Z</source>
+        <translation>Kut Z</translation>
+    </message>
+    <message>
+        <source>Table from a Part File</source>
+        <translation>Stol iz datoteke dijela</translation>
+    </message>
+    <message>
+        <source>Parts (*.mitcad *.step *.stp *.iges *.igs *.brep *.stl *.obj)</source>
+        <translation>Dijelovi (*.mitcad *.step *.stp *.iges *.igs *.brep *.stl *.obj)</translation>
+    </message>
+    <message>
+        <source>No file chosen</source>
+        <translation>Nijedna datoteka nije odabrana</translation>
+    </message>
+    <message>
+        <source>%1: top %2 × %3 mm, %4 mm thick</source>
+        <translation>%1: vrh %2 × %3 mm, debljina %4 mm</translation>
+    </message>
+    <message>
+        <source>%1: a length.</source>
+        <translation>%1: duljina.</translation>
+    </message>
+    <message>
+        <source>%1: a length above zero.</source>
+        <translation>%1: duljina veća od nule.</translation>
+    </message>
+    <message>
+        <source>Choose the table&apos;s part file.</source>
+        <translation>Odaberite datoteku dijela za stol.</translation>
     </message>
 </context>
 <context>
@@ -40419,6 +48341,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Aluminum 7075</source>
         <translation>Aluminij 7075</translation>
+    </message>
+    <message>
+        <source>Brass C360</source>
+        <translation>Mesing C360</translation>
+    </message>
+    <message>
+        <source>Copper C110</source>
+        <translation>Bakar C110</translation>
     </message>
     <message>
         <source>Plastic (POM, nylon, PE)</source>
@@ -41173,6 +49103,18 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Izmjenjivač alata</translation>
     </message>
     <message>
+        <source>Machine Z (G53) the spindle rises to before each tool change and at the end; empty: zero</source>
+        <translation>Z stroja (G53) na koji se vreteno podiže prije svake izmjene alata i na kraju; prazno: nula</translation>
+    </message>
+    <message>
+        <source>0 (machine zero)</source>
+        <translation>0 (nula stroja)</translation>
+    </message>
+    <message>
+        <source>Tool Change Height (machine Z)</source>
+        <translation>Visina izmjene alata (Z stroja)</translation>
+    </message>
+    <message>
         <source>The turret&apos;s stations: a lathe tool&apos;s number is its station</source>
         <translation>Položaji revolverske glave. Broj tokarskog alata odgovara njegovu položaju</translation>
     </message>
@@ -41517,6 +49459,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Zabranjene zone</translation>
     </message>
     <message>
+        <source>Table</source>
+        <translation>Stol</translation>
+    </message>
+    <message>
         <source>Sub-Spindle</source>
         <translation>Pomoćno vreteno</translation>
     </message>
@@ -41579,6 +49525,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>The Spindle Power must be a number of kW above zero, or empty.</source>
         <translation>Snaga vretena mora biti broj kW veći od nule ili prazno polje.</translation>
+    </message>
+    <message>
+        <source>The Tool Change Height must be a machine Z at or under zero (as -2 mm), or empty.</source>
+        <translation>Visina izmjene alata mora biti Z stroja jednak nuli ili manji od nje (npr. -2 mm), ili prazno.</translation>
     </message>
     <message>
         <source>Could not change the machine</source>
@@ -42328,6 +50278,30 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Križić u točki koju program pomiče: vrh alata ili upravljana točka tokarskog alata</translation>
     </message>
     <message>
+        <source>Show Table</source>
+        <translation>Prikaži stol</translation>
+    </message>
+    <message>
+        <source>The machine&apos;s table under the stock, when Edit Machine has one</source>
+        <translation>Stol stroja ispod sirovca, kad ga Uredi stroj ima</translation>
+    </message>
+    <message>
+        <source>Show Fixtures</source>
+        <translation>Prikaži steznike</translation>
+    </message>
+    <message>
+        <source>The setup&apos;s fixtures: the vise, clamps or plate that hold the stock</source>
+        <translation>Steznici pripreme: škripac, stezaljke ili ploča koji drže sirovac</translation>
+    </message>
+    <message>
+        <source>See-Through Fixtures</source>
+        <translation>Prozirni steznici</translation>
+    </message>
+    <message>
+        <source>See the stock behind the jaws and clamps</source>
+        <translation>Vidi se sirovac iza čeljusti i stezaljki</translation>
+    </message>
+    <message>
         <source>Stock Detail</source>
         <translation>Detalj pripremka</translation>
     </message>
@@ -42354,6 +50328,34 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>Down to 0.02 mm apart, at most four million points: needs more memory</source>
         <translation>Razmak do 0.02 mm, najviše četiri milijuna točaka: treba više memorije</translation>
+    </message>
+    <message>
+        <source>Stock Color</source>
+        <translation>Boja pripremka</translation>
+    </message>
+    <message>
+        <source>Comparison</source>
+        <translation>Usporedba</translation>
+    </message>
+    <message>
+        <source>The stock against the part at every place: left, within the leftover stock, cut into the part</source>
+        <translation>Usporedite strojno obrađenu prazninu s modelom u svakoj točki kako biste vidjeli višak materijala, materijal unutar dopuštenog i rezove u dijelu</translation>
+    </message>
+    <message>
+        <source>Thickness</source>
+        <translation>Debljina</translation>
+    </message>
+    <message>
+        <source>At the end, the material left over the part by its thickness</source>
+        <translation>Prikažite debljinu preostalog materijala na gotovom dijelu</translation>
+    </message>
+    <message>
+        <source>Plain</source>
+        <translation>Obično</translation>
+    </message>
+    <message>
+        <source>The stock in one color</source>
+        <translation>Prikažite prazninu obradaka u jednoj boji</translation>
     </message>
     <message>
         <source>The tool tip in the work coordinates (mm)</source>
@@ -42392,6 +50394,54 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Stroj:</translation>
     </message>
     <message>
+        <source> mm</source>
+        <translation> mm</translation>
+    </message>
+    <message>
+        <source>The stock you expect to be left on the part, e.g. a roughing operation&apos;s Stock to Leave</source>
+        <translation>Očekivana debljina materijala koja ostaje na djelu, primjerice dopuštena količina za grubu obradu</translation>
+    </message>
+    <message>
+        <source>How far from the leftover stock still counts as within it</source>
+        <translation>Dopušteno odstupanje od očekivane debljine preostalog materijala</translation>
+    </message>
+    <message>
+        <source>Leftover Stock:</source>
+        <translation>Dodatak za obradu:</translation>
+    </message>
+    <message>
+        <source>Tolerance:</source>
+        <translation>Tolerancija:</translation>
+    </message>
+    <message>
+        <source>Stock to Model</source>
+        <translation>Udaljenost od praznine do modela</translation>
+    </message>
+    <message>
+        <source>Point at the stock: the shortest distance from there to the part (- cut into it)</source>
+        <translation>Pokažite na prazan dio obradaka kako biste izmjerili najkraću udaljenost do dijela Negativna vrijednost označava rezanje u dijelu</translation>
+    </message>
+    <message>
+        <source>point at the stock</source>
+        <translation>Točka na obradak prazan</translation>
+    </message>
+    <message>
+        <source>Frame Worst Leftover</source>
+        <translation>Zumiranje do najvećeg viška materijala</translation>
+    </message>
+    <message>
+        <source>Show the place with the most material left over the leftover stock</source>
+        <translation>Pokažite gdje preostali materijal premašuje dozvolu za strojnu obradu za najviše</translation>
+    </message>
+    <message>
+        <source>Frame Worst Gouge</source>
+        <translation>Zumiranje do najdubljeg neželjenog rezanja</translation>
+    </message>
+    <message>
+        <source>Show the place cut deepest into the part</source>
+        <translation>Prikaz najdubljeg reza u gotovi dio</translation>
+    </message>
+    <message>
         <source>Simulate: %1</source>
         <translation>Simulacija: %1</translation>
     </message>
@@ -42410,6 +50460,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>The problems the simulation found: choose one to go there</source>
         <translation>Problemi koje je simulacija pronašla: odaberite jedan da biste otišli na njega</translation>
+    </message>
+    <message>
+        <source>✓ No problems: no cut into the part, no rapid into the stock, the holder and spindle clear of it, within the machine&apos;s limits.</source>
+        <translation>✓ Nema problema: nema rezova u gotovi dio, nema brzih pokreta u prazninu, držač i vreteno su slobodni od praznine i poštuju se ograničenja stroja.</translation>
+    </message>
+    <message>
+        <source>The whole tool is clear of the fixtures.</source>
+        <translation>Cijeli alat je izvan steznika.</translation>
     </message>
     <message>
         <source>Not shown yet for lathe setups</source>
@@ -42434,6 +50492,14 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
     <message>
         <source>cut into the part</source>
         <translation>zasjeca u obradak</translation>
+    </message>
+    <message>
+        <source>(the operations&apos; Stock to Leave)</source>
+        <translation>(dopust za strojnu obradu naveden za operacije)</translation>
+    </message>
+    <message>
+        <source>(the operations leave different stock: type what you expect)</source>
+        <translation>(operacije imaju različita dopuštenja strojne obrade: unesite očekivanu vrijednost)</translation>
     </message>
 </context>
 <context>
@@ -43959,6 +52025,10 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Odustani</translation>
     </message>
     <message>
+        <source>%1 (Enter; Shift-click: %1 and keep the panel for the next one)</source>
+        <translation>%1 (Enter. Klik uz Shift: %1 i zadrži ploču za sljedeći)</translation>
+    </message>
+    <message>
         <source>%1 (Enter)</source>
         <translation>%1 (Enter)</translation>
     </message>
@@ -44003,8 +52073,8 @@ Ako ostanu zajedno, sastavnice dobivaju: %2</translation>
         <translation>Pomakni dolje</translation>
     </message>
     <message>
-        <source>Remove</source>
-        <translation>Ukloni</translation>
+        <source>Remove highlighted row from selection</source>
+        <translation>Ukloni istaknuti redak iz odabira</translation>
     </message>
     <message>
         <source>Enter starts a new line; %1 is OK</source>
@@ -44060,6 +52130,14 @@ Klik: %2</translation>
         <source>Shows or hides %1</source>
         <translation>Prikazuje ili skriva %1</translation>
     </message>
+    <message>
+        <source>Make Default</source>
+        <translation>Postavi kao zadano</translation>
+    </message>
+    <message>
+        <source>Back to Built-in Default</source>
+        <translation>Vraćanje tvornički zadanih postavki</translation>
+    </message>
     <message numerus="yes">
         <source>and %n more</source>
         <translation>
@@ -44111,6 +52189,10 @@ Klik: %2</translation>
         <translation>Prikvačene naredbe</translation>
     </message>
     <message>
+        <source>No pinned commands yet. Right-click a command to pin it here.</source>
+        <translation>Još nema prikvačenih naredbi. Desnom tipkom miša kliknite naredbu da biste je prikvačili ovdje.</translation>
+    </message>
+    <message>
         <source>Recent</source>
         <translation>Nedavno</translation>
     </message>
@@ -44135,6 +52217,10 @@ Klik: %2</translation>
         <translation>Nedavne naredbe</translation>
     </message>
     <message>
+        <source>No recent commands yet. The commands you start are listed here.</source>
+        <translation>Još nema nedavnih naredbi. Naredbe koje pokrenete navedene su ovdje.</translation>
+    </message>
+    <message>
         <source>Move Recent Commands</source>
         <translation>Premjesti nedavne naredbe</translation>
     </message>
@@ -44149,6 +52235,22 @@ Klik: %2</translation>
     <message>
         <source>Keep Recent Commands open while you work in the design</source>
         <translation>Zadrži otvoren popis nedavnih naredbi tijekom rada na projektu</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Zatvori</translation>
+    </message>
+    <message>
+        <source>Close Recent Commands</source>
+        <translation>Zatvori nedavne naredbe</translation>
+    </message>
+    <message>
+        <source>Command Search width</source>
+        <translation>Širina pretraživanja naredbi</translation>
+    </message>
+    <message>
+        <source>Drag to change the width. Double-click for the default width.</source>
+        <translation>Povucite za promjenu širine. Dvaput kliknite za zadanu širinu.</translation>
     </message>
     <message>
         <source>Unpin from Recent Commands</source>
@@ -45805,6 +53907,14 @@ Klik: %2</translation>
         <translation>Zatvori karticu</translation>
     </message>
     <message>
+        <source>Open designs: every open design in a list, with a search</source>
+        <translation>Otvoreni modeli: svi otvoreni modeli u popisu, s pretraživanjem</translation>
+    </message>
+    <message>
+        <source>Open Designs</source>
+        <translation>Otvoreni modeli</translation>
+    </message>
+    <message>
         <source>Close</source>
         <translation>Zatvori</translation>
     </message>
@@ -46793,7 +54903,7 @@ Klik: %2</translation>
     </message>
     <message>
         <source>Component</source>
-        <translation>Sastavnica</translation>
+        <translation>Komponenta</translation>
     </message>
     <message>
         <source>, hidden</source>
@@ -47348,6 +55458,10 @@ Klik: %2</translation>
         <translation>Pojedinosti uvoza</translation>
     </message>
     <message>
+        <source>Details</source>
+        <translation>Pojedinosti</translation>
+    </message>
+    <message>
         <source>&amp;Copy</source>
         <translation>&amp;Kopiraj</translation>
     </message>
@@ -47686,6 +55800,30 @@ Klik: %2</translation>
     <message>
         <source>no license</source>
         <translation>bez licencije</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>Newer versions in the Community library:
+%1
+
+Choose one in Version; Insert gets it. Components already in a design keep their versions.</source>
+        <translation>Novije verzije u zbirci zajednice:
+%1
+
+Odaberite jednu u polju Verzija; Umetni je preuzima. Komponente koje su već u modelu zadržavaju svoje verzije.</translation>
+    </message>
+    <message>
+        <source>The Community libraries on this computer have no newer versions.</source>
+        <translation>Zbirke zajednice na ovom računalu nemaju novijih verzija.</translation>
+    </message>
+    <message>
+        <source>Could not check:
+%1</source>
+        <translation>Provjera nije uspjela:
+%1</translation>
     </message>
     <message>
         <source>&lt;h3&gt;%1&lt;/h3&gt;</source>
@@ -48162,6 +56300,10 @@ Zatim odaberite veličinu i mogućnosti komponente; naredba Umetni je postavlja.
         <translation>za ažuriranje</translation>
     </message>
     <message>
+        <source>a newer version in the Community library: %1 (not downloaded)</source>
+        <translation>novija verzija u zbirci zajednice: %1 (nije preuzeta)</translation>
+    </message>
+    <message>
         <source>newest version</source>
         <translation>najnovija verzija</translation>
     </message>
@@ -48190,6 +56332,50 @@ Zatim odaberite veličinu i mogućnosti komponente; naredba Umetni je postavlja.
         <translation>Nisu odabrane promjene.</translation>
     </message>
     <message>
+        <source>Check for Newer Versions</source>
+        <translation>Provjeri ima li novijih verzija</translation>
+    </message>
+    <message>
+        <source>Could not read the newer versions of a Community library in MitCad Cloud: %1</source>
+        <translation>Nije moguće pročitati novije verzije zbirke zajednice u MitCad Cloudu: %1</translation>
+    </message>
+    <message>
+        <source>Get Library</source>
+        <translation>Dohvati zbirku</translation>
+    </message>
+    <message>
+        <source>Getting a library of the Community library needs a MitCad Cloud account.
+
+Sign in now?</source>
+        <translation>Za dohvaćanje zbirke iz zbirke zajednice potreban je račun MitCad Clouda.
+
+Želite li se sada prijaviti?</translation>
+    </message>
+    <message>
+        <source>%1 %2 (%3)</source>
+        <translation>%1 %2 (%3)</translation>
+    </message>
+    <message>
+        <source>%1 %2</source>
+        <translation>%1 %2</translation>
+    </message>
+    <message>
+        <source>Get the library %1 from the MitCad Cloud Community library?
+
+The component changes to it only with Update.</source>
+        <translation>Preuzeti zbirku %1 iz zbirke zajednice MitCad Clouda?
+
+Komponenta prelazi na nju tek s Ažuriraj.</translation>
+    </message>
+    <message>
+        <source>Getting %1 from MitCad Cloud…</source>
+        <translation>Preuzimanje stavke %1 iz MitCad Clouda…</translation>
+    </message>
+    <message>
+        <source>Could not get %1: %2</source>
+        <translation>%1 nije bilo moguće dohvatiti: %2</translation>
+    </message>
+    <message>
         <source>Get Missing Libraries</source>
         <translation>Dohvati zbirke koje nedostaju</translation>
     </message>
@@ -48209,6 +56395,33 @@ Dohvatiti ih?</translation>
     <message>
         <source>Search</source>
         <translation>Pretraži</translation>
+    </message>
+</context>
+<context>
+    <name>mitcad::LibraryTextures</name>
+    <message>
+        <source>MitCad has no texture source %1.</source>
+        <translation>MitCad nema izvor tekstura %1.</translation>
+    </message>
+    <message>
+        <source>Fetching the texture of %1 from %2 (%3)…</source>
+        <translation>Dohvaćanje teksture za %1 s %2 (%3)…</translation>
+    </message>
+    <message>
+        <source>no images came</source>
+        <translation>nisu stigle slike</translation>
+    </message>
+    <message>
+        <source>The texture of %1 was not fetched: %2</source>
+        <translation>Tekstura za %1 nije dohvaćena: %2</translation>
+    </message>
+    <message>
+        <source>The texture of %1 could not be added to the design: %2</source>
+        <translation>Teksturu za %1 nije bilo moguće dodati u model: %2</translation>
+    </message>
+    <message>
+        <source>%1 shows its texture from %2.</source>
+        <translation>%1 prikazuje svoju teksturu s %2.</translation>
     </message>
 </context>
 <context>
@@ -48580,8 +56793,56 @@ Dohvatiti ih?</translation>
         <translation>Ovaj ste model otvorili i drugdje (od %1, zadnja aktivnost %2).</translation>
     </message>
     <message>
+        <source>someone</source>
+        <translation>netko</translation>
+    </message>
+    <message>
+        <source>an unknown time</source>
+        <translation>nepoznato vrijeme</translation>
+    </message>
+    <message>
+        <source>at an unknown time</source>
+        <translation>u nepoznato vrijeme</translation>
+    </message>
+    <message>
+        <source>just now</source>
+        <translation>upravo sada</translation>
+    </message>
+    <message>
+        <source>%1 min ago</source>
+        <translation>prije %1 min</translation>
+    </message>
+    <message>
+        <source>%1 h ago</source>
+        <translation>prije %1 h</translation>
+    </message>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%1 na %2</translation>
+    </message>
+    <message>
+        <source>Someone may be editing %1: MitCad cannot read the lock file beside it.</source>
+        <translation>Netko možda uređuje %1: MitCad ne može pročitati datoteku blokade pokraj njega.</translation>
+    </message>
+    <message>
+        <source>%1 is not locked while you edit it: MitCad cannot write its lock file beside it.</source>
+        <translation>%1 nije blokiran dok ga uređujete: MitCad ne može zapisati datoteku blokade pokraj njega.</translation>
+    </message>
+    <message>
+        <source>Could not take over %1: MitCad cannot write its lock file. %2 still has the design.</source>
+        <translation>Nije moguće preuzeti %1: MitCad ne može zapisati datoteku blokade. Model je i dalje kod korisnika %2.</translation>
+    </message>
+    <message>
+        <source>You have this design open on %1 (since %2, last active %3).</source>
+        <translation>Ovaj model imate otvoren na %1 (od %2, zadnja aktivnost %3).</translation>
+    </message>
+    <message>
         <source>Take Over makes %1 editable here at once; the other window turns read-only and keeps its unsaved changes.</source>
         <translation>Naredba Preuzmi odmah omogućuje uređivanje modela %1 ovdje. Drugi prozor prelazi u način samo za čitanje i zadržava nespremljene izmjene.</translation>
+    </message>
+    <message>
+        <source>It was not used there for a while: that MitCad may no longer run.</source>
+        <translation>Tamo se neko vrijeme nije koristio: taj MitCad možda više ne radi.</translation>
     </message>
     <message>
         <source>&amp;Take Over</source>
@@ -48590,6 +56851,22 @@ Dohvatiti ih?</translation>
     <message>
         <source>&amp;Open Read-Only</source>
         <translation>&amp;Otvori samo za čitanje</translation>
+    </message>
+    <message>
+        <source>Could not read %1 again: %2</source>
+        <translation>Nije moguće ponovno pročitati %1: %2</translation>
+    </message>
+    <message>
+        <source>Updated to the version saved at %1.</source>
+        <translation>Ažurirano na verziju spremljenu u %1.</translation>
+    </message>
+    <message>
+        <source>%1 is being edited by %2 (since %3): it cannot be edited in place.</source>
+        <translation>Model %1 uređuje korisnik %2 (od %3): ne može se urediti na mjestu.</translation>
+    </message>
+    <message>
+        <source>%1 is being edited by %2 (since %3): the changes made in place are not saved to it.</source>
+        <translation>Model %1 uređuje korisnik %2 (od %3): promjene napravljene na mjestu ne spremaju se u njega.</translation>
     </message>
     <message>
         <source>its holder</source>
@@ -49347,8 +57624,21 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Naredba</translation>
     </message>
     <message>
+        <source>Component</source>
+        <comment>selection card: the selected components&apos; row</comment>
+        <translation>Komponenta</translation>
+    </message>
+    <message>
         <source>the design is open read-only</source>
         <translation>model je otvoren samo za čitanje</translation>
+    </message>
+    <message>
+        <source>the Mode is Play, which keeps no change</source>
+        <translation>način je Isprobavanje, koje ne zadržava nijednu promjenu</translation>
+    </message>
+    <message>
+        <source>the Mode is Joints, which poses nothing</source>
+        <translation>način je Spojevi, koji ne zadaje položaje</translation>
     </message>
     <message>
         <source>finish or cancel the open command first</source>
@@ -49389,6 +57679,14 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Edit Parameters</source>
         <translation>Uredi parametre</translation>
+    </message>
+    <message>
+        <source>%1: finish what is open first.</source>
+        <translation>%1: najprije dovršite ono što je otvoreno.</translation>
+    </message>
+    <message>
+        <source>%1 is not available in this sketch.</source>
+        <translation>%1 nije dostupno u ovoj skici.</translation>
     </message>
     <message>
         <source>Command canceled.</source>
@@ -49467,6 +57765,14 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Pogledaj: najprije odaberite ravninu, ravnu plohu ili skicu.</translation>
     </message>
     <message>
+        <source>Measuring…</source>
+        <translation>Mjerenje…</translation>
+    </message>
+    <message>
+        <source>No totals: more than %1 items are selected</source>
+        <translation>Bez zbrojeva: odabrano je više od %1 stavki</translation>
+    </message>
+    <message>
         <source>&lt;b&gt;No command&lt;/b&gt;&lt;br&gt;Press S to search for a command, or right-click the selection for the commands that fit it.</source>
         <translation>&lt;b&gt;Nema aktivne naredbe&lt;/b&gt;&lt;br&gt;Pritisnite S za pretraživanje naredbi ili desnom tipkom kliknite odabir za dostupne naredbe.</translation>
     </message>
@@ -49487,8 +57793,16 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Mjerenja nisu dostupna</translation>
     </message>
     <message>
+        <source>Mass and material unavailable</source>
+        <translation>Masa i materijal nisu dostupni</translation>
+    </message>
+    <message>
         <source>Maximum distance: largest nearest-face gap in either direction</source>
         <translation>Najveća udaljenost: najveći razmak do najbliže plohe u bilo kojem smjeru</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Between faces&lt;/b&gt;</source>
+        <translation>&lt;b&gt;Između ploha&lt;/b&gt;</translation>
     </message>
     <message>
         <source>&lt;b&gt;Between faces&lt;/b&gt;&lt;br&gt;Measurements unavailable</source>
@@ -49593,6 +57907,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Free Pattern</source>
         <translation>Razveži uzorak</translation>
+    </message>
+    <message>
+        <source>Edit Pattern</source>
+        <translation>Uredi uzorak</translation>
     </message>
     <message>
         <source>Edit Decal</source>
@@ -49763,6 +58081,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Save canceled.</source>
         <translation>Spremanje je otkazano.</translation>
+    </message>
+    <message>
+        <source>Newer versions of the project are on the server: Sync Now takes them, then save %1 again. The pending edits are still open.</source>
+        <translation>Na poslužitelju su novije verzije projekta: Sinkroniziraj sada ih preuzima, zatim ponovno spremite %1. Nezavršene izmjene ostaju otvorene.</translation>
     </message>
     <message>
         <source>Could not verify the current version and edit lock of %1.</source>
@@ -50201,6 +58523,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Prikazuje odabrano pojavljivanje sastavnice, uključujući vidljiva tijela i ugniježđene sastavnice</translation>
     </message>
     <message>
+        <source>Paste</source>
+        <translation>Zalijepi</translation>
+    </message>
+    <message>
         <source>More</source>
         <translation>Više</translation>
     </message>
@@ -50219,6 +58545,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Make</source>
         <translation>Proizvodnja</translation>
+    </message>
+    <message>
+        <source>Edit Hole Positions</source>
+        <translation>Uredi položaje provrta</translation>
     </message>
     <message>
         <source>Open Cage as Form</source>
@@ -50241,8 +58571,8 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Pogledaj</translation>
     </message>
     <message>
-        <source>Appearance…</source>
-        <translation>Izgled…</translation>
+        <source>Appearance</source>
+        <translation>Izgled</translation>
     </message>
     <message>
         <source>Material</source>
@@ -50329,12 +58659,20 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Prozirno</translation>
     </message>
     <message>
+        <source>Keep Screen Size</source>
+        <translation>Zadrži veličinu na zaslonu</translation>
+    </message>
+    <message>
         <source>Selectable</source>
         <translation>Može se odabrati</translation>
     </message>
     <message>
         <source>Create Selection Set</source>
         <translation>Izradi skup odabira</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Kopiraj</translation>
     </message>
     <message>
         <source>Find in Browser</source>
@@ -50375,6 +58713,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Save as Holder…</source>
         <translation>Spremi kao držač…</translation>
+    </message>
+    <message>
+        <source>Save as Fixture…</source>
+        <translation>Spremi kao steznik…</translation>
     </message>
     <message>
         <source>Export…</source>
@@ -50429,6 +58771,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Slika</translation>
     </message>
     <message>
+        <source>The image file&apos;s path: PNG, JPEG, BMP, WebP or HEIF</source>
+        <translation>Putanja datoteke slike: PNG, JPEG, BMP, WebP ili HEIF</translation>
+    </message>
+    <message>
         <source>Choose Image…</source>
         <translation>Odaberi sliku…</translation>
     </message>
@@ -50439,6 +58785,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Face</source>
         <translation>Ploha</translation>
+    </message>
+    <message>
+        <source>A planar, cylindrical or conical face; the decal is centered where you click it</source>
+        <translation>Ravna, cilindrična ili stožasta ploha; naljepnica se centrira gdje je kliknete</translation>
     </message>
     <message>
         <source>X</source>
@@ -50497,6 +58847,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Kut</translation>
     </message>
     <message>
+        <source>Turns the decal on the face about its center</source>
+        <translation>Zakreće naljepnicu na plohi oko njezina središta</translation>
+    </message>
+    <message>
         <source>Flip</source>
         <translation>Zrcali</translation>
     </message>
@@ -50507,6 +58861,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Opacity %</source>
         <translation>Neprozirnost %</translation>
+    </message>
+    <message>
+        <source>How solid the decal is: 100 solid, 0 invisible</source>
+        <translation>Koliko je naljepnica neprozirna: 100 puna, 0 nevidljiva</translation>
     </message>
     <message>
         <source>Opacity: a percentage from 0 to 100.</source>
@@ -50529,8 +58887,8 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>X i Y: provjerite vrijednosti.</translation>
     </message>
     <message>
-        <source>A decal goes on a planar, cylindrical or conical face.</source>
-        <translation>Naljepnica se postavlja na ravnu, valjkastu ili stožastu plohu.</translation>
+        <source>A decal goes on a planar, cylindrical or conical face, or one that unrolls flat.</source>
+        <translation>Naljepnica se postavlja na ravnu, cilindričnu ili stožastu plohu ili na plohu koja se razvija u ravninu.</translation>
     </message>
     <message>
         <source>Select a face.</source>
@@ -50601,6 +58959,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Postavlja sliku na ravninu ili plohu kao podlogu za modeliranje</translation>
     </message>
     <message>
+        <source>The image file to place; Choose Image… picks one</source>
+        <translation>Datoteka slike koju treba postaviti; Odaberi sliku… odabire jednu</translation>
+    </message>
+    <message>
         <source>Insert Image Reference</source>
         <translation>Umetni referentnu sliku</translation>
     </message>
@@ -50609,8 +58971,28 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Ravnina</translation>
     </message>
     <message>
+        <source>The plane or planar face the image lies on, centered on it at first</source>
+        <translation>Ravnina ili ravna ploha na kojoj slika leži, isprva centrirana na njoj</translation>
+    </message>
+    <message>
+        <source>Where the image&apos;s center is along the plane&apos;s x axis</source>
+        <translation>Gdje je središte slike duž osi x ravnine</translation>
+    </message>
+    <message>
+        <source>Where the image&apos;s center is along the plane&apos;s y axis</source>
+        <translation>Gdje je središte slike duž osi y ravnine</translation>
+    </message>
+    <message>
+        <source>Turns the image about its center, counter-clockwise seen from the plane&apos;s normal</source>
+        <translation>Zakreće sliku oko njezina središta, suprotno smjeru kazaljke na satu gledano s normale ravnine</translation>
+    </message>
+    <message>
         <source>The image&apos;s width; calibrate it by two points afterwards</source>
         <translation>Širina slike. Naknadno je kalibrirajte dvjema točkama</translation>
+    </message>
+    <message>
+        <source>How solid the image is drawn; 0: invisible, 100: fully opaque</source>
+        <translation>Koliko je slika neprozirna; 0: nevidljiva, 100: potpuno neprozirna</translation>
     </message>
     <message>
         <source>Through Bodies</source>
@@ -50705,6 +59087,14 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Tijela korijenske sastavnice ne pomiču se</translation>
     </message>
     <message>
+        <source>%1 is placed by a pattern: it moves only with its pattern</source>
+        <translation>%1 je postavljen uzorkom: pomiče se samo sa svojim uzorkom</translation>
+    </message>
+    <message>
+        <source>%1 is part of a linked design: it moves only with that design</source>
+        <translation>%1 je dio povezanog modela: pomiče se samo s tim modelom</translation>
+    </message>
+    <message>
         <source>Drag to pose %1 (Assembly Pose: no timeline feature)</source>
         <translation>Povucite za postavljanje položaja elementa %1 (Položaj sklopa: bez operacije na vremenskoj crti)</translation>
     </message>
@@ -50761,6 +59151,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Pričekajte završetak izračuna prije povlačenja sastavnica</translation>
     </message>
     <message>
+        <source>%1 (Play: shown only, nothing is kept)</source>
+        <translation>%1 (Isprobavanje: samo prikazano, ništa se ne zadržava)</translation>
+    </message>
+    <message>
         <source>%1 has no joints: it is free in %2, which is flexible, and moves only by joints</source>
         <translation>%1 nema spojeva: slobodan je unutar fleksibilnog elementa %2 i pomiče se samo spojevima</translation>
     </message>
@@ -50773,8 +59167,28 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>%1 nema spojeva u nadređenoj sastavnici. Uključite njegov Položaj sklopa u pregledniku da biste mu zadali položaj</translation>
     </message>
     <message>
+        <source>its joints move %1: drag it on its own</source>
+        <translation>%1 pomiču njegovi spojevi: povucite ga zasebno</translation>
+    </message>
+    <message>
+        <source>%1 cannot be posed</source>
+        <translation>Položaj elementa %1 ne može se postaviti</translation>
+    </message>
+    <message>
+        <source>The selected components do not drag together: %1</source>
+        <translation>Odabrane komponente ne mogu se povući zajedno: %1</translation>
+    </message>
+    <message>
+        <source>Drag to pose %1 together (Assembly Pose: no timeline feature)</source>
+        <translation>Povucite za zajedničko postavljanje položaja %1 (Položaj sklopa: bez operacije na vremenskoj crti)</translation>
+    </message>
+    <message>
         <source>Stopped at contact: %1</source>
         <translation>Zaustavljeno pri dodiru: %1</translation>
+    </message>
+    <message>
+        <source>Assembly Pose</source>
+        <translation>Položaj sklopa</translation>
     </message>
     <message>
         <source>No joint has a free motion to animate.</source>
@@ -50821,8 +59235,16 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Odabir 1</translation>
     </message>
     <message>
+        <source>A face, edge, vertex or construction item; alone, a round face gives its diameter</source>
+        <translation>Ploha, brid, vrh ili konstrukcijska stavka; sama, okrugla ploha daje svoj promjer</translation>
+    </message>
+    <message>
         <source>Selection 2</source>
         <translation>Odabir 2</translation>
+    </message>
+    <message>
+        <source>The second pick: the distance, offset or angle between the two; empty: the first alone</source>
+        <translation>Drugi odabir: udaljenost, odmak ili kut između njih; prazno: samo prvi</translation>
     </message>
     <message>
         <source>Note</source>
@@ -50837,8 +59259,16 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Odaberi</translation>
     </message>
     <message>
+        <source>The face, edge or vertex the note&apos;s arrow points at, or a body where clicked</source>
+        <translation>Ploha, brid ili vrh na koji strelica napomene pokazuje, ili tijelo na mjestu klika</translation>
+    </message>
+    <message>
         <source>Text</source>
         <translation>Tekst</translation>
+    </message>
+    <message>
+        <source>What the note says, at the end of its leader</source>
+        <translation>Što napomena kaže, na kraju svoje vodilice</translation>
     </message>
     <message>
         <source>Pick where the note points: a face, edge or vertex, or a body where clicked.</source>
@@ -50855,6 +59285,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Adds a datum label on the face, edge, axis or plane picked</source>
         <translation>Dodaje oznaku reference na odabranu plohu, brid, os ili ravninu</translation>
+    </message>
+    <message>
+        <source>The face, edge, axis or plane the datum label marks</source>
+        <translation>Ploha, brid, os ili ravnina koju oznaka reference označava</translation>
     </message>
     <message>
         <source>Letter</source>
@@ -50875,6 +59309,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Adds a geometric tolerance with an arrow to the face or edge picked</source>
         <translation>Dodaje geometrijsku toleranciju sa strelicom prema odabranoj plohi ili bridu</translation>
+    </message>
+    <message>
+        <source>The face or edge the frame&apos;s arrow points at</source>
+        <translation>Ploha ili brid na koji strelica okvira pokazuje</translation>
     </message>
     <message>
         <source>No tolerance chosen</source>
@@ -50914,6 +59352,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Provrt</translation>
     </message>
     <message>
+        <source>The hole&apos;s round face or edge; the callout is written from the hole</source>
+        <translation>Okrugla ploha ili brid rupe; oznaka se piše iz rupe</translation>
+    </message>
+    <message>
         <source>Pick the hole: its round face or edge.</source>
         <translation>Odaberite provrt: njegovu okruglu plohu ili brid.</translation>
     </message>
@@ -50930,6 +59372,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Tijelo</translation>
     </message>
     <message>
+        <source>The body whose material the note shows: the body, or a face, edge or vertex of it</source>
+        <translation>Tijelo čiji materijal napomena prikazuje: tijelo ili njegova ploha, brid ili vrh</translation>
+    </message>
+    <message>
         <source>Pick the body: a face, edge or vertex of it, or the body where clicked.</source>
         <translation>Odaberite tijelo: njegovu plohu, brid ili vrh, ili kliknite na tijelo.</translation>
     </message>
@@ -50940,6 +59386,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Adds a note of the body&apos;s printer, process and own print settings</source>
         <translation>Dodaje napomenu o pisaču, postupku i postavkama ispisa tijela</translation>
+    </message>
+    <message>
+        <source>The body whose printer and print settings the note shows</source>
+        <translation>Tijelo čiji pisač i postavke ispisa napomena prikazuje</translation>
     </message>
     <message>
         <source>Add Dimension</source>
@@ -50974,24 +59424,48 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Izvezi plohu kao DXF…</translation>
     </message>
     <message>
-        <source>Writes the body&apos;s outline seen along the selected planar face as DXF</source>
-        <translation>Zapisuje obris tijela u formatu DXF gledano okomito na odabranu ravnu plohu</translation>
+        <source>Writes a flat face, the body&apos;s outline along it or a round face laid flat as DXF</source>
+        <translation>Zapisuje ravnu plohu, obris tijela uzduž nje ili zaobljenu plohu razvijenu u ravninu kao DXF</translation>
+    </message>
+    <message>
+        <source>Exported only the selected face of %1 to %2 (in %3).</source>
+        <translation>Izvezena je samo odabrana ploha iz %1 u %2 (u %3).</translation>
+    </message>
+    <message>
+        <source>Exported the outline of %1 seen along the face to %2 (in %3).</source>
+        <translation>Izvezen je obris iz %1 gledan uzduž plohe u %2 (u %3).</translation>
+    </message>
+    <message>
+        <source>This face is curved two ways and cannot be laid flat: pick a flat, cylindrical or conical face of a body.</source>
+        <translation>Ova je ploha zakrivljena u dva smjera i ne može se razviti u ravninu: odaberite ravnu, valjkastu ili stožastu plohu tijela.</translation>
+    </message>
+    <message>
+        <source>This face is curved, but not as a cylinder or a cone is, so it cannot be laid flat: pick a flat, cylindrical or conical face of a body.</source>
+        <translation>Ova je ploha zakrivljena, ali ne kao valjak ili stožac, pa se ne može razviti u ravninu: odaberite ravnu, valjkastu ili stožastu plohu tijela.</translation>
+    </message>
+    <message>
+        <source>Pick a flat, cylindrical or conical face of a body.</source>
+        <translation>Odaberite ravnu, valjkastu ili stožastu plohu tijela.</translation>
     </message>
     <message>
         <source>Export</source>
         <translation>Izvezi</translation>
     </message>
     <message>
-        <source>The planar face whose body&apos;s outline is written, seen along the face</source>
-        <translation>Ravna ploha koja određuje smjer pogleda pri zapisu obrisa tijela</translation>
+        <source>A flat face: the body&apos;s outline along it or the face alone; a cylinder or cone: laid flat</source>
+        <translation>Ravna ploha: obris tijela uzduž nje ili samo ploha; cilindar ili stožac: razvijen u ravninu</translation>
     </message>
     <message>
-        <source>Pick a planar face of a body.</source>
-        <translation>Odaberite ravnu plohu tijela.</translation>
+        <source>Outline</source>
+        <translation>Obris</translation>
     </message>
     <message>
-        <source>Pick a planar face of a body: its outline seen along the face is written as DXF.</source>
-        <translation>Odaberite ravnu plohu tijela. Njegov obris, gledan okomito na plohu, zapisuje se kao DXF.</translation>
+        <source>Body along the face: the whole body seen square on to the face; This face only: its own edges</source>
+        <translation>Tijelo uzduž plohe: cijelo tijelo gledano okomito na plohu; Samo ova ploha: samo njezini bridovi</translation>
+    </message>
+    <message>
+        <source>Pick a face of a body: a flat face writes the body&apos;s outline seen along it or the face alone, as Outline says; a cylindrical or conical face is laid flat at its own size.</source>
+        <translation>Odaberite plohu tijela: ravna ploha zapisuje obris tijela gledanog uzduž nje ili samo plohu, ovisno o opciji Obris; cilindrična ili stožasta ploha razvija se u ravninu u vlastitoj veličini.</translation>
     </message>
     <message>
         <source>Nest Flat Patterns…</source>
@@ -51028,8 +59502,8 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
 %1</translation>
     </message>
     <message>
-        <source>Exported the outline of %1 to %2 (in %3).</source>
-        <translation>Obris elementa %1 izvezen je u %2 (u %3).</translation>
+        <source>Exported the face of %1 laid flat to %2 (in %3).</source>
+        <translation>Ploha elementa %1 razvijena u ravninu izvezena je u %2 (u %3).</translation>
     </message>
     <message>
         <source>On the bed: %1</source>
@@ -51188,6 +59662,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Datoteka</translation>
     </message>
     <message>
+        <source>The point cloud file&apos;s path: PLY, XYZ, PTS, CSV or TXT</source>
+        <translation>Putanja datoteke oblaka točaka: PLY, XYZ, PTS, CSV ili TXT</translation>
+    </message>
+    <message>
         <source>Choose File…</source>
         <translation>Odaberi datoteku…</translation>
     </message>
@@ -51240,20 +59718,40 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Postavlja oblak točaka na model zakretom oko osi Z i pomakom duž osi X, Y i Z</translation>
     </message>
     <message>
+        <source>The point cloud that moves, of those inserted in the design</source>
+        <translation>Oblak točaka koji se pomiče, među onima umetnutima u model</translation>
+    </message>
+    <message>
         <source>Turn About Z</source>
         <translation>Zakret oko osi Z</translation>
+    </message>
+    <message>
+        <source>Turns the cloud about the Z axis through its component&apos;s origin, before the move</source>
+        <translation>Zakreće oblak oko osi Z kroz ishodište njegove sastavnice, prije pomaka</translation>
     </message>
     <message>
         <source>X Distance</source>
         <translation>Udaljenost po osi X</translation>
     </message>
     <message>
+        <source>How far the cloud moves along X, after the turn</source>
+        <translation>Koliko se oblak pomiče duž X, nakon zakreta</translation>
+    </message>
+    <message>
         <source>Y Distance</source>
         <translation>Udaljenost po osi Y</translation>
     </message>
     <message>
+        <source>How far the cloud moves along Y, after the turn</source>
+        <translation>Koliko se oblak pomiče duž Y, nakon zakreta</translation>
+    </message>
+    <message>
         <source>Z Distance</source>
         <translation>Udaljenost po osi Z</translation>
+    </message>
+    <message>
+        <source>How far the cloud moves along Z, after the turn</source>
+        <translation>Koliko se oblak pomiče duž Z, nakon zakreta</translation>
     </message>
     <message>
         <source>Insert a point cloud first (Insert › Point Cloud).</source>
@@ -51654,6 +60152,18 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Sketch canceled: the changes to %1 are taken back; Redo brings them back.</source>
         <translation>Skica je otkazana: promjene na %1 poništene su. Ponovi ih vraća.</translation>
+    </message>
+    <message>
+        <source>Brings the canceled sketch work back as Finish Sketch would have left it</source>
+        <translation>Vraća otkazani rad na skici onako kako bi ga ostavilo Završi skicu</translation>
+    </message>
+    <message>
+        <source>The canceled sketch cannot be brought back here: the design changed after it was canceled.</source>
+        <translation>Otkazana skica ovdje se ne može vratiti: dizajn je promijenjen nakon otkazivanja.</translation>
+    </message>
+    <message>
+        <source>Finish the open sketch or command first; Redo then brings back the canceled sketch.</source>
+        <translation>Najprije završite otvorenu skicu ili naredbu; Ponovi zatim vraća otkazanu skicu.</translation>
     </message>
     <message>
         <source>%1 is no longer listed; its folder stays as it is. Open Project brings it back.</source>
@@ -52148,6 +60658,34 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Odaberite tijelo koje služi kao sirovac.</translation>
     </message>
     <message>
+        <source>Size X</source>
+        <translation>Veličina X</translation>
+    </message>
+    <message>
+        <source>Size Y</source>
+        <translation>Veličina Y</translation>
+    </message>
+    <message>
+        <source>Size Z</source>
+        <translation>Veličina Z</translation>
+    </message>
+    <message>
+        <source>Top Offset</source>
+        <translation>Gornji odmak</translation>
+    </message>
+    <message>
+        <source>X Offset</source>
+        <translation>Odmak X</translation>
+    </message>
+    <message>
+        <source>Y Offset</source>
+        <translation>Odmak Y</translation>
+    </message>
+    <message>
+        <source>Give the stock&apos;s %1.</source>
+        <translation>Zadajte %1 sirovca.</translation>
+    </message>
+    <message>
         <source>Side Margin</source>
         <translation>Bočni dodatak</translation>
     </message>
@@ -52208,6 +60746,30 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Odaberite geometriju za rezanje: plohe, profile skice, bridove ili krivulje skice.</translation>
     </message>
     <message>
+        <source>Dwelling Period</source>
+        <translation>Vrijeme zadržavanja</translation>
+    </message>
+    <message>
+        <source>Pecking Depth Reduction</source>
+        <translation>Smanjenje dubine koraka bušenja</translation>
+    </message>
+    <message>
+        <source>Minimum Pecking Depth</source>
+        <translation>Najmanja dubina koraka bušenja</translation>
+    </message>
+    <message>
+        <source>Break-Through Depth</source>
+        <translation>Dubina proboja</translation>
+    </message>
+    <message>
+        <source>Minimum Diameter</source>
+        <translation>Minimalni promjer</translation>
+    </message>
+    <message>
+        <source>Maximum Diameter</source>
+        <translation>Maksimalni promjer</translation>
+    </message>
+    <message>
         <source>Top</source>
         <translation>Vrh</translation>
     </message>
@@ -52238,6 +60800,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Retract Height</source>
         <translation>Visina povlačenja</translation>
+    </message>
+    <message>
+        <source>Feed Height</source>
+        <translation>Visina posmaka</translation>
     </message>
     <message>
         <source>Spindle Speed (rpm)</source>
@@ -52440,6 +61006,14 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Aluminij 7075</translation>
     </message>
     <message>
+        <source>Brass C360</source>
+        <translation>Mesing C360</translation>
+    </message>
+    <message>
+        <source>Copper C110</source>
+        <translation>Bakar C110</translation>
+    </message>
+    <message>
         <source>Plastic (POM, nylon, PE)</source>
         <translation>Plastika (POM, najlon, PE)</translation>
     </message>
@@ -52470,6 +61044,50 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>, power %1 kW</source>
         <translation>, snaga %1 kW</translation>
+    </message>
+    <message>
+        <source> (shop numbers)</source>
+        <translation> (vrijednosti radionice)</translation>
+    </message>
+    <message>
+        <source>The Retract Height is below the Top.</source>
+        <translation>Visina povlačenja je ispod vrha.</translation>
+    </message>
+    <message>
+        <source>Use Retract %1</source>
+        <translation>Upotrijebi povlačenje %1</translation>
+    </message>
+    <message>
+        <source>The Clearance Height is below the Retract Height.</source>
+        <translation>Visina sigurnosnog razmaka je ispod visine povlačenja.</translation>
+    </message>
+    <message>
+        <source>Use Clearance %1</source>
+        <translation>Upotrijebi sigurnosni razmak %1</translation>
+    </message>
+    <message>
+        <source>The Feed Height is above the Retract Height.</source>
+        <translation>Visina posmaka je iznad visine povlačenja.</translation>
+    </message>
+    <message>
+        <source>Clear Feed Height (follows Retract)</source>
+        <translation>Očisti visinu posmaka (prati povlačenje)</translation>
+    </message>
+    <message>
+        <source>The Feed Height is below the Top.</source>
+        <translation>Visina posmaka je ispod vrha.</translation>
+    </message>
+    <message>
+        <source>Use Feed Height %1</source>
+        <translation>Upotrijebi visinu posmaka %1</translation>
+    </message>
+    <message>
+        <source>The chamfer must be wider than the tool&apos;s tip (%1 mm).</source>
+        <translation>Skošenje mora biti šire od vrha alata (%1 mm).</translation>
+    </message>
+    <message>
+        <source>The chamfer is wider than the tool&apos;s cone (%1 mm): pick a bigger tool.</source>
+        <translation>Skošenje je šire od stošca alata (%1 mm): odaberite veći alat.</translation>
     </message>
     <message>
         <source>%1 to %2 by region</source>
@@ -52522,6 +61140,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Auto: the clearance height</source>
         <translation>Automatski: visina sigurnosnog razmaka</translation>
+    </message>
+    <message>
+        <source>Auto: the retract height</source>
+        <translation>Automatski: visina povlačenja alata</translation>
     </message>
     <message>
         <source>Auto: the depth of the picks</source>
@@ -52676,6 +61298,22 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Blok G30</translation>
     </message>
     <message>
+        <source>Before the first tool change, like G53 G0 Z0; empty: the safe height</source>
+        <translation>Prije prve promjene alata, na primjer G53 G0 Z0. Ostavite prazno da biste koristili sigurnu visinu</translation>
+    </message>
+    <message>
+        <source>Disabled</source>
+        <translation>Onemogućeno</translation>
+    </message>
+    <message>
+        <source>No move before the first tool change, not even to the safe height</source>
+        <translation>Nema pomaka prije prve izmjene alata, čak ni na sigurnosnu visinu</translation>
+    </message>
+    <message>
+        <source>First move up</source>
+        <translation>Početni pomak prema gore</translation>
+    </message>
+    <message>
         <source>The lines of a change by the controller&apos;s changer: {tool}, {name}</source>
         <translation>Retci promjene alata izmjenjivačem upravljača: {tool}, {name}</translation>
     </message>
@@ -52694,6 +61332,22 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Next tool</source>
         <translation>Sljedeći alat</translation>
+    </message>
+    <message>
+        <source>The tool length offset after a change: {tool}, {length}, {clearance}</source>
+        <translation>Korekcija duljine alata nakon izmjene: {tool}, {length}, {clearance}</translation>
+    </message>
+    <message>
+        <source>Tool length offset</source>
+        <translation>Korekcija duljine alata</translation>
+    </message>
+    <message>
+        <source>{clearance} in millimeters; the first tool goes across at it. Empty: none</source>
+        <translation>{clearance} u milimetrima; prvi alat prelazi na toj visini. Prazno: nema</translation>
+    </message>
+    <message>
+        <source>Length offset height</source>
+        <translation>Visina korekcije duljine</translation>
     </message>
     <message>
         <source>None</source>
@@ -52820,10 +61474,6 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Ispuhivanje zrakom</translation>
     </message>
     <message>
-        <source>A pause of {seconds} for the spindle&apos;s spin-up; empty: no dwell</source>
-        <translation>Pauza od {seconds} za ubrzavanje vretena. Prazno: bez zadržavanja</translation>
-    </message>
-    <message>
         <source>Dwell</source>
         <translation>Zadržavanje</translation>
     </message>
@@ -52948,6 +61598,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Postprocesor je kopija. Ažuriranja MitCada ne mijenjaju ono što zapisuje. Vrijednosti u vitičastim zagradama popunjavaju se pri zapisu programa, a redak u zagradama je komentar.</translation>
     </message>
     <message>
+        <source>Type the length offset height as a number in millimeters.</source>
+        <translation>Upišite visinu korekcije duljine kao broj u milimetrima.</translation>
+    </message>
+    <message>
         <source>Type the machine position as three numbers in millimeters: X Y Z.</source>
         <translation>Unesite strojni položaj kao tri broja u milimetrima: X Y Z.</translation>
     </message>
@@ -52991,6 +61645,38 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <source>Write Anyway…</source>
         <translation>Svejedno zapiši…</translation>
     </message>
+    <message numerus="yes">
+        <source>Did not write the program of %1: Simulate finds %n problem(s) in it. Fix them, or write it anyway with the problems listed at its start.</source>
+        <translation>
+            <numerusform>Program za %1 nije zapisan: Simuliraj u njemu nalazi %n problem. Ispravite ga ili ga ipak zapišite, s problemima navedenima na njegovu početku.</numerusform>
+            <numerusform>Program za %1 nije zapisan: Simuliraj u njemu nalazi %n problema. Ispravite ih ili ga ipak zapišite, s problemima navedenima na njegovu početku.</numerusform>
+            <numerusform>Program za %1 nije zapisan: Simuliraj u njemu nalazi %n problema. Ispravite ih ili ga ipak zapišite, s problemima navedenima na njegovu početku.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Show in Simulate</source>
+        <translation>Prikaži u simulaciji</translation>
+    </message>
+    <message>
+        <source>Simulate the program at its first problem</source>
+        <translation>Simuliraj program na prvom problemu</translation>
+    </message>
+    <message>
+        <source>Write the program with its problems listed at its start</source>
+        <translation>Zapiši program s problemima navedenima na njegovu početku</translation>
+    </message>
+    <message>
+        <source>Write Anyway</source>
+        <translation>Ipak zapiši</translation>
+    </message>
+    <message numerus="yes">
+        <source>Write the program of %1 with %n problem(s)? Check each in Simulate before it runs.</source>
+        <translation>
+            <numerusform>Zapisati program za %1 s %n problemom? Provjerite ga u simulaciji prije izvođenja.</numerusform>
+            <numerusform>Zapisati program za %1 s %n problema? Provjerite svaki u simulaciji prije izvođenja.</numerusform>
+            <numerusform>Zapisati program za %1 s %n problema? Provjerite svaki u simulaciji prije izvođenja.</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Could not copy the post of %1:
 %2</source>
@@ -53016,6 +61702,26 @@ Naziv:</translation>
     <message>
         <source>Holder %1 saved in your CAM library.</source>
         <translation>Držač %1 spremljen je u vašu CAM biblioteku.</translation>
+    </message>
+    <message>
+        <source>Save as Fixture</source>
+        <translation>Spremi kao steznik</translation>
+    </message>
+    <message>
+        <source>Saved in your fixture library as a design of its own: insert it into a job from a setup&apos;s Insert Fixture…, or from Libraries › Fixtures.
+
+Name:</source>
+        <translation>Sprema se u vašu biblioteku steznika kao zaseban model: umetnite ga u posao iz Umetni steznik… neke pripreme ili iz Biblioteke › Steznici.
+
+Naziv:</translation>
+    </message>
+    <message>
+        <source>Your library has a fixture named %1. Replace it?</source>
+        <translation>Vaša biblioteka ima steznik naziva %1. Zamijeniti ga?</translation>
+    </message>
+    <message>
+        <source>Fixture %1 saved in your fixture library.</source>
+        <translation>Steznik %1 spremljen je u vašu biblioteku steznika.</translation>
     </message>
     <message>
         <source>Generate</source>
@@ -53062,8 +61768,132 @@ Naziv:</translation>
         <translation>Biblioteka alata…</translation>
     </message>
     <message>
-        <source>The Libraries window: tool libraries and cribs, machines and holders</source>
-        <translation>Prozor Biblioteke: biblioteke i skladišta alata, strojevi i držači</translation>
+        <source>Around the bodies: their box and margins. Fixed size: a box sized below. A body: a design body</source>
+        <translation>Oko tijela: njihov okvir i margine. Fiksna veličina: okvir veličine zadane ispod. Tijelo: tijelo projekta</translation>
+    </message>
+    <message>
+        <source>Faces or sketch profiles the tool&apos;s center stays within, seen from above; none: the stock</source>
+        <translation>Plohe ili profili skice unutar kojih ostaje središte alata, gledano odozgo. Bez odabira koristi se sirovac</translation>
+    </message>
+    <message>
+        <source>Which way the spindle turns while the operation cuts</source>
+        <translation>U kojem se smjeru vreteno okreće dok operacija reže</translation>
+    </message>
+    <message>
+        <source>What the machine sprays on the cut: nothing, flood coolant, mist or air</source>
+        <translation>Što stroj prska na rez: ništa, obilno hlađenje, maglicu ili zrak</translation>
+    </message>
+    <message>
+        <source>How steeply the tool goes down along the ramp</source>
+        <translation>Koliko strmo alat ide dolje po rampi</translation>
+    </message>
+    <message>
+        <source>How steeply the tool goes down along the helix</source>
+        <translation>Koliko strmo alat ide dolje po spirali</translation>
+    </message>
+    <message>
+        <source>The radius of the lead&apos;s arc into the wall</source>
+        <translation>Polumjer luka ulaza u stijenku</translation>
+    </message>
+    <message>
+        <source>Arc: an arc out of the wall. Perpendicular: a line square to it. Straight: a line along it</source>
+        <translation>Luk: luk iz stijenke. Okomito: linija okomita na nju. Ravno: linija duž nje</translation>
+    </message>
+    <message>
+        <source>The radius of the lead out&apos;s arc away from the wall</source>
+        <translation>Polumjer luka izlaza od stijenke</translation>
+    </message>
+    <message>
+        <source>The lead out&apos;s straight line: after the arc, or all of a Perpendicular or Straight lead</source>
+        <translation>Ravna linija izlaza: nakon luka ili cijeli Okomiti ili Ravni izlaz</translation>
+    </message>
+    <message>
+        <source>How many tabs each outline gets, evenly spaced along it</source>
+        <translation>Koliko jezičaca dobiva svaki obris, ravnomjerno raspoređenih duž njega</translation>
+    </message>
+    <message>
+        <source>How long each tab is along the outline</source>
+        <translation>Duljina svakog jezička duž obrisa</translation>
+    </message>
+    <message>
+        <source>How high the tabs stand above the bottom of the cut</source>
+        <translation>Koliko visoko jezičci stoje iznad dna reza</translation>
+    </message>
+    <message>
+        <source>The safety checks did not cover the failed operations: generate again once they are fixed.</source>
+        <translation>Sigurnosne provjere nisu obuhvatile neuspjele operacije: generirajte ponovno nakon što se isprave.</translation>
+    </message>
+    <message>
+        <source>Paste CAM Operations</source>
+        <translation>Zalijepi CAM operacije</translation>
+    </message>
+    <message>
+        <source>Paste: give the setup a machine first; the operations&apos; tools go into it.</source>
+        <translation>Lijepljenje: prvo zadajte stroj pripremi; alati operacija stavljaju se u njega.</translation>
+    </message>
+    <message>
+        <source>Pick the geometry of the pasted operations.</source>
+        <translation>Odaberite geometriju zalijepljenih operacija.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Pasted %n operation(s) from another design. </source>
+        <translation>
+            <numerusform>Zalijepljena je %n operacija iz drugog modela. </numerusform>
+            <numerusform>Zalijepljene su %n operacije iz drugog modela. </numerusform>
+            <numerusform>Zalijepljeno je %n operacija iz drugog modela. </numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1 (copy)</source>
+        <translation>%1 (kopija)</translation>
+    </message>
+    <message>
+        <source>%1 (copy %2)</source>
+        <translation>%1 (kopija %2)</translation>
+    </message>
+    <message>
+        <source>Its patterns and manual code are not copied.</source>
+        <translation>Uzorci i ručni kod ne kopiraju se.</translation>
+    </message>
+    <message>
+        <source>Machine %1 added with its tools.</source>
+        <translation>Stroj %1 dodan je sa svojim alatima.</translation>
+    </message>
+    <message>
+        <source>Paste CAM Setup</source>
+        <translation>Zalijepi CAM pripremu</translation>
+    </message>
+    <message>
+        <source>Pasted setup %1. </source>
+        <translation>Zalijepljena je priprema %1. </translation>
+    </message>
+    <message>
+        <source>Choose its bodies and work zero, then pick the operations&apos; geometry.</source>
+        <translation>Odaberite njezina tijela i radnu nultočku, zatim odaberite geometriju operacija.</translation>
+    </message>
+    <message>
+        <source>Pasted setup %1 from another design. </source>
+        <translation>Zalijepljena je priprema %1 iz drugog modela. </translation>
+    </message>
+    <message>
+        <source>The setup has no machine to add the tool to.</source>
+        <translation>Priprema nema stroj u koji bi se dodao alat.</translation>
+    </message>
+    <message>
+        <source>Could not add the tool: %1</source>
+        <translation>Alat se nije mogao dodati: %1</translation>
+    </message>
+    <message>
+        <source>Added the crib&apos;s %1 as T%2.</source>
+        <translation>Dodan je %1 iz skladišta kao T%2.</translation>
+    </message>
+    <message>
+        <source>%1 mm drill</source>
+        <translation>Svrdlo %1 mm</translation>
+    </message>
+    <message>
+        <source>Made T%1, a %2 mm drill with %3 mm of flute and a 118° point: check its lengths and holder in the Libraries window.</source>
+        <translation>Izrađen je T%1, svrdlo %2 mm s %3 mm reznog utora i vrhom od 118°: provjerite njegove duljine i držač u prozoru Biblioteke.</translation>
     </message>
     <message>
         <source>New Setup</source>
@@ -53144,10 +61974,6 @@ Naziv:</translation>
     <message>
         <source>Work zero</source>
         <translation>Radna nultočka</translation>
-    </message>
-    <message>
-        <source>Where the program&apos;s coordinates are zero in the design</source>
-        <translation>Mjesto u modelu na kojem su koordinate programa jednake nuli</translation>
     </message>
     <message>
         <source>Where Z is zero along the spindle axis; X is zero on the axis</source>
@@ -53262,6 +62088,58 @@ Naziv:</translation>
         <translation>Otvara stroj ovog modela u odjeljku Biblioteke › Strojevi</translation>
     </message>
     <message>
+        <source>G-code of your own between operations: a stop to move a clamp, a bar pull on a lathe</source>
+        <translation>Umetnite prilagođeni G-code između operacija, na primjer zaustavljanje za pomicanje stezaljke ili povlačenje šipke na tokarilici</translation>
+    </message>
+    <message>
+        <source>Manual code: not simulated, not read back. Before it the program stops the coolant and the spindle and takes the tool clear (to its change position on a lathe, to the safe height on a mill); after it the program sets the modes, the work offset, the next tool and its spindle again.</source>
+        <translation>Ručni kod nije simuliran niti pročitan. Prije ovog bloka, program zaustavlja hlađenje i vreteno te uvlači alat u promjenjivu poziciju na tokarilici ili sigurnu visinu na glodalici. Nakon bloka ponovno postavlja načine rada, radni pomak, sljedeći alat i vreteno.</translation>
+    </message>
+    <message>
+        <source>Selection Mode</source>
+        <translation>Način odabira</translation>
+    </message>
+    <message>
+        <source>The smallest hole taken (its narrowest step); empty: no smallest</source>
+        <translation>Minimalni promjer otvora, izmjeren na najužoj razini. Ostavite prazno ako nema donje granice</translation>
+    </message>
+    <message>
+        <source>The largest hole taken (its narrowest step); empty: no largest</source>
+        <translation>Maksimalni promjer otvora, izmjeren na najužoj razini. Ostavite prazno ako nema gornje granice</translation>
+    </message>
+    <message>
+        <source>Only Same Hole Depth</source>
+        <translation>Samo ista dubina rupe</translation>
+    </message>
+    <message>
+        <source>Only holes as deep as a picked one</source>
+        <translation>Samo rupe duboko kao što je odabran jedan</translation>
+    </message>
+    <message>
+        <source>Only Same Z Top Height</source>
+        <translation>Poravnajte samo visinu gornjeg dijela Z</translation>
+    </message>
+    <message>
+        <source>Only holes whose top is level with a picked one&apos;s</source>
+        <translation>Samo rupe s istom visinom vrha kao odabrana rupa</translation>
+    </message>
+    <message>
+        <source>Include Partial Holes</source>
+        <translation>Uključi djelomične rupe</translation>
+    </message>
+    <message>
+        <source>Also holes cut open at an edge (not a whole circle)</source>
+        <translation>Uključite rupe otvorene na rubu čiji je kružni presjek nepotpun</translation>
+    </message>
+    <message>
+        <source>Where the tool lifts between cuts (rapids end here without a Feed Height); empty: just above the top</source>
+        <translation>Visina do koje se alat povlači između rezova. Brzi pokreti završavaju ovdje ako nije postavljena visina dodavanja. Ostavite prazno za povlačenje odmah iznad gornje površine</translation>
+    </message>
+    <message>
+        <source>Rapids end here, then the tool feeds; between the top and the Retract Height; empty: Retract Height</source>
+        <translation>Visina na kojoj se brzo kretanje završava i alat započinje dodavanje. Postavite je između gornje površine i visine povlačenja. Ostavite prazno da biste koristili visinu povlačenja</translation>
+    </message>
+    <message>
         <source>Leads</source>
         <translation>Ulazne i izlazne putanje</translation>
     </message>
@@ -53306,8 +62184,104 @@ Naziv:</translation>
         <translation>Rez svakog zatvorenog obrisa počinje najbliže odabranoj točki; točka uz otvoreni obris ne koristi se</translation>
     </message>
     <message>
+        <source>Cycle Type</source>
+        <translation>Vrsta ciklusa</translation>
+    </message>
+    <message>
+        <source>Auto: spot drill spots; others by depth: 1 x dia. in one go, 4 x chip breaking, deeper full retract</source>
+        <translation>Automatski: točkasta bušilica koristi točkasto bušenje, druge bušilice koriste jedan prolaz do dubine od 1 promjera, lomljenje strugotina do dubine 4 promjera i potpuno povlačenje za dublje rupe</translation>
+    </message>
+    <message>
+        <source>Seconds at the bottom of each hole (G82); needed for Counterboring</source>
+        <translation>Pauza na dnu svake rupe u sekundama (G82). Potrebno za kontrabušenje</translation>
+    </message>
+    <message>
+        <source>Each peck after the first this much shorter; the pecks are then written as moves, not as a cycle</source>
+        <translation>Skraćuje svaki korak bušenja nakon prvog za ovaj iznos. Program piše pojedinačne poteze umjesto konzerviranog ciklusa</translation>
+    </message>
+    <message>
+        <source>The reduced pecks never get shorter than this</source>
+        <translation>Dubina svakog koraka bušenja ne smije pasti ispod ove vrijednosti</translation>
+    </message>
+    <message>
+        <source>Drill Tip Through Bottom</source>
+        <translation>Provedi vrh svrdla kroz dno</translation>
+    </message>
+    <message>
+        <source>Goes deeper by the drill&apos;s point length, so the full diameter comes through the bottom</source>
+        <translation>Dodajte duljinu vrha bušilice tako da puni promjer prolazi kroz dno</translation>
+    </message>
+    <message>
+        <source>How much further below the bottom the full diameter goes</source>
+        <translation>Dodatna udaljenost punog promjera bušilice koja se proteže izvan dna</translation>
+    </message>
+    <message>
         <source>Set the Work Zero&apos;s Machine Position</source>
         <translation>Zadaj strojni položaj radne nultočke</translation>
+    </message>
+    <message>
+        <source>A pause of {seconds} or {milliseconds} for the spindle&apos;s spin-up; empty: no dwell</source>
+        <translation>Stanka od {seconds} ili {milliseconds} za zalet vretena; prazno: bez zadržavanja</translation>
+    </message>
+    <message>
+        <source>The Libraries window: tools and cribs, machines, holders and fixtures</source>
+        <translation>Prozor Biblioteke: alati i skladišta, strojevi, držači i steznici</translation>
+    </message>
+    <message>
+        <source>Fixtures</source>
+        <translation>Steznici</translation>
+    </message>
+    <message>
+        <source>Bodies that hold the stock: a vise, clamps, a plate; never cut, checked for crashes</source>
+        <translation>Tijela koja drže sirovac: škripac, stezaljke, ploča; nikad se ne režu, provjeravaju se zbog sudara</translation>
+    </message>
+    <message>
+        <source>The stock&apos;s size along the work X</source>
+        <translation>Veličina sirovca duž radnog X</translation>
+    </message>
+    <message>
+        <source>The stock&apos;s size along the work Y</source>
+        <translation>Veličina sirovca duž radnog Y</translation>
+    </message>
+    <message>
+        <source>The stock&apos;s thickness along the work Z</source>
+        <translation>Debljina sirovca duž radnog Z</translation>
+    </message>
+    <message>
+        <source>How far the bodies&apos; top is under the stock&apos;s top</source>
+        <translation>Koliko je vrh tijela ispod vrha sirovca</translation>
+    </message>
+    <message>
+        <source>How far the stock&apos;s center is from the bodies&apos; center along X</source>
+        <translation>Koliko je središte sirovca udaljeno od središta tijela duž X</translation>
+    </message>
+    <message>
+        <source>How far the stock&apos;s center is from the bodies&apos; center along Y</source>
+        <translation>Koliko je središte sirovca udaljeno od središta tijela duž Y</translation>
+    </message>
+    <message>
+        <source>Where the program&apos;s zero is: click a dot on the stock&apos;s or the model&apos;s box, or pick a point</source>
+        <translation>Gdje je nula programa: kliknite točku na kutiji sirovca ili modela ili odaberite točku</translation>
+    </message>
+    <message>
+        <source>Show Points</source>
+        <translation>Prikaži točke</translation>
+    </message>
+    <message>
+        <source>The dots shown: the stock&apos;s box (with its margins), the model&apos;s own box, or both</source>
+        <translation>Prikazane točke: kutija sirovca (s njegovim dodacima), vlastita kutija modela ili obje</translation>
+    </message>
+    <message>
+        <source>Box Point</source>
+        <translation>Točka kutije</translation>
+    </message>
+    <message>
+        <source>Model box: %1</source>
+        <translation>Kutija modela: %1</translation>
+    </message>
+    <message>
+        <source>Stock box: %1</source>
+        <translation>Kutija sirovca: %1</translation>
     </message>
     <message>
         <source>Uses the work zero&apos;s machine coordinates to check travel and keep-out zones</source>
@@ -53418,14 +62392,6 @@ Naziv:</translation>
         <translation>Blok %1</translation>
     </message>
     <message>
-        <source>G-code of your own between the operations, such as pulling the bar after parting off</source>
-        <translation>Vlastiti G-kod između operacija, primjerice za izvlačenje šipke nakon odrezivanja</translation>
-    </message>
-    <message>
-        <source>Manual code: not simulated, not read back. Before it the program stops the coolant and the spindle and takes the tool to its change position; after it the program sets the modes, the work offset, the next tool and its spindle again.</source>
-        <translation>Ručni kod se ne simulira i ne očitava ponovno. Prije njega program zaustavlja rashladno sredstvo i vreteno te pomiče alat na položaj za promjenu. Nakon njega program ponovno postavlja načine rada, radni odmak, sljedeći alat i njegovo vreteno.</translation>
-    </message>
-    <message>
         <source>This setup cannot be machined yet: %1</source>
         <translation>Ova postavka obrade još nije spremna za obradu: %1</translation>
     </message>
@@ -53486,10 +62452,6 @@ Naziv:</translation>
         <translation>Granica</translation>
     </message>
     <message>
-        <source>Planar faces or sketch profiles the tool&apos;s center stays within; none: the stock</source>
-        <translation>Ravne plohe ili profili skice unutar kojih ostaje središte alata. Bez odabira koristi se sirovac</translation>
-    </message>
-    <message>
         <source>Setup</source>
         <translation>Postavka obrade</translation>
     </message>
@@ -53536,6 +62498,38 @@ Naziv:</translation>
     <message>
         <source>On the main spindle after the sub-spindle&apos;s operations: Generate refuses it.</source>
         <translation>Na glavnom vretenu nakon operacija pomoćnog vretena: Generiraj to odbija.</translation>
+    </message>
+    <message>
+        <source>Which holes: the picks, or like a picked hole by diameter, a diameter range or thread</source>
+        <translation>Koji provrti: odabrani ili poput odabranog provrta po promjeru, rasponu promjera ili navoju</translation>
+    </message>
+    <message>
+        <source>Use Bottom %1 mm</source>
+        <translation>Upotrijebi dno %1 mm</translation>
+    </message>
+    <message>
+        <source>Suggest Tool from Holes</source>
+        <translation>Predloži alat prema provrtima</translation>
+    </message>
+    <message>
+        <source>Which drill the holes call for, from the setup, the machine&apos;s crib and your libraries</source>
+        <translation>Koje svrdlo provrti zahtijevaju, prema pripremi, skladištu stroja i vašim bibliotekama</translation>
+    </message>
+    <message>
+        <source>Smaller by up to</source>
+        <translation>Manje za najviše</translation>
+    </message>
+    <message>
+        <source>A drill this much smaller than the holes still fits</source>
+        <translation>Svrdlo za toliko manje od provrta ipak odgovara</translation>
+    </message>
+    <message>
+        <source>Larger by up to</source>
+        <translation>Veće za najviše</translation>
+    </message>
+    <message>
+        <source>Without a drill that fits, one this much larger is suggested and flagged (never for tapped holes)</source>
+        <translation>Bez odgovarajućeg svrdla predlaže se i označuje ono za toliko veće (nikad za provrte s navojem)</translation>
     </message>
     <message>
         <source>Stock Contours</source>
@@ -53588,6 +62582,14 @@ Naziv:</translation>
     <message>
         <source>A tool of the setup&apos;s machine that this operation cuts with</source>
         <translation>Alat stroja iz postavke obrade kojim ova operacija reže</translation>
+    </message>
+    <message>
+        <source>Accept Oversize</source>
+        <translation>Prihvati predimenzioniranje</translation>
+    </message>
+    <message>
+        <source>The drill larger than the holes is meant (clearance holes): Post Process no longer warns of it</source>
+        <translation>Svrdlo veće od provrta je namjerno (provrti za provlačenje): Postprocesiranje to više ne upozorava</translation>
     </message>
     <message>
         <source>Rest From</source>
@@ -53714,10 +62716,6 @@ Naziv:</translation>
         <translation>Visina na kojoj se alat premješta između rezova. Prazno: sigurna visina postavke obrade</translation>
     </message>
     <message>
-        <source>Where rapids end before a cut; empty: a little above the top</source>
-        <translation>Visina na kojoj završava brzi pomak prije reza. Prazno: malo iznad vrha</translation>
-    </message>
-    <message>
         <source>Feeds and speeds</source>
         <translation>Posmaci i brzine</translation>
     </message>
@@ -53750,12 +62748,52 @@ Naziv:</translation>
         <translation>Duljina u minuti: 1200 mm ili 40 in. Prazno: prema alatu</translation>
     </message>
     <message>
+        <source>A length per minute the drill goes in at; empty: the tool&apos;s</source>
+        <translation>Duljina u minuti kojom svrdlo ulazi; prazno: prema alatu</translation>
+    </message>
+    <message>
         <source>A length per minute for going down; empty: the tool&apos;s</source>
         <translation>Duljina u minuti pri spuštanju. Prazno: prema alatu</translation>
     </message>
     <message>
+        <source>Feed per Rev</source>
+        <translation>Posmak po okretaju</translation>
+    </message>
+    <message>
+        <source>How far the drill goes in one turn: typed, it sets the Plunge Feed per Minute from the spindle speed</source>
+        <translation>Koliko svrdlo uđe u jednom okretaju: kad se upiše, Posmak poniranja u minuti određuje se iz brzine vrtnje vretena</translation>
+    </message>
+    <message>
+        <source>Chamfer Diameter</source>
+        <translation>Promjer skošenja</translation>
+    </message>
+    <message>
+        <source>How wide the chamfer is at the top: sets the Bottom from the tool&apos;s angle and tip</source>
+        <translation>Koliko je skošenje široko na vrhu: određuje Dno prema kutu i vrhu alata</translation>
+    </message>
+    <message>
+        <source>From Bottom</source>
+        <translation>Od dna</translation>
+    </message>
+    <message>
         <source>The distance between rows or loops; empty: a share of the diameter</source>
         <translation>Razmak između redaka ili petlji. Prazno: dio promjera</translation>
+    </message>
+    <message>
+        <source>Rows</source>
+        <translation>Redovi</translation>
+    </message>
+    <message>
+        <source>Which way the rows run; along the long side: fewer turns</source>
+        <translation>U kojem smjeru idu redovi; duž duže stranice: manje zaokreta</translation>
+    </message>
+    <message>
+        <source>One Way</source>
+        <translation>Jedan smjer</translation>
+    </message>
+    <message>
+        <source>Every row cut the same way: the tool goes back above the retract height</source>
+        <translation>Svaki se red reže u istom smjeru: alat se vraća iznad visine povlačenja</translation>
     </message>
     <message>
         <source>from Maximum Engagement</source>
@@ -53974,16 +63012,16 @@ Naziv:</translation>
         <translation>Više džepova reže se razinu po razinu. Isključeno: svaki se džep obrađuje do dna prije prelaska na sljedeći</translation>
     </message>
     <message>
-        <source>Peck Drilling</source>
-        <translation>Postupno bušenje</translation>
-    </message>
-    <message>
         <source>Drilling</source>
         <translation>Bušenje</translation>
     </message>
     <message>
-        <source>Back out to clear the chips after each step down</source>
-        <translation>Izvlači svrdlo nakon svakog dubinskog koraka radi uklanjanja strugotine</translation>
+        <source>Hole Order</source>
+        <translation>Redoslijed provrta</translation>
+    </message>
+    <message>
+        <source>Nearest hole next; rows along X, each the other way; or the order picked</source>
+        <translation>Prvo najbliži provrt; redovi duž X, svaki u suprotnom smjeru; ili redoslijed odabira</translation>
     </message>
     <message>
         <source>Canned Cycle</source>
@@ -53994,12 +63032,156 @@ Naziv:</translation>
         <translation>Zapisuje ciklus bušenja upravljača ako ga njegov G-kod podržava</translation>
     </message>
     <message>
+        <source>Tick, then click a point, a level edge or a flat face in the view for this height</source>
+        <translation>Označite pa kliknite točku, vodoravni brid ili ravnu plohu u prikazu za ovu visinu</translation>
+    </message>
+    <message>
+        <source>Height from Model</source>
+        <translation>Visina iz modela</translation>
+    </message>
+    <message>
+        <source>A point, a level edge or a flat face: the ticked height takes its Z</source>
+        <translation>Točka, vodoravni brid ili ravna ploha: označena visina preuzima njezin Z</translation>
+    </message>
+    <message>
+        <source>Tip: tick Pick beside a height, then click a point, a level edge or a flat face in the model. Its Z from the work zero goes in the field.</source>
+        <translation>Savjet: označite Odaberi uz visinu pa kliknite točku, vodoravni brid ili ravnu plohu u modelu. Njezin Z od radne nultočke upisuje se u polje.</translation>
+    </message>
+    <message>
+        <source>Copy Settings From</source>
+        <translation>Kopiraj postavke iz</translation>
+    </message>
+    <message>
+        <source>Takes another operation&apos;s feeds and speeds, heights, spindle direction and coolant</source>
+        <translation>Preuzima posmake i brzine, visine, smjer vretena i hlađenje druge operacije</translation>
+    </message>
+    <message>
+        <source>Copies the chosen operation&apos;s settings into this one</source>
+        <translation>Kopira postavke odabrane operacije u ovu</translation>
+    </message>
+    <message>
+        <source>Generate in Background</source>
+        <translation>Generiraj u pozadini</translation>
+    </message>
+    <message>
+        <source>Finish leaves the toolpath to compute later (Generate) instead of at once</source>
+        <translation>Završetak ostavlja putanju alata za kasnije izračunavanje (Generiraj) umjesto odmah</translation>
+    </message>
+    <message>
+        <source>Notes</source>
+        <translation>Napomene</translation>
+    </message>
+    <message>
+        <source>Your notes: written in the program as comments after the operation&apos;s name</source>
+        <translation>Vaše napomene: zapisuju se u program kao komentari iza naziva operacije</translation>
+    </message>
+    <message>
+        <source>%1/rev (%2/min)</source>
+        <translation>%1/okr (%2/min)</translation>
+    </message>
+    <message>
+        <source>plunge %1/min</source>
+        <translation>poniranje %1/min</translation>
+    </message>
+    <message>
+        <source>%1/min</source>
+        <translation>%1/min</translation>
+    </message>
+    <message>
+        <source> (from the tool)</source>
+        <translation> (iz alata)</translation>
+    </message>
+    <message>
+        <source>%1 tabs %2 %3 × %4</source>
+        <translation>%1 mostića %2 %3 × %4</translation>
+    </message>
+    <message>
+        <source>%1 lead</source>
+        <translation>%1 uvođenje</translation>
+    </message>
+    <message>
+        <source>Feed</source>
+        <translation>Posmak</translation>
+    </message>
+    <message>
+        <source>lift %1</source>
+        <translation>podizanje %1</translation>
+    </message>
+    <message>
+        <source>Background on</source>
+        <translation>Pozadina uključena</translation>
+    </message>
+    <message>
+        <source>Notes: %1</source>
+        <translation>Napomene: %1</translation>
+    </message>
+    <message>
         <source>Add a setup first: New Setup.</source>
         <translation>Najprije dodajte postavku obrade: Nova postavka obrade.</translation>
     </message>
     <message>
         <source>Edit CAM Operation</source>
         <translation>Uredi operaciju CAM-a</translation>
+    </message>
+    <message>
+        <source>Make Hole Operations: no holes ticked, nothing made.</source>
+        <translation>Izradi operacije za provrte: nijedan provrt nije označen, ništa nije izrađeno.</translation>
+    </message>
+    <message>
+        <source>Make Hole Operations</source>
+        <translation>Izradi operacije za provrte</translation>
+    </message>
+    <message>
+        <source>Make Hole Operations: %1</source>
+        <translation>Izradi operacije za provrte: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Made %n hole operation(s), in tool order.</source>
+        <translation>
+            <numerusform>Izrađena je %n operacija za provrte, redom alata.</numerusform>
+            <numerusform>Izrađene su %n operacije za provrte, redom alata.</numerusform>
+            <numerusform>Izrađeno je %n operacija za provrte, redom alata.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n tool(s) put in the machine</source>
+        <translation>
+            <numerusform>%n alat stavljen je u stroj</numerusform>
+            <numerusform>%n alata stavljena su u stroj</numerusform>
+            <numerusform>%n alata stavljeno je u stroj</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>, %n made to the holes (speeds from the calculator when the setup has a material): check them before posting.</source>
+        <translation>
+            <numerusform>, %n je izrađen prema provrtima (brzine iz kalkulatora kad priprema ima materijal): provjerite ga prije postprocesiranja.</numerusform>
+            <numerusform>, %n su izrađena prema provrtima (brzine iz kalkulatora kad priprema ima materijal): provjerite ih prije postprocesiranja.</numerusform>
+            <numerusform>, %n je izrađeno prema provrtima (brzine iz kalkulatora kad priprema ima materijal): provjerite ih prije postprocesiranja.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No setup sheet: %1</source>
+        <translation>Nema lista pripreme: %1</translation>
+    </message>
+    <message>
+        <source> - setup sheet</source>
+        <translation> - list pripreme</translation>
+    </message>
+    <message>
+        <source>Save Setup Sheet</source>
+        <translation>Spremi list pripreme</translation>
+    </message>
+    <message>
+        <source>Web page (*.html)</source>
+        <translation>Web-stranica (*.html)</translation>
+    </message>
+    <message>
+        <source>Setup Sheet</source>
+        <translation>List pripreme</translation>
+    </message>
+    <message>
+        <source>Wrote the setup sheet to %1; it opens in your browser to print.</source>
+        <translation>List pripreme zapisan je u %1; otvara se u vašem pregledniku za ispis.</translation>
     </message>
     <message>
         <source>Could not generate every toolpath.</source>
@@ -54162,6 +63344,18 @@ Naziv:</translation>
         <translation>Jedinice</translation>
     </message>
     <message>
+        <source>All</source>
+        <translation>Sve</translation>
+    </message>
+    <message>
+        <source>Only these copies of the patterns, as Skipped Copies counts them (like 3, or 3, 4); empty: all</source>
+        <translation>Samo ove kopije uzoraka, kako ih broji Preskočene kopije (poput 3 ili 3, 4); prazno: sve</translation>
+    </message>
+    <message>
+        <source>Pattern Copies</source>
+        <translation>Kopije uzorka</translation>
+    </message>
+    <message>
         <source>%1 (not available)</source>
         <translation>%1 (nije dostupno)</translation>
     </message>
@@ -54188,6 +63382,18 @@ Naziv:</translation>
     <message>
         <source>%1 of %2</source>
         <translation>%1 od %2</translation>
+    </message>
+    <message>
+        <source>Post Process: Pattern Copies: %1</source>
+        <translation>Postprocesiranje: Kopije uzorka: %1</translation>
+    </message>
+    <message>
+        <source>Checking the program of %1</source>
+        <translation>Provjera programa za %1</translation>
+    </message>
+    <message>
+        <source>Post Process was canceled.</source>
+        <translation>Postprocesiranje je otkazano.</translation>
     </message>
     <message>
         <source>Could not write the program of %1:
@@ -54220,6 +63426,18 @@ Naziv:</translation>
 %2</source>
         <translation>Nije bilo moguće zapisati %1:
 %2</translation>
+    </message>
+    <message>
+        <source>Wrote the program of %1 to %2. Check: %3</source>
+        <translation>Program za %1 zapisan je u %2. Provjera: %3</translation>
+    </message>
+    <message numerus="yes">
+        <source>Wrote the program of %1 to %2 with %n problem(s) listed at its start. Check each in Simulate before it runs.</source>
+        <translation>
+            <numerusform>Program za %1 zapisan je u %2 s %n problemom navedenim na njegovu početku. Provjerite ga u simulaciji prije izvođenja.</numerusform>
+            <numerusform>Program za %1 zapisan je u %2 s %n problema navedenih na njegovu početku. Provjerite svaki u simulaciji prije izvođenja.</numerusform>
+            <numerusform>Program za %1 zapisan je u %2 s %n problema navedenih na njegovu početku. Provjerite svaki u simulaciji prije izvođenja.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Wrote the program of %1 to %2. Its manual G-code is neither simulated nor read back.</source>
@@ -54362,6 +63580,10 @@ Naziv:</translation>
         <translation>Prazno: prema alatu</translation>
     </message>
     <message>
+        <source>Flood: coolant on the cut while it cuts. Off: none</source>
+        <translation>Obilno hlađenje: rashladno sredstvo na rezu dok reže. Isključeno: nema</translation>
+    </message>
+    <message>
         <source>They cut into the part.</source>
         <translation>Zadiru u obradak.</translation>
     </message>
@@ -54452,6 +63674,82 @@ Naziv:</translation>
     <message>
         <source>The toolpaths changed: Simulate again to play them.</source>
         <translation>Putanje alata su se promijenile: ponovno simulirajte da biste ih reproducirali.</translation>
+    </message>
+    <message>
+        <source>more than the leftover left</source>
+        <translation>Više materijala od dopuštenog za strojnu obradu</translation>
+    </message>
+    <message>
+        <source>within the leftover</source>
+        <translation>U okviru strojne obrade dopušteno</translation>
+    </message>
+    <message>
+        <source>less left than the leftover</source>
+        <translation>Manje materijala od dopuštenog za strojnu obradu</translation>
+    </message>
+    <message>
+        <source>cut into the part</source>
+        <translation>zasjeca u obradak</translation>
+    </message>
+    <message>
+        <source>not judged (under an overhang)</source>
+        <translation>neprocijenjena (pod prevjesom)</translation>
+    </message>
+    <message>
+        <source>point at the stock</source>
+        <translation>Točka na obradak prazan</translation>
+    </message>
+    <message>
+        <source>no material</source>
+        <translation>nema materijala</translation>
+    </message>
+    <message>
+        <source>more than %1</source>
+        <translation>Više od %1</translation>
+    </message>
+    <message>
+        <source>-%1 (cut into the part)</source>
+        <translation>-%1 (izrezati u gotov dio)</translation>
+    </message>
+    <message>
+        <source>+%1</source>
+        <translation>+%1</translation>
+    </message>
+    <message>
+        <source>Compared with the part, Leftover Stock %1 ± %2:</source>
+        <translation>U usporedbi s gotovim dijelom, naknada za obradu %1 ± %2:</translation>
+    </message>
+    <message>
+        <source>more than %1 left in places.</source>
+        <translation>Više od %1 ostataka materijala u nekim područjima.</translation>
+    </message>
+    <message>
+        <source>up to %1 left.</source>
+        <translation>Do %1 ostataka materijala.</translation>
+    </message>
+    <message>
+        <source>nothing more than the leftover left.</source>
+        <translation>Nijedan materijal ne ostaje izvan dopuštenog strojnog obrađivanja.</translation>
+    </message>
+    <message>
+        <source>No cut into the part.</source>
+        <translation>Nema rezova u gotovi dio.</translation>
+    </message>
+    <message>
+        <source>Less left than the leftover in places: down to %1.</source>
+        <translation>Neka područja imaju manje materijala od naknade za strojnu obradu: samo %1.</translation>
+    </message>
+    <message>
+        <source>%1 mm² under overhangs not judged.</source>
+        <translation>%1 mm² ispod prevjesa nisu procijenjeni.</translation>
+    </message>
+    <message>
+        <source>Accuracy ±%1.</source>
+        <translation>Točnost ±%1.</translation>
+    </message>
+    <message>
+        <source>The tolerance is finer than the stock&apos;s detail can show: choose Display ▸ Stock Detail ▸ Fine and Simulate again.</source>
+        <translation>Tolerancija je finija nego što detalj pripremka može prikazati: odaberite Prikaz ▸ Detalj pripremka ▸ Fino i ponovno simulirajte.</translation>
     </message>
     <message numerus="yes">
         <source>%n move(s) run into the sub-spindle or a zone moving with it.</source>
@@ -55346,6 +64644,14 @@ Naziv:</translation>
         <translation>Zapisuje oznake upozorenja zastarjelih pogleda u izvezene datoteke</translation>
     </message>
     <message>
+        <source>Snap to Grid</source>
+        <translation>Prianjaj uz mrežu</translation>
+    </message>
+    <message>
+        <source>Views snap to the sheet&apos;s grid, annotations to their view&apos;s grid; Alt places freely</source>
+        <translation>Pogledi se hvataju za mrežu lista, a bilješke za mrežu svog pogleda; Alt postavlja slobodno</translation>
+    </message>
+    <message>
         <source>Add Components…</source>
         <translation>Dodaj sastavnice…</translation>
     </message>
@@ -55510,6 +64816,22 @@ Naziv:</translation>
     <message>
         <source>Overwrite the file with the recovered design, or save the recovered design as another file?</source>
         <translation>Prepisati datoteku oporavljenim modelom ili spremiti oporavljeni model kao drugu datoteku?</translation>
+    </message>
+    <message>
+        <source>%1 has changed since you opened it.</source>
+        <translation>%1 je promijenjen otkad ste ga otvorili.</translation>
+    </message>
+    <message>
+        <source>Could not compare %1 with the file you opened.</source>
+        <translation>Nije moguće usporediti %1 s datotekom koju ste otvorili.</translation>
+    </message>
+    <message>
+        <source>Another program or another MitCad changed the file. Overwrite replaces those changes with your design; Save As keeps both.</source>
+        <translation>Drugi program ili drugi MitCad promijenio je datoteku. Prepiši zamjenjuje te promjene vašim modelom; Spremi kao zadržava oboje.</translation>
+    </message>
+    <message>
+        <source>Another program or another MitCad may have changed the file. Overwrite replaces it with your design; Save As keeps both.</source>
+        <translation>Drugi program ili drugi MitCad mogao je promijeniti datoteku. Prepiši je zamjenjuje vašim modelom; Spremi kao zadržava oboje.</translation>
     </message>
     <message>
         <source>&amp;Overwrite</source>
@@ -56026,6 +65348,14 @@ Odabrati njegovu datoteku radi popravka projekcija?</translation>
         <translation>Uređuje sažetak modela i prikazuje kada je spremljen i tko ga je spremio</translation>
     </message>
     <message>
+        <source>Optimize Design…</source>
+        <translation>Optimiziraj model…</translation>
+    </message>
+    <message>
+        <source>Lists what nothing in the design uses, with sizes, to remove it</source>
+        <translation>Navodi što se u modelu ne koristi, s veličinama, kako bi se uklonilo</translation>
+    </message>
+    <message>
         <source>Recompute All</source>
         <translation>Ponovno izračunaj sve</translation>
     </message>
@@ -56084,6 +65414,10 @@ Odabrati njegovu datoteku radi popravka projekcija?</translation>
     <message>
         <source>Design Proper&amp;ties…</source>
         <translation>S&amp;vojstva modela…</translation>
+    </message>
+    <message>
+        <source>Optimi&amp;ze Design…</source>
+        <translation>Optimi&amp;ziraj model…</translation>
     </message>
     <message>
         <source>&amp;Open Project…</source>
@@ -56302,6 +65636,34 @@ Odabrati njegovu datoteku radi popravka projekcija?</translation>
     <message>
         <source>%1 is copied into the project and linked; changes to the copy come in with Update Link.</source>
         <translation>%1 se kopira u projekt i povezuje. Promjene kopije preuzimaju se naredbom Ažuriraj vezu.</translation>
+    </message>
+    <message>
+        <source>Reading the designs</source>
+        <translation>Čitanje modela</translation>
+    </message>
+    <message>
+        <source>Inserting %1 (%2 of %3)</source>
+        <translation>Umetanje %1 (%2 od %3)</translation>
+    </message>
+    <message numerus="yes">
+        <source>Insert %n components</source>
+        <translation>
+            <numerusform>Umetni %n komponentu</numerusform>
+            <numerusform>Umetni %n komponente</numerusform>
+            <numerusform>Umetni %n komponenti</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n designs are copied into the project and linked; changes to the copies come in with Update Link.</source>
+        <translation>
+            <numerusform>%n model je kopiran u projekt i povezan; promjene kopija stižu pomoću Ažuriraj vezu.</numerusform>
+            <numerusform>%n modela su kopirana u projekt i povezana; promjene kopija stižu pomoću Ažuriraj vezu.</numerusform>
+            <numerusform>%n modela je kopirano u projekt i povezano; promjene kopija stižu pomoću Ažuriraj vezu.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Insert Component stopped: the designs after the canceled one were not inserted.</source>
+        <translation>Umetanje komponente zaustavljeno: modeli nakon otkazanog nisu umetnuti.</translation>
     </message>
     <message>
         <source>An import is running.</source>
@@ -56584,6 +65946,14 @@ Odabrati njegovu datoteku radi popravka projekcija?</translation>
         <translation>Pronalazi i umeće sastavnice iz biblioteke zajednice MitCad Clouda</translation>
     </message>
     <message>
+        <source>Thread Library…</source>
+        <translation>Biblioteka navoja…</translation>
+    </message>
+    <message>
+        <source>Your own thread sizes: create, edit, import, export and update them</source>
+        <translation>Vlastite veličine navoja: izradite, uredite, uvezite, izvezite i ažurirajte ih</translation>
+    </message>
+    <message>
         <source>&amp;Insert from Library…</source>
         <translation>Um&amp;etni iz biblioteke…</translation>
     </message>
@@ -56606,6 +65976,10 @@ Odabrati njegovu datoteku radi popravka projekcija?</translation>
     <message>
         <source>&amp;Material Library…</source>
         <translation>Biblioteka &amp;materijala…</translation>
+    </message>
+    <message>
+        <source>Thr&amp;ead Library…</source>
+        <translation>Biblioteka na&amp;voja…</translation>
     </message>
     <message>
         <source>P&amp;rinter Library…</source>
@@ -56804,6 +66178,10 @@ Odabrati njegovu datoteku radi popravka projekcija?</translation>
         <translation>Spremi kao kopiju čuva promjene u zasebnoj datoteci. Spremi kao novu verziju bilježi ih kao verziju elementa %1, a sinkronizacija zatim pita koju verziju zadržati.</translation>
     </message>
     <message>
+        <source>Save as Copy keeps them in a file of their own.</source>
+        <translation>Spremi kao kopiju čuva ih u zasebnoj datoteci.</translation>
+    </message>
+    <message>
         <source>Save as &amp;Copy…</source>
         <translation>Spremi kao &amp;kopiju…</translation>
     </message>
@@ -56820,16 +66198,16 @@ Odabrati njegovu datoteku radi popravka projekcija?</translation>
         <translation>Pronađi %1</translation>
     </message>
     <message>
-        <source>Assemblies (*.iam)</source>
-        <translation>Sklopovi (*.iam)</translation>
-    </message>
-    <message>
-        <source>Parts (*.ipt)</source>
-        <translation>Dijelovi (*.ipt)</translation>
-    </message>
-    <message>
         <source>&amp;Use</source>
         <translation>&amp;Upotrijebi</translation>
+    </message>
+    <message>
+        <source>Assemblies (%1)</source>
+        <translation>Sklopovi (%1)</translation>
+    </message>
+    <message>
+        <source>Parts (%1)</source>
+        <translation>Dijelovi (%1)</translation>
     </message>
     <message>
         <source>%1 is filled from %2, which has another name than the missing file.</source>
@@ -56924,6 +66302,10 @@ Umeće spremljeni model.</translation>
         <translation>Podloga</translation>
     </message>
     <message>
+        <source>The plate drawn beside the design: the bodies picked go on it</source>
+        <translation>Ploča nacrtana pokraj modela: odabrana tijela idu na nju</translation>
+    </message>
+    <message>
         <source>Add Plate</source>
         <translation>Dodaj podlogu</translation>
     </message>
@@ -56948,8 +66330,16 @@ Umeće spremljeni model.</translation>
         <translation>%1 (nije u modelu)</translation>
     </message>
     <message>
+        <source>A body or component on the plate: the Count below is its own</source>
+        <translation>Tijelo ili sastavnica na ploči: Broj u nastavku odnosi se na nju</translation>
+    </message>
+    <message>
         <source>Count</source>
         <translation>Broj</translation>
+    </message>
+    <message>
+        <source>How many of the item the plate prints</source>
+        <translation>Koliko se primjeraka stavke ploča ispisuje</translation>
     </message>
     <message>
         <source>Take Off Plate</source>
@@ -57092,6 +66482,14 @@ Umeće spremljeni model.</translation>
         <translation>Planiranje podloge za ispis</translation>
     </message>
     <message>
+        <source>%1: this face is already set as the print bed face.</source>
+        <translation>%1: ova je ploha već postavljena kao ploha koja naliježe na podlogu za ispis.</translation>
+    </message>
+    <message>
+        <source>%1: this face is now the print bed face.</source>
+        <translation>%1: ova ploha sada naliježe na podlogu za ispis.</translation>
+    </message>
+    <message>
         <source>Bed Face</source>
         <translation>Ploha podloge</translation>
     </message>
@@ -57144,8 +66542,20 @@ Umeće spremljeni model.</translation>
         <translation>Projekt ispisa: vrijednosti koje ovdje nisu odabrane preuzimaju se iz zadanih postavki programa za rezanje.</translation>
     </message>
     <message>
+        <source>The bodies sent: a click on a body adds or removes it</source>
+        <translation>Poslana tijela: klik na tijelo dodaje ga ili uklanja</translation>
+    </message>
+    <message>
         <source>Send the Design&apos;s Plates</source>
         <translation>Pošalji podloge modela</translation>
+    </message>
+    <message>
+        <source>Sends the bodies on the design&apos;s print plates instead of the bodies picked</source>
+        <translation>Šalje tijela s ploča za ispis modela umjesto odabranih tijela</translation>
+    </message>
+    <message>
+        <source>The face of the piece that lies on the bed: one of those highlighted in green</source>
+        <translation>Ploha dijela koja leži na podlozi: jedna od onih istaknutih zelenom bojom</translation>
     </message>
     <message>
         <source>Send as assembled</source>
@@ -57156,12 +66566,24 @@ Umeće spremljeni model.</translation>
         <translation>Centriraj na podlozi</translation>
     </message>
     <message>
+        <source>Puts the middle of the piece over the middle of the plate</source>
+        <translation>Postavlja sredinu dijela iznad sredine ploče</translation>
+    </message>
+    <message>
         <source>Drop to Bed</source>
         <translation>Spusti na podlogu</translation>
     </message>
     <message>
+        <source>Puts the piece&apos;s lowest point on the bed</source>
+        <translation>Postavlja najnižu točku dijela na podlogu</translation>
+    </message>
+    <message>
         <source>Format</source>
         <translation>Format</translation>
+    </message>
+    <message>
+        <source>3MF: one file with the parts, colors and print settings. STL: a file per body</source>
+        <translation>3MF: jedna datoteka s dijelovima, bojama i postavkama ispisa. STL: datoteka po tijelu</translation>
     </message>
     <message>
         <source>Import from Slicer…</source>
@@ -57208,12 +66630,28 @@ Umeće spremljeni model.</translation>
         <translation>Finoća mreže</translation>
     </message>
     <message>
+        <source>How finely curved faces are divided into triangles; Custom: by the values below</source>
+        <translation>Koliko se fino zakrivljene plohe dijele na trokute; Prilagođeno: prema vrijednostima u nastavku</translation>
+    </message>
+    <message>
         <source>Deviation</source>
         <translation>Odstupanje</translation>
     </message>
     <message>
+        <source>How far the triangles may lie from the surface</source>
+        <translation>Koliko daleko trokuti smiju biti od površine</translation>
+    </message>
+    <message>
+        <source>The largest angle between neighboring triangles</source>
+        <translation>Najveći kut između susjednih trokuta</translation>
+    </message>
+    <message>
         <source>Open in</source>
         <translation>Otvori u</translation>
+    </message>
+    <message>
+        <source>The slicer or other program that opens the files, or Folder only</source>
+        <translation>Program za pripremu ispisa ili drugi program koji otvara datoteke, ili Samo mapa</translation>
     </message>
     <message>
         <source>Slicer Program</source>
@@ -57222,6 +66660,10 @@ Umeće spremljeni model.</translation>
     <message>
         <source>Use the Open Slicer Window</source>
         <translation>Upotrijebi otvoreni prozor programa za rezanje</translation>
+    </message>
+    <message>
+        <source>Sends to the slicer window MitCad opened for this design, not a new one</source>
+        <translation>Šalje u prozor programa za pripremu ispisa koji je MitCad otvorio za ovaj model, a ne u novi</translation>
     </message>
     <message>
         <source>%1 (a surface body)</source>
@@ -57238,6 +66680,14 @@ Umeće spremljeni model.</translation>
     <message>
         <source>The angle is between 0.5° and 90°.</source>
         <translation>Kut je između 0.5° i 90°.</translation>
+    </message>
+    <message>
+        <source>Send Details</source>
+        <translation>Pojedinosti slanja</translation>
+    </message>
+    <message>
+        <source>Warnings</source>
+        <translation>Upozorenja</translation>
     </message>
     <message>
         <source>3D Print</source>
@@ -57580,6 +67030,10 @@ Umeće spremljeni model.</translation>
     <message>
         <source>Save Component as Design</source>
         <translation>Spremi sastavnicu kao model</translation>
+    </message>
+    <message>
+        <source>Could not save the component as a design: it is no longer in the design.</source>
+        <translation>Komponentu nije bilo moguće spremiti kao model: više nije u modelu.</translation>
     </message>
     <message>
         <source>Could not save %1 as a design: %2</source>
@@ -58080,6 +67534,22 @@ Umeće spremljeni model.</translation>
         <translation>Ispiši skicu</translation>
     </message>
     <message>
+        <source>Print</source>
+        <translation>Ispiši</translation>
+    </message>
+    <message>
+        <source>Change Paper… goes back to the print dialog to choose paper of the sheet&apos;s size, in either orientation. Fit to Paper prints the sheets scaled to fit.</source>
+        <translation>Promijeni papir… vraća vas u dijaloški okvir ispisa u kojem odaberete papir veličine lista, u bilo kojoj orijentaciji. Prilagodi papiru ispisuje listove prilagođene tako da stanu na papir.</translation>
+    </message>
+    <message>
+        <source>&amp;Change Paper…</source>
+        <translation>&amp;Promijeni papir…</translation>
+    </message>
+    <message>
+        <source>&amp;Fit to Paper</source>
+        <translation>&amp;Prilagodi papiru</translation>
+    </message>
+    <message>
         <source>Projects</source>
         <translation>Projekti</translation>
     </message>
@@ -58533,6 +68003,363 @@ Svejedno izbrisati? Te će promjene biti izgubljene.</translation>
         <source>Make %1 Flexible</source>
         <translation>Postavi %1 kao Fleksibilno</translation>
     </message>
+    <message>
+        <source>Texture from the Internet</source>
+        <translation>Tekstura s interneta</translation>
+    </message>
+    <message>
+        <source>%1 has a high-resolution texture at %2 on the internet (%3 to download). MitCad keeps it on this computer and in the design. Fetch it? This allows texture sources on the internet; Preferences, Textures changes this later.</source>
+        <translation>%1 ima teksturu visoke razlučivosti na %2 na internetu (%3 za preuzimanje). MitCad je čuva na ovom računalu i u modelu. Dohvatiti je? Time se dopuštaju izvori tekstura na internetu, što se kasnije može promijeniti u Postavke › Teksture.</translation>
+    </message>
+    <message>
+        <source>Select operations of a milling setup in the Browser (none in a pattern), then New Pattern.</source>
+        <translation>U pregledniku odaberite operacije glodanja koje su izvan bilo kojeg uzorka putanja alata, a zatim odaberite Novi uzorak.</translation>
+    </message>
+    <message>
+        <source>%1: give a whole number of copies, 1 or more.</source>
+        <translation>%1: dati cijeli broj kopija, 1 ili više.</translation>
+    </message>
+    <message>
+        <source>%1: give a distance more than zero, or leave it empty for the stock&apos;s size plus 10 mm.</source>
+        <translation>%1: unesite pozitivnu udaljenost ili ostavite prazno da biste koristili praznu dimenziju plus 10 mm.</translation>
+    </message>
+    <message>
+        <source>Quantity</source>
+        <translation>Količina</translation>
+    </message>
+    <message>
+        <source>Spacing</source>
+        <translation>Razmak</translation>
+    </message>
+    <message>
+        <source>Quantity 2</source>
+        <translation>Broj primjeraka 2</translation>
+    </message>
+    <message>
+        <source>Spacing 2</source>
+        <translation>Razmak 2</translation>
+    </message>
+    <message>
+        <source>New Pattern</source>
+        <translation>Novi uzorak putanje alata</translation>
+    </message>
+    <message>
+        <source>Cuts operations again at more places: several parts from one program</source>
+        <translation>Ponovite operacije strojne obrade na više položaja kako biste izradili nekoliko dijelova jednim programom</translation>
+    </message>
+    <message>
+        <source>Operations outside the pattern cut the first part only.</source>
+        <translation>Operacije izvan putanje alata strojno obrađuju samo prvi dio.</translation>
+    </message>
+    <message>
+        <source>Empty: Pattern</source>
+        <translation>Zadano ime: Uzorak</translation>
+    </message>
+    <message>
+        <source>Direction 1</source>
+        <translation>Smjer 1</translation>
+    </message>
+    <message>
+        <source>Along the setup&apos;s work X or Y</source>
+        <translation>Uzduž X ili Y osi radnog koordinatnog sustava</translation>
+    </message>
+    <message>
+        <source>How many copies along it, the operations where they are counted as the first</source>
+        <translation>Broj kopija u tom smjeru. Izvorne operacije strojne obrade računaju se kao prva kopija</translation>
+    </message>
+    <message>
+        <source>From one copy to the next; empty: the stock&apos;s size along it plus 10 mm</source>
+        <translation>Udaljenost između kopija. Ostavite prazno da biste koristili dimenziju praznine duž ove osi plus 10 mm</translation>
+    </message>
+    <message>
+        <source>Second Direction</source>
+        <translation>Drugi smjer</translation>
+    </message>
+    <message>
+        <source>Copies along a second direction too: a grid of parts</source>
+        <translation>Ponovite u drugom smjeru kako biste stvorili mrežu dijelova</translation>
+    </message>
+    <message>
+        <source>Direction 2</source>
+        <translation>Smjer 2</translation>
+    </message>
+    <message>
+        <source>The second direction: along the setup&apos;s work X or Y</source>
+        <translation>Drugi smjer: duž radnog X ili Y postavke</translation>
+    </message>
+    <message>
+        <source>How many rows along the second direction, the first row counted</source>
+        <translation>Koliko redaka duž drugog smjera, uključujući prvi redak</translation>
+    </message>
+    <message>
+        <source>From one row to the next; empty: the stock&apos;s size along it plus 10 mm</source>
+        <translation>Od jednog retka do sljedećeg; prazno: veličina sirovca duž njega plus 10 mm</translation>
+    </message>
+    <message>
+        <source>The copies are closer than the stock is wide: their stock overlaps.</source>
+        <translation>Kopije su bliže jedna drugoj nego što je sirovac širok: njihovi se sirovci preklapaju.</translation>
+    </message>
+    <message>
+        <source>Use Automatic Spacing 2</source>
+        <translation>Upotrijebi automatski razmak 2</translation>
+    </message>
+    <message>
+        <source>Use Automatic Spacing</source>
+        <translation>Upotrijebi automatski razmak</translation>
+    </message>
+    <message>
+        <source>Operation Order</source>
+        <translation>Slijed operacija strojne obrade</translation>
+    </message>
+    <message>
+        <source>By operation: each on all copies, then the next; Preserve: copy by copy; By tool: grouped by tool</source>
+        <translation>Po operaciji: izvršite svaku operaciju na svim kopijama prije sljedeće operacije. Očuvaj redoslijed: obradite sve kopije po redu. Po alatu: grupiranje prema alatu za rezanje</translation>
+    </message>
+    <message>
+        <source>Skipped Copies</source>
+        <translation>Preskočene kopije</translation>
+    </message>
+    <message>
+        <source>Copies not cut, by number (like 3, 5): numbered along Direction 1, row by row along Direction 2</source>
+        <translation>Broj kopija koje će se preskočiti, primjerice 3, 5 Kopije su numerirane u smjeru 1, redak po redak u smjeru2</translation>
+    </message>
+    <message>
+        <source>Work Offset per Copy</source>
+        <translation>Pomak radnih koordinata po kopiji</translation>
+    </message>
+    <message>
+        <source>Each copy in its own work offset (G55, G56 …) with the first copy&apos;s coordinates</source>
+        <translation>Koristite zasebni radni pomak za svaku kopiju (G55, G56…) i zadržite koordinate prve kopije</translation>
+    </message>
+    <message>
+        <source>Copies the selected components for a Paste in this design or another open one</source>
+        <translation>Kopira odabrane komponente za lijepljenje u ovom modelu ili u drugom otvorenom</translation>
+    </message>
+    <message>
+        <source>Assigns a material to the selected components&apos; bodies</source>
+        <translation>Dodjeljuje materijal tijelima odabranih komponenata</translation>
+    </message>
+    <message>
+        <source>Ground</source>
+        <comment>assembly: fix an occurrence in place</comment>
+        <translation>Fiksiraj položaj</translation>
+    </message>
+    <message>
+        <source>Fixes the selected components in place</source>
+        <translation>Fiksira odabrane komponente na mjestu</translation>
+    </message>
+    <message>
+        <source>Unground</source>
+        <translation>Oslobodi položaj</translation>
+    </message>
+    <message>
+        <source>Lets the selected components move again</source>
+        <translation>Omogućuje odabranim komponentama da se ponovno pomiču</translation>
+    </message>
+    <message>
+        <source>Whether the view picks the selected components; off, it passes them by</source>
+        <translation>Odabire li prikaz odabrane komponente; kad je isključeno, preskače ih</translation>
+    </message>
+    <message>
+        <source>Show Warning History</source>
+        <translation>Prikaži povijest upozorenja</translation>
+    </message>
+    <message>
+        <source>Open Designs…</source>
+        <translation>Otvoreni modeli…</translation>
+    </message>
+    <message>
+        <source>Lists every open design, with a search, and shows the one chosen</source>
+        <translation>Navodi sve otvorene modele s pretraživanjem i prikazuje odabrani</translation>
+    </message>
+    <message>
+        <source>Next Design</source>
+        <translation>Sljedeći model</translation>
+    </message>
+    <message>
+        <source>Shows the design shown before this one, or the next tab in tab order</source>
+        <translation>Prikazuje model prikazan prije ovoga ili sljedeću karticu u redoslijedu kartica</translation>
+    </message>
+    <message>
+        <source>Previous Design</source>
+        <translation>Prethodni model</translation>
+    </message>
+    <message>
+        <source>Shows the design shown least recently, or the previous tab in tab order</source>
+        <translation>Prikazuje model prikazan najdavnije ili prethodnu karticu u redoslijedu kartica</translation>
+    </message>
+    <message>
+        <source>Next Tab</source>
+        <translation>Sljedeća kartica</translation>
+    </message>
+    <message>
+        <source>Shows the design of the tab on the right</source>
+        <translation>Prikazuje model kartice s desne strane</translation>
+    </message>
+    <message>
+        <source>Previous Tab</source>
+        <translation>Prethodna kartica</translation>
+    </message>
+    <message>
+        <source>Shows the design of the tab on the left</source>
+        <translation>Prikazuje model kartice s lijeve strane</translation>
+    </message>
+    <message>
+        <source>none of its tools applies here</source>
+        <translation>nijedan njegov alat ovdje nije primjenjiv</translation>
+    </message>
+    <message>
+        <source>Cycle Lines</source>
+        <translation>Izmjenjuj linije</translation>
+    </message>
+    <message>
+        <source>Starts the Lines tools in turn, the first one when none runs</source>
+        <translation>Redom pokreće alate Linije, prvi kad nijedan nije pokrenut</translation>
+    </message>
+    <message>
+        <source>Cycle Rectangles</source>
+        <translation>Izmjenjuj pravokutnike</translation>
+    </message>
+    <message>
+        <source>Starts the Rectangles tools in turn, the first one when none runs</source>
+        <translation>Redom pokreće alate Pravokutnici, prvi kad nijedan nije pokrenut</translation>
+    </message>
+    <message>
+        <source>Cycle Circles</source>
+        <translation>Izmjenjuj kružnice</translation>
+    </message>
+    <message>
+        <source>Starts the Circles tools in turn, the first one when none runs</source>
+        <translation>Redom pokreće alate Kružnice, prvi kad nijedan nije pokrenut</translation>
+    </message>
+    <message>
+        <source>Cycle Arcs</source>
+        <translation>Izmjenjuj lukove</translation>
+    </message>
+    <message>
+        <source>Starts the Arcs tools in turn, the first one when none runs</source>
+        <translation>Redom pokreće alate Lukovi, prvi kad nijedan nije pokrenut</translation>
+    </message>
+    <message>
+        <source>only while a line, rectangle, circle or arc tool is on</source>
+        <translation>samo dok je uključen alat za liniju, pravokutnik, kružnicu ili luk</translation>
+    </message>
+    <message>
+        <source>Next Sketch Tool</source>
+        <translation>Sljedeći alat za skicu</translation>
+    </message>
+    <message>
+        <source>Starts the next tool of the family of the tool that runs</source>
+        <translation>Pokreće sljedeći alat iz obitelji alata koji je pokrenut</translation>
+    </message>
+    <message>
+        <source>Previous Sketch Tool</source>
+        <translation>Prethodni alat za skicu</translation>
+    </message>
+    <message>
+        <source>Starts the previous tool of the family of the tool that runs</source>
+        <translation>Pokreće prethodni alat iz obitelji alata koji je pokrenut</translation>
+    </message>
+    <message>
+        <source>Sketch</source>
+        <translation>Skica</translation>
+    </message>
+    <message>
+        <source>Help</source>
+        <translation>Pomoć</translation>
+    </message>
+    <message>
+        <source>Opens the User Guide in the web browser</source>
+        <translation>Otvara Korisnički priručnik u web pregledniku</translation>
+    </message>
+    <message>
+        <source>Opens the User Guide at %1 in the web browser</source>
+        <translation>Otvara Korisnički priručnik na %1 u web pregledniku</translation>
+    </message>
+    <message>
+        <source>%1 changed on disk since you opened it. Save asks before writing over it.</source>
+        <translation>%1 je promijenjen na disku otkad ste ga otvorili. Spremi pita prije prepisivanja.</translation>
+    </message>
+    <message>
+        <source>Select Parent</source>
+        <translation>Odaberi nadređeno</translation>
+    </message>
+    <message>
+        <source>Replaces the selection with the bodies and components that hold it</source>
+        <translation>Zamjenjuje odabir tijelima i komponentama koji ga sadrže</translation>
+    </message>
+    <message>
+        <source>Select Child</source>
+        <translation>Odaberi podređeno</translation>
+    </message>
+    <message>
+        <source>Goes back to the selection the last Select Parent replaced</source>
+        <translation>Vraća se na odabir koji je zamijenio posljednji Odaberi nadređeno</translation>
+    </message>
+    <message>
+        <source>Select a face, edge, vertex, body, sketch item or component to select what holds it.</source>
+        <translation>Odaberite plohu, brid, vrh, tijelo, element skice ili komponentu da biste odabrali ono što je sadrži.</translation>
+    </message>
+    <message>
+        <source>The selection is at the top of the design: nothing above it holds it.</source>
+        <translation>Odabir je na vrhu modela: iznad njega nema ničega što ga sadrži.</translation>
+    </message>
+    <message>
+        <source>There is no selection to go back to: Select Child goes back through the steps of Select Parent.</source>
+        <translation>Nema odabira na koji bi se moglo vratiti: Odaberi podređeno vraća unatrag korake naredbe Odaberi nadređeno.</translation>
+    </message>
+    <message>
+        <source>Select Parent: the bodies and components that hold the selection (%1 + wheel up)</source>
+        <translation>Odaberi nadređeno: tijela i komponente koji sadrže odabir (%1 + kotačić prema gore)</translation>
+    </message>
+    <message>
+        <source>Select Child: back to the selection Select Parent replaced (%1 + wheel down)</source>
+        <translation>Odaberi podređeno: povratak na odabir koji je zamijenio Odaberi nadređeno (%1 + kotačić prema dolje)</translation>
+    </message>
+    <message>
+        <source>Mode</source>
+        <translation>Način</translation>
+    </message>
+    <message>
+        <source>How components move in this window: Play, Joints or Full</source>
+        <translation>Kako se komponente pomiču u ovom prozoru: Isprobavanje, Spojevi ili Puno</translation>
+    </message>
+    <message>
+        <source>Cycle Mode</source>
+        <translation>Prebaci način</translation>
+    </message>
+    <message>
+        <source>Goes on to the next Mode the window allows: Play, Joints, Full</source>
+        <translation>Prelazi na sljedeći način koji prozor dopušta: Isprobavanje, Spojevi, Puno</translation>
+    </message>
+    <message>
+        <source>The Mode is Play, which keeps no change of the design: choose Joints or Full under Mode to change it.</source>
+        <translation>Način je Isprobavanje, koje ne zadržava nijednu promjenu modela: za promjene odaberite u polju Način Spojevi ili Puno.</translation>
+    </message>
+    <message>
+        <source>The Mode is Joints: components move only along their joints and are not posed. Choose Play or Full under Mode to pose them.</source>
+        <translation>Način je Spojevi: komponente se pomiču samo duž svojih spojeva i ne zadaje im se položaj. Za zadavanje položaja odaberite u polju Način Isprobavanje ili Puno.</translation>
+    </message>
+    <message>
+        <source>%1 keeps changes: %2. %3</source>
+        <translation>%1 zadržava promjene: %2. %3</translation>
+    </message>
+    <message>
+        <source>%1 is not allowed: %2.</source>
+        <translation>%1 nije dopušteno: %2.</translation>
+    </message>
+    <message>
+        <source>Mode: %1. %2.</source>
+        <translation>Način: %1. %2.</translation>
+    </message>
+    <message>
+        <source>Mode %1: %2</source>
+        <translation>Način %1: %2</translation>
+    </message>
+    <message>
+        <source>%1 is shown moved (Play): nothing is kept, and Measure and other picks use where the components are built. Reset Pose or leaving Play shows them there again.</source>
+        <translation>%1: prikazano pomaknuto (Isprobavanje): ništa se ne zadržava, a Izmjeri i drugi odabiri koriste položaj u kojem su komponente izgrađene. Naredba Vrati zadani položaj ili izlazak iz načina Isprobavanje ponovno ih prikazuje ondje.</translation>
+    </message>
 </context>
 <context>
     <name>mitcad::MakeBodyCard</name>
@@ -58879,6 +68706,30 @@ Svejedno izbrisati? Te će promjene biti izgubljene.</translation>
     <message>
         <source>Choose Bodies… lets you pick which bodies get it.</source>
         <translation>Naredbom Odaberi tijela… odaberite tijela kojima će se materijal dodijeliti.</translation>
+    </message>
+    <message>
+        <source>The bodies of the selected components are made of different materials.</source>
+        <translation>Tijela odabranih komponenti izrađena su od različitih materijala.</translation>
+    </message>
+    <message>
+        <source>A material binding drives bodies of the selected components.</source>
+        <translation>Vezivanje materijala upravlja tijelima odabranih komponenti.</translation>
+    </message>
+    <message>
+        <source>%1 in %2</source>
+        <translation>%1 u %2</translation>
+    </message>
+    <message>
+        <source>1 more</source>
+        <translation>još 1</translation>
+    </message>
+    <message>
+        <source>%1 more</source>
+        <translation>još %1</translation>
+    </message>
+    <message>
+        <source>Bodies: %1.</source>
+        <translation>Tijela: %1.</translation>
     </message>
 </context>
 <context>
@@ -59281,6 +69132,22 @@ Svejedno izbrisati? Te će promjene biti izgubljene.</translation>
         <translation>Povijest (%1)</translation>
     </message>
     <message>
+        <source>Also show in inches</source>
+        <translation>Prikaži i u inčima</translation>
+    </message>
+    <message>
+        <source>Also show in millimeters</source>
+        <translation>Prikaži i u milimetrima</translation>
+    </message>
+    <message>
+        <source>Every length, area and volume also in inches, in the panel and in the view</source>
+        <translation>Sve duljine, površine i obujmi i u inčima, u panelu i u prikazu</translation>
+    </message>
+    <message>
+        <source>Every length, area and volume also in millimeters, in the panel and in the view</source>
+        <translation>Sve duljine, površine i obujmi i u milimetrima, u panelu i u prikazu</translation>
+    </message>
+    <message>
         <source>Copy All</source>
         <translation>Kopiraj sve</translation>
     </message>
@@ -59344,12 +69211,32 @@ Kliknite za poruke ove sesije.</translation>
         <translation>Poruke</translation>
     </message>
     <message>
+        <source>Warnings</source>
+        <translation>Upozorenja</translation>
+    </message>
+    <message>
+        <source>Drag to move the list</source>
+        <translation>Povucite za premještanje popisa</translation>
+    </message>
+    <message>
+        <source>No warnings yet in this session.</source>
+        <translation>U ovoj sesiji još nema upozorenja.</translation>
+    </message>
+    <message>
         <source>No messages yet in this session.</source>
         <translation>U ovoj sesiji još nema poruka.</translation>
     </message>
     <message>
         <source>(put right)</source>
         <translation>(ispravljeno)</translation>
+    </message>
+    <message>
+        <source>Details…</source>
+        <translation>Pojedinosti…</translation>
+    </message>
+    <message>
+        <source>Click to see the details.</source>
+        <translation>Kliknite za prikaz pojedinosti.</translation>
     </message>
     <message>
         <source>Click to select the feature.</source>
@@ -59411,6 +69298,10 @@ Kliknite za poruke ove sesije.</translation>
         <translation>Slobodno gibanje spoja za koje se zadaje ključna vrijednost na trenutačnom koraku</translation>
     </message>
     <message>
+        <source>&amp;Joint</source>
+        <translation>&amp;Spoj</translation>
+    </message>
+    <message>
         <source>where the joint is</source>
         <translation>trenutačni položaj spoja</translation>
     </message>
@@ -59441,6 +69332,14 @@ Kliknite za poruke ove sesije.</translation>
     <message>
         <source>There is no motion study %1.</source>
         <translation>Analiza gibanja %1 ne postoji.</translation>
+    </message>
+    <message>
+        <source>%1 %2 in %3</source>
+        <translation>%1 %2 u %3</translation>
+    </message>
+    <message>
+        <source>%1 in %2</source>
+        <translation>%1 u %2</translation>
     </message>
     <message>
         <source>the design is busy</source>
@@ -59697,6 +69596,49 @@ Kliknite za poruke ove sesije.</translation>
     </message>
 </context>
 <context>
+    <name>mitcad::MovementLevels</name>
+    <message>
+        <source>Play</source>
+        <translation>Isprobavanje</translation>
+    </message>
+    <message>
+        <source>Joints</source>
+        <translation>Spojevi</translation>
+    </message>
+    <message>
+        <source>Full</source>
+        <translation>Puno</translation>
+    </message>
+    <message>
+        <source>Drag components to try them out, also along their joints; the window keeps no change</source>
+        <translation>Povlačenjem isprobajte komponente, i duž njihovih spojeva; prozor ne zadržava nijednu promjenu</translation>
+    </message>
+    <message>
+        <source>Changes are kept; components move only along their joints, assembly constraints and rigid groups</source>
+        <translation>Promjene se zadržavaju; komponente se pomiču samo duž svojih spojeva, ograničenja sklopa i krutih grupa</translation>
+    </message>
+    <message>
+        <source>Components move freely: Move/Copy, drags and poses</source>
+        <translation>Komponente se slobodno pomiču: Premjesti/kopiraj, povlačenje i zadavanje položaja</translation>
+    </message>
+    <message>
+        <source>The design policy keeps no moves of components: they can only be posed (Design Policy…)</source>
+        <translation>Pravila modela ne zadržavaju nijedan pomak komponenti: može im se samo zadati položaj (Pravila modela…)</translation>
+    </message>
+    <message>
+        <source>The design policy lets components move only along their joints (Design Policy…)</source>
+        <translation>Pravila modela dopuštaju komponentama pomicanje samo duž njihovih spojeva (Pravila modela…)</translation>
+    </message>
+    <message>
+        <source>The design is open read-only: start editing to keep changes</source>
+        <translation>Model je otvoren samo za čitanje: počnite uređivati da bi se promjene zadržale</translation>
+    </message>
+    <message>
+        <source>Mode: %1</source>
+        <translation>Način: %1</translation>
+    </message>
+</context>
+<context>
     <name>mitcad::NavigationBar</name>
     <message>
         <source>Navigation bar</source>
@@ -59736,6 +69678,14 @@ Kliknite za poruke ove sesije.</translation>
     <message>
         <source>How the mouse and the trackpad pan, orbit and zoom: a ready-made mapping or Custom</source>
         <translation>Određuje kako miš i dodirna pločica pomiču, zakreću i zumiraju prikaz. Odaberite gotov raspored ili Prilagođeno</translation>
+    </message>
+    <message>
+        <source>Middle click accepts</source>
+        <translation>Klik srednjom tipkom prihvaća</translation>
+    </message>
+    <message>
+        <source>A still middle click in the 3D view is OK in a command and Enter in a sketch tool</source>
+        <translation>Klik srednjom tipkom bez pomicanja miša u 3D prikazu u naredbi je OK, a u alatu za skiciranje Enter</translation>
     </message>
     <message>
         <source>Mouse mapping:</source>
@@ -59800,6 +69750,14 @@ Kliknite za poruke ove sesije.</translation>
     <message>
         <source>Orbit center:</source>
         <translation>Središte zakretanja:</translation>
+    </message>
+    <message>
+        <source>Roll near the edge</source>
+        <translation>Zakretanje u ravnini uz rub</translation>
+    </message>
+    <message>
+        <source>An orbit begun in the view&apos;s outer fifth rolls it about its center; needs Constrained orbit off</source>
+        <translation>Zakretanje započeto u vanjskoj petini pogleda zakreće pogled u ravnini oko njegova središta; zahtijeva isključeno Ograničeno zakretanje</translation>
     </message>
     <message>
         <source>°/s</source>
@@ -59970,6 +69928,10 @@ Kliknite za poruke ove sesije.</translation>
         <translation>Upravljački program 3D miša radi. U njegovim postavkama za MitCad isključite funkciju Tilt ili je postavite tako da ne šalje signal za zumiranje prikaza.</translation>
     </message>
     <message>
+        <source>The 3D mouse driver may send only the axis moved most: in its settings for MitCad, turn off Dominant, so the view can move along several axes at once.</source>
+        <translation>Upravljački program 3D miša možda šalje samo os koja se najviše pomaknula: u njegovim postavkama za MitCad isključite Dominantno kako bi se pogled mogao istodobno pomicati duž više osi.</translation>
+    </message>
+    <message>
         <source>Use a 3D mouse</source>
         <translation>Koristi 3D miš</translation>
     </message>
@@ -60056,6 +70018,14 @@ Kliknite za poruke ove sesije.</translation>
     <message>
         <source>Lock rotation</source>
         <translation>Zaključaj zakretanje</translation>
+    </message>
+    <message>
+        <source>Lock rotation in sketches</source>
+        <translation>Zaključaj zakret u skicama</translation>
+    </message>
+    <message>
+        <source>Each new sketch starts with the rotation locked; Lock Rotation frees it for that sketch</source>
+        <translation>Svaka nova skica počinje sa zaključanim zakretom; Zaključaj zakret ga oslobađa za tu skicu</translation>
     </message>
     <message>
         <source>Lock translation</source>
@@ -60148,8 +70118,8 @@ Kliknite za poruke ove sesije.</translation>
 <context>
     <name>mitcad::OcctViewer</name>
     <message>
-        <source>Home: the home view of the whole design</source>
-        <translation>Početni prikaz: prikaz cijelog modela</translation>
+        <source>Home: the home view of the whole design; right-click to set the current view as Home</source>
+        <translation>Početni prikaz: početni prikaz cijelog modela; desnim klikom postavite trenutni prikaz kao Početni prikaz</translation>
     </message>
     <message>
         <source>Turn to the face above</source>
@@ -60174,6 +70144,10 @@ Kliknite za poruke ove sesije.</translation>
     <message>
         <source>Roll the view 90 degrees counter-clockwise</source>
         <translation>Nagni prikaz 90 stupnjeva suprotno smjeru kazaljke na satu</translation>
+    </message>
+    <message>
+        <source>Closing another design left this 3D view unable to draw; MitCad drew it again.</source>
+        <translation>Zatvaranje drugog modela onemogućilo je ovom 3D prikazu crtanje; MitCad ga je ponovno nacrtao.</translation>
     </message>
     <message>
         <source>The graphics driver restarted; MitCad redrew its window.</source>
@@ -60222,6 +70196,21 @@ Kliknite za poruke ove sesije.</translation>
     <message>
         <source>%1: drag up to zoom in, down to zoom out</source>
         <translation>%1: povucite prema gore za povećanje, a prema dolje za smanjenje prikaza</translation>
+    </message>
+</context>
+<context>
+    <name>mitcad::OpenDesignsPopup</name>
+    <message>
+        <source>Open designs</source>
+        <translation>Otvoreni modeli</translation>
+    </message>
+    <message>
+        <source>Switch designs</source>
+        <translation>Promijeni model</translation>
+    </message>
+    <message>
+        <source>Search open designs</source>
+        <translation>Pretraži otvorene modele</translation>
     </message>
 </context>
 <context>
@@ -60392,6 +70381,85 @@ Kliknite za poruke ove sesije.</translation>
     </message>
 </context>
 <context>
+    <name>mitcad::OptimizeDesignDialog</name>
+    <message>
+        <source>Textures of library appearances</source>
+        <translation>Teksture izgleda iz biblioteke</translation>
+    </message>
+    <message>
+        <source>Appearances</source>
+        <translation>Izgledi</translation>
+    </message>
+    <message>
+        <source>Materials</source>
+        <translation>Materijali</translation>
+    </message>
+    <message>
+        <source>Print profiles</source>
+        <translation>Profili ispisa</translation>
+    </message>
+    <message>
+        <source>Sketch blocks</source>
+        <translation>Blokovi skica</translation>
+    </message>
+    <message>
+        <source>Property types</source>
+        <translation>Vrste svojstava</translation>
+    </message>
+    <message>
+        <source>CAM machines</source>
+        <translation>Strojevi CAM</translation>
+    </message>
+    <message>
+        <source>CAM posts</source>
+        <translation>Postprocesori CAM</translation>
+    </message>
+    <message>
+        <source>Tool holders</source>
+        <translation>Držači alata</translation>
+    </message>
+    <message>
+        <source>Tables</source>
+        <translation>Tablice</translation>
+    </message>
+    <message>
+        <source>User parameters</source>
+        <translation>Korisnički parametri</translation>
+    </message>
+    <message>
+        <source>Optimize Design</source>
+        <translation>Optimiziraj model</translation>
+    </message>
+    <message>
+        <source>Nothing in this design is unused: there is nothing to remove.</source>
+        <translation>U ovom modelu nema nekorištenih stavki: nema se što ukloniti.</translation>
+    </message>
+    <message>
+        <source>The design keeps these items, but nothing in it uses them. Removing them makes the design file smaller; Undo brings them back.</source>
+        <translation>Model zadržava ove stavke, ali ih ništa u njemu ne koristi. Njihovim uklanjanjem datoteka modela postaje manja; Poništi ih vraća.</translation>
+    </message>
+    <message>
+        <source>Something that stays uses it.</source>
+        <translation>Koristi ga nešto što ostaje.</translation>
+    </message>
+    <message>
+        <source>Unused once %1 is removed too.</source>
+        <translation>Nekorišteno kad se ukloni i %1.</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Ukloni</translation>
+    </message>
+    <message>
+        <source>Frees %1</source>
+        <translation>Oslobađa %1</translation>
+    </message>
+    <message>
+        <source>Nothing is checked.</source>
+        <translation>Ništa nije označeno.</translation>
+    </message>
+</context>
+<context>
     <name>mitcad::OptionChooser</name>
     <message>
         <source>Only the sizes of this standard; it changes no component</source>
@@ -60408,6 +70476,14 @@ Kliknite za poruke ove sesije.</translation>
     <message>
         <source>Suppli&amp;er:</source>
         <translation>Do&amp;bavljač:</translation>
+    </message>
+    <message>
+        <source>The options of this component cannot be read, so none are offered.</source>
+        <translation>Opcije ove sastavnice ne mogu se pročitati pa se ne nude.</translation>
+    </message>
+    <message>
+        <source>The options of this component cannot be read, so none are offered: %1</source>
+        <translation>Opcije ove sastavnice ne mogu se pročitati pa se ne nude: %1</translation>
     </message>
     <message>
         <source>All</source>
@@ -60710,6 +70786,14 @@ Kliknite za poruke ove sesije.</translation>
         <translation>Unos name = value imenuje vlastiti parametar ovog polja.</translation>
     </message>
     <message>
+        <source>This is the value&apos;s own parameter: a value cannot use itself.</source>
+        <translation>Ovo je vlastiti parametar vrijednosti: vrijednost ne može upotrijebiti samu sebe.</translation>
+    </message>
+    <message>
+        <source>The design has no such parameter now.</source>
+        <translation>Model sada nema takav parametar.</translation>
+    </message>
+    <message>
         <source>Backspace on an empty value removes the name</source>
         <translation>Backspace u praznom polju vrijednosti uklanja naziv</translation>
     </message>
@@ -60859,10 +70943,6 @@ Kliknite za poruke ove sesije.</translation>
         <translation>Izvezi parametre u datoteku CSV</translation>
     </message>
     <message>
-        <source>Search parameters</source>
-        <translation>Pretraži parametre</translation>
-    </message>
-    <message>
         <source>Search</source>
         <translation>Pretraži</translation>
     </message>
@@ -60871,20 +70951,12 @@ Kliknite za poruke ove sesije.</translation>
         <translation>Grupiranje</translation>
     </message>
     <message>
-        <source>No grouping</source>
-        <translation>Bez grupiranja</translation>
-    </message>
-    <message>
         <source>Group by model location</source>
         <translation>Grupiraj prema mjestu u modelu</translation>
     </message>
     <message>
         <source>Group by parameter name</source>
         <translation>Grupiraj prema nazivu parametra</translation>
-    </message>
-    <message>
-        <source>Group the parameters by the places that use them, or list each one&apos;s uses</source>
-        <translation>Grupira parametre prema mjestima koja ih koriste ili navodi mjesta uporabe za svaki parametar</translation>
     </message>
     <message>
         <source>Parameters grouped</source>
@@ -60983,24 +71055,44 @@ Kliknite za poruke ove sesije.</translation>
         <translation>Između minimuma i maksimuma</translation>
     </message>
     <message>
-        <source>&amp;Parameters</source>
-        <translation>&amp;Parametri</translation>
-    </message>
-    <message>
-        <source>No published parameters yet. Click a parameter&apos;s ★ in the Parameters tab to put it on the form.</source>
-        <translation>Još nema objavljenih parametara. Kliknite ★ uz parametar na kartici Parametri da biste ga dodali na obrazac.</translation>
-    </message>
-    <message>
-        <source>For&amp;m</source>
-        <translation>&amp;Obrazac</translation>
+        <source>No published parameters yet. Click a parameter&apos;s ★ in the User Parameters tab to put it on the form. A model parameter is moved to User Parameters first.</source>
+        <translation>Još nema objavljenih parametara. Kliknite ★ parametra na kartici Korisnički parametri da biste ga stavili na obrazac. Parametar modela prvo se premješta u Korisničke parametre.</translation>
     </message>
     <message>
         <source>&amp;Tables</source>
         <translation>&amp;Tablice</translation>
     </message>
     <message>
-        <source>Edit &amp;Formula…</source>
-        <translation>Uredi &amp;formulu…</translation>
+        <source>Search the parameters, the form and the tables</source>
+        <translation>Pretraži parametre, obrazac i tablice</translation>
+    </message>
+    <message>
+        <source>Find text on every tab: the tabs with a match are marked</source>
+        <translation>Pronađite tekst na svakoj kartici: kartice s podudaranjem označene su</translation>
+    </message>
+    <message>
+        <source>Standard view</source>
+        <translation>Standardni prikaz</translation>
+    </message>
+    <message>
+        <source>Saved groups on User Parameters, each owner&apos;s parameters on Model Parameters</source>
+        <translation>Spremljene grupe na kartici Korisnički parametri, parametri svakog vlasnika na kartici Parametri modela</translation>
+    </message>
+    <message>
+        <source>Each place in the model with the parameters it uses</source>
+        <translation>Svako mjesto u modelu s parametrima koje koristi</translation>
+    </message>
+    <message>
+        <source>Each parameter with the places that use it</source>
+        <translation>Svaki parametar s mjestima koja ga koriste</translation>
+    </message>
+    <message>
+        <source>Standard view shows saved groups and owners; the other two show where parameters are used</source>
+        <translation>Standardni prikaz prikazuje spremljene grupe i vlasnike; ostala dva prikazuju gdje se parametri koriste</translation>
+    </message>
+    <message>
+        <source>&amp;Edit Formula…</source>
+        <translation>&amp;Uredi formulu…</translation>
     </message>
     <message>
         <source>Edit the selected parameter&apos;s formula and limits</source>
@@ -61017,6 +71109,14 @@ Kliknite za poruke ove sesije.</translation>
     <message>
         <source>Published: on the design&apos;s form</source>
         <translation>Objavljeno: prikazano na obrascu modela</translation>
+    </message>
+    <message>
+        <source>Only user parameters are published: move it to User Parameters first (its context menu)</source>
+        <translation>Objavljuju se samo korisnički parametri: najprije ga premjestite u Korisničke parametre (kontekstni izbornik)</translation>
+    </message>
+    <message>
+        <source>Only user parameters are published</source>
+        <translation>Objavljuju se samo korisnički parametri</translation>
     </message>
     <message>
         <source>Uses %1</source>
@@ -61089,6 +71189,10 @@ Kliknite za poruke ove sesije.</translation>
     <message>
         <source>A new user parameter: its name, Tab, its expression, Enter</source>
         <translation>Novi korisnički parametar: unesite naziv, pritisnite Tab, unesite izraz pa pritisnite Enter</translation>
+    </message>
+    <message>
+        <source>A new user parameter in %1: its name, Tab, its expression, Enter</source>
+        <translation>Novi korisnički parametar u %1: njegov naziv, Tab, njegov izraz, Enter</translation>
     </message>
     <message>
         <source>Give the new parameter a name.</source>
@@ -61231,20 +71335,44 @@ Kliknite za poruke ove sesije.</translation>
         <translation>Premjesti u grupu</translation>
     </message>
     <message>
+        <source>Move %1 to User Parameters</source>
+        <translation>Premjesti %1 u Korisničke parametre</translation>
+    </message>
+    <message numerus="yes">
+        <source>Move %n Parameter(s) to User Parameters</source>
+        <translation>
+            <numerusform>Premjesti %n parametar u Korisničke parametre</numerusform>
+            <numerusform>Premjesti %n parametra u Korisničke parametre</numerusform>
+            <numerusform>Premjesti %n parametara u Korisničke parametre</numerusform>
+        </translation>
+    </message>
+    <message>
         <source>Edit Parameter Group %1</source>
         <translation>Uredi grupu parametara %1</translation>
     </message>
     <message>
-        <source>Group the user parameters alone, or all parameters</source>
-        <translation>Grupirajte samo korisničke parametre ili sve parametre</translation>
+        <source>User parameters groups User Parameters alone; All parameters groups both tabs</source>
+        <translation>Korisnički parametri grupira samo karticu Korisnički parametri; Svi parametri grupira obje kartice</translation>
+    </message>
+    <message>
+        <source>Choose Standard view to make and see groups of user parameters</source>
+        <translation>Odaberite Standardni prikaz da biste izradili i vidjeli grupe korisničkih parametara</translation>
+    </message>
+    <message>
+        <source>&amp;User Parameters</source>
+        <translation>&amp;Korisnički parametri</translation>
+    </message>
+    <message>
+        <source>&amp;Model Parameters</source>
+        <translation>Parametri &amp;modela</translation>
+    </message>
+    <message>
+        <source>&amp;Form</source>
+        <translation>&amp;Obrazac</translation>
     </message>
     <message>
         <source>Choose a grouping to group the user parameters or all parameters</source>
         <translation>Odaberite način grupiranja korisničkih ili svih parametara</translation>
-    </message>
-    <message>
-        <source>Choose No grouping to make and see groups of user parameters</source>
-        <translation>Odaberite Bez grupiranja za izradu i prikaz grupa korisničkih parametara</translation>
     </message>
     <message>
         <source>Nothing in the design uses %1</source>
@@ -61441,6 +71569,13 @@ Kliknite za poruke ove sesije.</translation>
     </message>
 </context>
 <context>
+    <name>mitcad::PointerNotice</name>
+    <message>
+        <source>Message</source>
+        <translation>Poruka</translation>
+    </message>
+</context>
+<context>
     <name>mitcad::PolicyDialog</name>
     <message numerus="yes">
         <source>%n component(s) placed directly in it</source>
@@ -61527,12 +71662,48 @@ Kliknite za poruke ove sesije.</translation>
         <translation>&amp;Sklop</translation>
     </message>
     <message>
+        <source>Not available: the project&apos;s design policy does not allow it</source>
+        <translation>Nije dostupno: pravila modela projekta to ne dopuštaju</translation>
+    </message>
+    <message>
         <source>Not available: it does not fit the present contents</source>
         <translation>Nije dostupno: ne odgovara trenutačnom sadržaju</translation>
     </message>
     <message>
         <source>Hybrid (the defaults): everything allowed. Component: sketches and features, no components, with outgoing references and first-sketch attachment disabled. Assembly: components, with construction geometry and patterns of components to lay them out; assembly-level modeling available on request.</source>
         <translation>Hibrid (zadano): sve je dopušteno. Komponenta: skice i operacije, bez komponenata, uz isključene izlazne reference i pričvršćivanje prve skice. Sklop: komponente, s konstrukcijskom geometrijom i uzorcima komponenata za raspored. Modeliranje na razini sklopa može se posebno omogućiti.</translation>
+    </message>
+    <message>
+        <source>Applies one of your own presets or one the project&apos;s design policy stores</source>
+        <translation>Primjenjuje vlastiti predložak postavki ili onaj koji pohranjuju pravila modela projekta</translation>
+    </message>
+    <message>
+        <source>O&amp;wn preset:</source>
+        <translation>&amp;Vlastiti predložak:</translation>
+    </message>
+    <message>
+        <source>Sa&amp;ve as Preset…</source>
+        <translation>Spremi kao &amp;predložak postavki…</translation>
+    </message>
+    <message>
+        <source>Keeps these settings under a name of your own, to use in other components and designs</source>
+        <translation>Čuva ove postavke pod vlastitim nazivom, za upotrebu u drugim komponentama i modelima</translation>
+    </message>
+    <message>
+        <source>Rena&amp;me…</source>
+        <translation>Pre&amp;imenuj…</translation>
+    </message>
+    <message>
+        <source>Renames the chosen preset of your own</source>
+        <translation>Preimenuje odabrani vlastiti predložak postavki</translation>
+    </message>
+    <message>
+        <source>&amp;Delete</source>
+        <translation>&amp;Izbriši</translation>
+    </message>
+    <message>
+        <source>Deletes the chosen preset of your own; designs keep their settings</source>
+        <translation>Briše odabrani vlastiti predložak postavki; modeli zadržavaju svoje postavke</translation>
     </message>
     <message>
         <source>Contents</source>
@@ -61619,16 +71790,116 @@ Kliknite za poruke ove sesije.</translation>
         <translation>Ulazno: druge komponente mogu zadržati veze s geometrijom komponente %1. Obje strane moraju dopustiti referencu.</translation>
     </message>
     <message>
+        <source>Movement</source>
+        <translation>Kretanje</translation>
+    </message>
+    <message>
+        <source>Com&amp;ponents move:</source>
+        <translation>Kretanje &amp;komponenti:</translation>
+    </message>
+    <message>
+        <source>Freely</source>
+        <translation>Slobodno</translation>
+    </message>
+    <message>
+        <source>Along joints only</source>
+        <translation>Samo duž spojeva</translation>
+    </message>
+    <message>
+        <source>Posed only</source>
+        <translation>Samo zadavanje položaja</translation>
+    </message>
+    <message>
+        <source>Lists the moves of components this setting would not allow now</source>
+        <translation>Navodi pomake komponenti koje ova postavka sada ne bi dopustila</translation>
+    </message>
+    <message>
         <source>A policy governs new work only: changing it removes, moves or detaches nothing. Objects that break a blocked setting are counted next to it and stay editable.</source>
         <translation>Pravilo vrijedi za buduće operacije. Promjenom se ništa ne uklanja, ne premješta i ne odvaja. Objekti koji krše zabranu broje se uz tu postavku i još se mogu uređivati.</translation>
+    </message>
+    <message>
+        <source>Choose a preset</source>
+        <translation>Odaberite predložak postavki</translation>
+    </message>
+    <message>
+        <source>Save as Preset</source>
+        <translation>Spremi kao predložak postavki</translation>
+    </message>
+    <message>
+        <source>The preset&apos;s name:</source>
+        <translation>Naziv predloška postavki:</translation>
+    </message>
+    <message>
+        <source>A preset of your own is named %1. Replace its settings with these?</source>
+        <translation>Vlastiti predložak postavki zove se %1. Zamijeniti njegove postavke ovima?</translation>
+    </message>
+    <message>
+        <source>The preset was not saved: %1</source>
+        <translation>Predložak postavki nije spremljen: %1</translation>
+    </message>
+    <message>
+        <source>Rename Preset</source>
+        <translation>Preimenuj predložak postavki</translation>
+    </message>
+    <message>
+        <source>The preset&apos;s new name:</source>
+        <translation>Novi naziv predloška postavki:</translation>
+    </message>
+    <message>
+        <source>The preset was not renamed: %1</source>
+        <translation>Predložak postavki nije preimenovan: %1</translation>
+    </message>
+    <message>
+        <source>Delete Preset</source>
+        <translation>Izbriši predložak postavki</translation>
+    </message>
+    <message>
+        <source>Delete the preset %1? Components and designs that use its settings keep them.</source>
+        <translation>Izbrisati predložak postavki %1? Komponente i modeli koji koriste njegove postavke zadržavaju ih.</translation>
+    </message>
+    <message>
+        <source>The preset was not deleted: %1</source>
+        <translation>Predložak postavki nije izbrisan: %1</translation>
+    </message>
+    <message>
+        <source>The project&apos;s design policy does not allow these settings</source>
+        <translation>Pravila modela projekta ne dopuštaju ove postavke</translation>
     </message>
     <message>
         <source>Lists the objects that break this setting</source>
         <translation>Navodi objekte koji ne zadovoljavaju ovu postavku</translation>
     </message>
     <message>
+        <source>No move of the components placed directly in %1 is kept: they can only be posed for the session. Its windows offer only the Mode Play.</source>
+        <translation>Nijedan pomak komponenti smještenih izravno u %1 ne zadržava se: može im se samo zadati položaj za sesiju. Njegovi prozori nude samo način Isprobavanje.</translation>
+    </message>
+    <message>
+        <source>Components placed directly in %1 move only along their joints, assembly constraints and rigid groups: a drag along joints and Drive Joint are kept; Move/Copy of a component placed before, Capture Position and a placement set are refused. Its windows offer the Modes Play and Joints.</source>
+        <translation>Komponente smještene izravno u %1 pomiču se samo duž svojih spojeva, ograničenja sklopa i krutih grupa: povlačenje duž spojeva i Pokreni spoj zadržavaju se; Premjesti/kopiraj ranije smještene komponente, Zabilježi položaj i postavka smještaja odbijaju se. Njegovi prozori nude načine Isprobavanje i Spojevi.</translation>
+    </message>
+    <message>
+        <source>Components placed directly in %1 move freely: Move/Copy, Capture Position, drags and poses.</source>
+        <translation>Komponente smještene izravno u %1 slobodno se pomiču: Premjesti/kopiraj, Zabilježi položaj, povlačenje i zadavanje položaja.</translation>
+    </message>
+    <message>
         <source>%1 (%2 in %3)</source>
         <translation>%1 (%2 u %3)</translation>
+    </message>
+    <message>
+        <source>%1 moves components in a way this Movement would not allow now; it stays as it is:
+
+%2</source>
+        <translation>%1 pomiče komponente na način koji ova postavka Kretanje sada ne bi dopustila; ostaje kakav jest:
+
+%2</translation>
+    </message>
+    <message>
+        <source>This feature</source>
+        <translation>Ova operacija</translation>
+    </message>
+    <message>
+        <source>These features</source>
+        <translation>Ove operacije</translation>
     </message>
     <message>
         <source>, linked with %1</source>
@@ -61747,6 +72018,10 @@ Kliknite za poruke ove sesije.</translation>
     <message>
         <source>Each sketch opens with it; the box here changes the open sketch only.</source>
         <translation>Svaka se skica otvara s tom postavkom. Ovaj potvrdni okvir mijenja samo otvorenu skicu.</translation>
+    </message>
+    <message>
+        <source>The next sketch on a planar face starts with the face&apos;s outline; the box here changes the setting itself.</source>
+        <translation>Sljedeća skica na ravnoj plohi počinje obrisom plohe; okvir ovdje mijenja samu postavku.</translation>
     </message>
     <message>
         <source>Settings</source>
@@ -62313,6 +72588,21 @@ Kliknite za poruke ove sesije.</translation>
     </message>
 </context>
 <context>
+    <name>mitcad::PropertyDecimalsDialog</name>
+    <message>
+        <source>Decimals of %1</source>
+        <translation>Decimalna mjesta elementa %1</translation>
+    </message>
+    <message>
+        <source>Automatic: masses, areas and volumes take the design&apos;s decimals, other values as many as they have</source>
+        <translation>Automatski: mase, površine i obujmovi imaju decimalna mjesta modela, ostale vrijednosti onoliko koliko ih imaju</translation>
+    </message>
+    <message>
+        <source>Decimals</source>
+        <translation>Decimalna mjesta</translation>
+    </message>
+</context>
+<context>
     <name>mitcad::PropertyFormEditor</name>
     <message>
         <source>Text</source>
@@ -62561,8 +72851,24 @@ Kliknite za poruke ove sesije.</translation>
         <translation>Izračunate vrijednosti</translation>
     </message>
     <message>
-        <source>Also the values worked out from the design: volume, area, mass, a member&apos;s length</source>
-        <translation>Uključuje i vrijednosti izračunate iz modela: volumen, površinu, masu i duljinu elementa</translation>
+        <source>Also the values worked out from the design: volume, area, mass, length, thickness</source>
+        <translation>Također vrijednosti izračunate iz modela: obujam, površina, masa, duljina, debljina</translation>
+    </message>
+    <message>
+        <source>Decimals</source>
+        <translation>Decimalna mjesta</translation>
+    </message>
+    <message>
+        <source>Decimals of masses, volumes and areas, saved with the design for its title blocks too</source>
+        <translation>Decimalna mjesta masa, obujmova i površina, sprema se s modelom i vrijedi i za natpisna polja</translation>
+    </message>
+    <message>
+        <source>Thousands separator</source>
+        <translation>Razdjelnik tisućica</translation>
+    </message>
+    <message>
+        <source>Group the digits of property values from 1000 up in title blocks and bills of materials</source>
+        <translation>Grupira znamenke vrijednosti svojstava od 1000 nadalje u natpisnim poljima i sastavnicama</translation>
     </message>
     <message>
         <source>Property</source>
@@ -62633,8 +72939,16 @@ Kliknite za poruke ove sesije.</translation>
         <translation>%1 daje %2</translation>
     </message>
     <message>
+        <source>Written as %1</source>
+        <translation>Zapisano kao %1</translation>
+    </message>
+    <message>
         <source>Own type, based on %1</source>
         <translation>Vlastita vrsta na osnovi %1</translation>
+    </message>
+    <message>
+        <source>Its own decimals: %1</source>
+        <translation>Vlastita decimalna mjesta: %1</translation>
     </message>
     <message>
         <source>Edit</source>
@@ -62707,6 +73021,14 @@ Kliknite za poruke ove sesije.</translation>
     <message>
         <source>Another part of the project has the number %1: give this part another one.</source>
         <translation>Broj %1 već pripada drugom dijelu projekta. Ovom dijelu dodijelite drugi broj.</translation>
+    </message>
+    <message>
+        <source>Decimals…</source>
+        <translation>Decimalna mjesta…</translation>
+    </message>
+    <message>
+        <source>Only a number or quantity stored on this level has decimals of its own</source>
+        <translation>Samo broj ili veličina spremljena na ovoj razini ima vlastita decimalna mjesta</translation>
     </message>
 </context>
 <context>
@@ -63121,6 +73443,33 @@ Kliknite za poruke ove sesije.</translation>
     <message>
         <source>Remove from Quick Access</source>
         <translation>Ukloni iz brzog pristupa</translation>
+    </message>
+</context>
+<context>
+    <name>mitcad::ReleaseNotesWindow</name>
+    <message>
+        <source>Release Notes Since %1</source>
+        <translation>Bilješke o izdanjima od %1</translation>
+    </message>
+    <message>
+        <source>MitCad %1</source>
+        <translation>MitCad %1</translation>
+    </message>
+    <message>
+        <source>Released %1</source>
+        <translation>Izdano %1</translation>
+    </message>
+    <message>
+        <source>Release page</source>
+        <translation>Stranica izdanja</translation>
+    </message>
+    <message>
+        <source>No notes were written for this release.</source>
+        <translation>Za ovo izdanje nisu napisane bilješke.</translation>
+    </message>
+    <message>
+        <source>Older releases are on the releases page</source>
+        <translation>Starija izdanja nalaze se na stranici izdanja</translation>
     </message>
 </context>
 <context>
@@ -64220,6 +74569,34 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Sprema renderiranu sliku</translation>
     </message>
     <message>
+        <source>Front</source>
+        <translation>Sprijeda</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Straga</translation>
+    </message>
+    <message>
+        <source>Left</source>
+        <translation>Slijeva</translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <translation>Zdesna</translation>
+    </message>
+    <message>
+        <source>Top</source>
+        <translation>Odozgo</translation>
+    </message>
+    <message>
+        <source>Bottom</source>
+        <translation>Odozdo</translation>
+    </message>
+    <message>
+        <source>Home</source>
+        <translation>Početni prikaz</translation>
+    </message>
+    <message>
         <source>Done: %1 × %2 pixels, %3 samples in %4.</source>
         <translation>Gotovo: %1 × %2 piksela, %3 uzoraka za %4.</translation>
     </message>
@@ -64344,12 +74721,36 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Još nema snimaka. Spremite snimku u koraku Kadar.</translation>
     </message>
     <message>
+        <source>Nothing is checked to render: check shots or views in the list.</source>
+        <translation>Ništa nije označeno za renderiranje. Označite snimke ili poglede na popisu.</translation>
+    </message>
+    <message>
         <source>Choose a folder for the images first, or save the design.</source>
         <translation>Najprije odaberite mapu za slike ili spremite model.</translation>
     </message>
     <message>
         <source>The images cannot be saved in that folder: it is not there or not writable.</source>
         <translation>Slike nije moguće spremiti u tu mapu jer mapa ne postoji ili pisanje u nju nije dopušteno.</translation>
+    </message>
+    <message>
+        <source>4 views</source>
+        <translation>4 pogleda</translation>
+    </message>
+    <message>
+        <source>2 × 2 image: not saved</source>
+        <translation>Slika 2 × 2: nije spremljena</translation>
+    </message>
+    <message>
+        <source>2 × 2 image: not saved: the folder cannot be written</source>
+        <translation>Slika 2 × 2: nije spremljena jer pisanje u mapu nije dopušteno</translation>
+    </message>
+    <message>
+        <source>2 × 2 image: saved as %1</source>
+        <translation>Slika 2 × 2: spremljena kao %1</translation>
+    </message>
+    <message>
+        <source>Render All Shots: %1 of %2 done</source>
+        <translation>Renderiraj sve snimke: gotovo %1 od %2</translation>
     </message>
     <message>
         <source>%1: %2</source>
@@ -64650,8 +75051,20 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Renderiraj sve snimke</translation>
     </message>
     <message>
-        <source>Renders each shot one after the other and saves its image in the folder</source>
-        <translation>Renderira snimke jednu za drugom i sprema slike u mapu</translation>
+        <source>Renders each checked shot or view one after the other and saves its image in the folder</source>
+        <translation>Renderira svaku označenu snimku ili pogled jedan za drugim i sprema sliku u mapu</translation>
+    </message>
+    <message>
+        <source>Render renders this shot; Render All Shots renders it when checked</source>
+        <translation>Renderiraj renderira ovu snimku; kad je označena, renderira je i Renderiraj sve snimke</translation>
+    </message>
+    <message>
+        <source>Render All Shots renders the design&apos;s Home view when checked</source>
+        <translation>Kad je označeno, Renderiraj sve snimke renderira početni pogled modela</translation>
+    </message>
+    <message>
+        <source>Render All Shots renders this view, fitted to the shown bodies, when checked</source>
+        <translation>Kad je označeno, Renderiraj sve snimke renderira ovaj pogled prilagođen prikazanim tijelima</translation>
     </message>
     <message>
         <source>Check</source>
@@ -64818,6 +75231,14 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Kamera</translation>
     </message>
     <message>
+        <source>Also a 2 × 2 image</source>
+        <translation>I slika 2 × 2</translation>
+    </message>
+    <message>
+        <source>With four rows checked, Render All Shots also saves them two by two in one image</source>
+        <translation>Kad su označena četiri retka, Renderiraj sve snimke sprema ih i zajedno u jednu sliku 2 × 2</translation>
+    </message>
+    <message>
         <source>Ready to render</source>
         <translation>Spremno za renderiranje</translation>
     </message>
@@ -64897,10 +75318,6 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>The view as it is now</source>
         <translation>Trenutačni prikaz</translation>
-    </message>
-    <message>
-        <source>Render renders this shot</source>
-        <translation>Gumb Renderiraj renderira ovu snimku</translation>
     </message>
     <message>
         <source>No shot chosen: choose one in the list, or save the view as one. Render renders the view as it is.</source>
@@ -65156,6 +75573,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
             <numerusform>%n referenci nema podudarnost. Njihove operacije ostaju označene kao neispravne dok im se ne zada nova geometrija.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>%1 has no mount setup: OK asks for the face it lies on and its mount holes, then replaces it and cuts its holes again.</source>
+        <translation>%1 nema postavke montaže: OK traži plohu na kojoj leži i njegove montažne provrte, zatim ga zamjenjuje i ponovno buši njegove provrte.</translation>
+    </message>
 </context>
 <context>
     <name>mitcad::ReportCenter</name>
@@ -65200,6 +75621,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Povratne informacije</translation>
     </message>
     <message>
+        <source>the design is still being computed; send the report without it, or preview the report again once the computation has ended</source>
+        <translation>dizajn se još izračunava; pošaljite izvješće bez njega ili ponovno pregledajte izvješće nakon završetka izračuna</translation>
+    </message>
+    <message>
         <source>the design cannot be read here</source>
         <translation>model ovdje nije moguće učitati</translation>
     </message>
@@ -65218,6 +75643,18 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>The session logs are copied to %1, open in your file manager: drag them into the form to attach them.</source>
         <translation>Zapisi sesija kopirani su u %1, otvoren u upravitelju datoteka. Povucite ih u obrazac da biste ih priložili.</translation>
+    </message>
+    <message>
+        <source>The imported file is copied to %1, open in your file manager. It is larger than the 25 MB an issue takes: e-mail it to %2 and write its name in the issue.</source>
+        <translation>Uvezena datoteka kopirana je u %1, otvoren u upravitelju datoteka. Veća je od 25 MB koliko prijava prima: pošaljite je e-poštom na %2 i navedite njezin naziv u prijavi.</translation>
+    </message>
+    <message>
+        <source>The imported file is copied to %1, open in your file manager: drag it into the form to attach it, or e-mail it to %2 and write its name in the issue.</source>
+        <translation>Uvezena datoteka kopirana je u %1, otvoren u upravitelju datoteka: povucite je u obrazac da biste je priložili ili je pošaljite e-poštom na %2 i navedite njezin naziv u prijavi.</translation>
+    </message>
+    <message>
+        <source>Could not copy the imported file: it can no longer be read.</source>
+        <translation>Uvezenu datoteku nije bilo moguće kopirati: više se ne može pročitati.</translation>
     </message>
     <message>
         <source>Could not make the design&apos;s zip: %1</source>
@@ -65517,8 +75954,20 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
 <context>
     <name>mitcad::ResultRows</name>
     <message>
+        <source>Smallest first; click for the largest first</source>
+        <translation>Najmanje prvo; kliknite za najveće prvo</translation>
+    </message>
+    <message>
+        <source>Largest first; click for the smallest first</source>
+        <translation>Najveće prvo; kliknite za najmanje prvo</translation>
+    </message>
+    <message>
         <source>Copy</source>
         <translation>Kopiraj</translation>
+    </message>
+    <message>
+        <source>Make Parameter…</source>
+        <translation>Izradi parametar…</translation>
     </message>
 </context>
 <context>
@@ -65582,6 +76031,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Assembly: components, joints, constraints, motion and exploded views</source>
         <translation>Sklop: sastavnice, spojevi, ograničenja, gibanje i rastavljeni prikazi</translation>
+    </message>
+    <message>
+        <source>Mesh: mesh bodies inserted, repaired, changed and converted to solids and surfaces</source>
+        <translation>Mreža: mrežasta tijela umetnuta, popravljena, promijenjena i pretvorena u puna tijela i površine</translation>
     </message>
     <message>
         <source>Manage: the design&apos;s parameters, configurations, materials and rules</source>
@@ -66126,6 +76579,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Prikazuje zadane postavke čiji naziv sadrži tekst</translation>
     </message>
     <message>
+        <source>Select Changed Presets</source>
+        <translation>Odaberi promijenjene zadane postavke</translation>
+    </message>
+    <message>
         <source>Presets</source>
         <translation>Zadane postavke</translation>
     </message>
@@ -66230,6 +76687,58 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>One material, a variant per printer and nozzle</source>
         <translation>Jedan materijal, jedna varijanta za svaki pisač i mlaznicu</translation>
+    </message>
+    <message>
+        <source>Material defaults</source>
+        <translation>Zadane vrijednosti materijala</translation>
+    </message>
+    <message>
+        <source>%1 — %2 — %3</source>
+        <translation>%1 — %2 — %3</translation>
+    </message>
+    <message>
+        <source>This design: %1</source>
+        <translation>Ovaj projekt: %1</translation>
+    </message>
+    <message>
+        <source>%1: %2 → %3</source>
+        <translation>%1: %2 → %3</translation>
+    </message>
+    <message>
+        <source>Kept to preserve the other variants</source>
+        <translation>Zadržano radi očuvanja ostalih varijanti</translation>
+    </message>
+    <message>
+        <source>Review Print Settings</source>
+        <translation>Pregledaj postavke ispisa</translation>
+    </message>
+    <message>
+        <source>Current → incoming values. A difference may be a local edit or a slicer change. There is no previous import snapshot to tell them apart.</source>
+        <translation>Trenutačne vrijednosti → vrijednosti za uvoz. Razlika može biti posljedica lokalne izmjene ili promjene u programu za pripremu ispisa. Bez spremljenih vrijednosti iz prethodnog uvoza ta se dva slučaja ne mogu razlikovati.</translation>
+    </message>
+    <message>
+        <source>Print settings differences</source>
+        <translation>Razlike u postavkama ispisa</translation>
+    </message>
+    <message>
+        <source>The selected print settings already match.</source>
+        <translation>Odabrane postavke ispisa već se podudaraju.</translation>
+    </message>
+    <message>
+        <source>&amp;Update Print Settings</source>
+        <translation>&amp;Ažuriraj postavke ispisa</translation>
+    </message>
+    <message>
+        <source>&amp;Back</source>
+        <translation>&amp;Natrag</translation>
+    </message>
+    <message>
+        <source>Different print settings</source>
+        <translation>Različite postavke ispisa</translation>
+    </message>
+    <message>
+        <source>Same print settings</source>
+        <translation>Iste postavke ispisa</translation>
     </message>
     <message>
         <source>&amp;Merge</source>
@@ -67921,8 +78430,8 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Novi stupac iza trenutačnog</translation>
     </message>
     <message>
-        <source>Re&amp;move Column</source>
-        <translation>U&amp;kloni stupac</translation>
+        <source>Remove &amp;Column</source>
+        <translation>Ukloni &amp;stupac</translation>
     </message>
     <message>
         <source>Remove the current column (when no parameter uses it)</source>
@@ -68046,13 +78555,6 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     </message>
 </context>
 <context>
-    <name>mitcad::TestDriver</name>
-    <message>
-        <source>Preview of %1</source>
-        <translation>Pretpregled elementa %1</translation>
-    </message>
-</context>
-<context>
     <name>mitcad::TextureAssetModel</name>
     <message>
         <source>Tags: %1</source>
@@ -68169,6 +78671,249 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     </message>
 </context>
 <context>
+    <name>mitcad::ThreadLibraryDialog</name>
+    <message>
+        <source>Thread Library</source>
+        <translation>Biblioteka navoja</translation>
+    </message>
+    <message>
+        <source>Designation</source>
+        <translation>Oznaka</translation>
+    </message>
+    <message>
+        <source>Based On</source>
+        <translation>Temelji se na</translation>
+    </message>
+    <message>
+        <source>Major Diameter</source>
+        <translation>Vanjski promjer</translation>
+    </message>
+    <message>
+        <source>Pitch</source>
+        <translation>Korak</translation>
+    </message>
+    <message>
+        <source>Version</source>
+        <translation>Verzija</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>Status</translation>
+    </message>
+    <message>
+        <source>Thread</source>
+        <translation>Navoj</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Veličina</translation>
+    </message>
+    <message>
+        <source>New List</source>
+        <translation>Novi popis</translation>
+    </message>
+    <message>
+        <source>An empty list of thread sizes in the selected place</source>
+        <translation>Prazan popis veličina navoja na odabranom mjestu</translation>
+    </message>
+    <message>
+        <source>New Size</source>
+        <translation>Nova veličina</translation>
+    </message>
+    <message>
+        <source>A thread size of your own in the selected list</source>
+        <translation>Vlastita veličina navoja na odabranom popisu</translation>
+    </message>
+    <message>
+        <source>Duplicate</source>
+        <translation>Dupliciraj</translation>
+    </message>
+    <message>
+        <source>A copy of the selected size, or of a built-in size, under a new id</source>
+        <translation>Kopija odabrane ili ugrađene veličine pod novim ID-om</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>Uredi</translation>
+    </message>
+    <message>
+        <source>Change the selected size; a change of its values raises its version</source>
+        <translation>Promijenite odabranu veličinu; promjena njezinih vrijednosti povećava verziju</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Izbriši</translation>
+    </message>
+    <message>
+        <source>Delete the selected size or list; designs keep their copies</source>
+        <translation>Izbrišite odabranu veličinu ili popis; modeli zadržavaju svoje kopije</translation>
+    </message>
+    <message>
+        <source>Copy to Other Place</source>
+        <translation>Kopiraj na drugo mjesto</translation>
+    </message>
+    <message>
+        <source>Copy the selected size with its id and version to the other place</source>
+        <translation>Kopirajte odabranu veličinu s njezinim ID-om i verzijom na drugo mjesto</translation>
+    </message>
+    <message>
+        <source>Export List…</source>
+        <translation>Izvezi popis…</translation>
+    </message>
+    <message>
+        <source>Write the selected list as stored to a file of your choice</source>
+        <translation>Zapišite odabrani popis kako je pohranjen u datoteku po vašem izboru</translation>
+    </message>
+    <message>
+        <source>Import List…</source>
+        <translation>Uvezi popis…</translation>
+    </message>
+    <message>
+        <source>Read a list file into My library or This project</source>
+        <translation>Učitajte datoteku popisa u Moju biblioteku ili Ovaj projekt</translation>
+    </message>
+    <message>
+        <source>Show Folder</source>
+        <translation>Prikaži mapu</translation>
+    </message>
+    <message>
+        <source>Open the folder of the selected place&apos;s thread lists</source>
+        <translation>Otvorite mapu s popisima navoja odabranog mjesta</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Osvježi</translation>
+    </message>
+    <message>
+        <source>Read the thread lists again, also those put in the folder by hand</source>
+        <translation>Ponovno učitajte popise navoja, i one ručno stavljene u mapu</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>Ažuriraj</translation>
+    </message>
+    <message>
+        <source>Take the newer library size for the selected threads</source>
+        <translation>Preuzmite noviju veličinu iz biblioteke za odabrane navoje</translation>
+    </message>
+    <message>
+        <source>Update All</source>
+        <translation>Ažuriraj sve</translation>
+    </message>
+    <message>
+        <source>Take the newer library sizes for every listed thread</source>
+        <translation>Preuzmite novije veličine iz biblioteke za sve navedene navoje</translation>
+    </message>
+    <message>
+        <source>Keep These</source>
+        <translation>Zadrži ove</translation>
+    </message>
+    <message>
+        <source>Keep the selected threads&apos; own values; this version is not offered again</source>
+        <translation>Zadržite vlastite vrijednosti odabranih navoja; ova se verzija više neće nuditi</translation>
+    </message>
+    <message>
+        <source>Newer library sizes for threads of this design</source>
+        <translation>Novije veličine iz biblioteke za navoje ovog modela</translation>
+    </message>
+    <message>
+        <source>The design is in no project</source>
+        <translation>Model nije ni u jednom projektu</translation>
+    </message>
+    <message>
+        <source>No folder</source>
+        <translation>Nema mape</translation>
+    </message>
+    <message>
+        <source>Conflicting: correct its id or version</source>
+        <translation>U sukobu: ispravite njegov ID ili verziju</translation>
+    </message>
+    <message>
+        <source>Shadowed by This project&apos;s size of the same id</source>
+        <translation>Zasjenjeno veličinom istog ID-a iz Ovog projekta</translation>
+    </message>
+    <message>
+        <source>%1: not loaded: %2</source>
+        <translation>%1: nije učitano: %2</translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>%1 to %2</source>
+        <translation>%1 do %2</translation>
+    </message>
+    <message>
+        <source>Name of the list</source>
+        <translation>Naziv popisa</translation>
+    </message>
+    <message>
+        <source>Built-in size</source>
+        <translation>Ugrađena veličina</translation>
+    </message>
+    <message>
+        <source>Into the list</source>
+        <translation>U popis</translation>
+    </message>
+    <message>
+        <source>My Threads</source>
+        <translation>Moji navoji</translation>
+    </message>
+    <message>
+        <source>Edit Size</source>
+        <translation>Uredi veličinu</translation>
+    </message>
+    <message>
+        <source>Delete the thread size %1? Designs that use it keep their copies.</source>
+        <translation>Izbrisati veličinu navoja %1? Modeli koji je koriste zadržavaju svoje kopije.</translation>
+    </message>
+    <message>
+        <source>Delete the thread list %1 and its sizes? Designs that use them keep their copies.</source>
+        <translation>Izbrisati popis navoja %1 i njegove veličine? Modeli koji ih koriste zadržavaju svoje kopije.</translation>
+    </message>
+    <message>
+        <source>Export List</source>
+        <translation>Izvoz popisa</translation>
+    </message>
+    <message>
+        <source>Thread lists (*.json)</source>
+        <translation>Popisi navoja (*.json)</translation>
+    </message>
+    <message>
+        <source>Import List</source>
+        <translation>Uvoz popisa</translation>
+    </message>
+    <message>
+        <source>Nothing was imported: %1</source>
+        <translation>Ništa nije uvezeno: %1</translation>
+    </message>
+    <message>
+        <source>Sizes of the file have the id of a size of %1 with other values (%2 in all). Keep the existing sizes, replace them with the file&apos;s, or keep both?</source>
+        <translation>Veličine iz datoteke imaju ID veličine iz %1, ali drukčije vrijednosti (ukupno %2). Zadržati postojeće veličine, zamijeniti ih veličinama iz datoteke ili zadržati obje?</translation>
+    </message>
+    <message>
+        <source>Keep Existing</source>
+        <translation>Zadrži postojeće</translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation>Zamijeni</translation>
+    </message>
+    <message>
+        <source>Keep Both</source>
+        <translation>Zadrži obje</translation>
+    </message>
+    <message>
+        <source>The design is in no project.</source>
+        <translation>Model nije ni u jednom projektu.</translation>
+    </message>
+    <message>
+        <source>There is no folder for My library.</source>
+        <translation>Za Moju biblioteku ne postoji mapa.</translation>
+    </message>
+</context>
+<context>
     <name>mitcad::TimelineHistoryList</name>
     <message>
         <source>History list</source>
@@ -68213,6 +78958,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
 </context>
 <context>
     <name>mitcad::TimelineStrip</name>
+    <message>
+        <source>Mount %1</source>
+        <translation>Montaža: %1</translation>
+    </message>
     <message numerus="yes">
         <source>&lt;b&gt;%1&lt;/b&gt;&lt;br&gt;%n feature(s); double-click to open</source>
         <translation>
@@ -68244,6 +78993,22 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>&lt;br&gt;Project Again (right-click) projects them again, keeping their constraints and dimensions</source>
         <translation>&lt;br&gt;Naredba Ponovno projiciraj (desni klik) ponovno ih projicira uz zadržavanje ograničenja i kota</translation>
+    </message>
+    <message>
+        <source>Right-click it and choose Bring the Holes Along.</source>
+        <translation>Kliknite je desnom tipkom miša i odaberite Povedi provrte sa sobom.</translation>
+    </message>
+    <message numerus="yes">
+        <source>&lt;br&gt;%n feature(s); click to edit the mount</source>
+        <translation>
+            <numerusform>&lt;br&gt;%n operacija; kliknite za uređivanje montaže</numerusform>
+            <numerusform>&lt;br&gt;%n operacije; kliknite za uređivanje montaže</numerusform>
+            <numerusform>&lt;br&gt;%n operacija; kliknite za uređivanje montaže</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>A mount&apos;s cell does not move: Mount Component keeps its features where they are.</source>
+        <translation>Ćelija montaže ne pomiče se: Montiraj komponentu zadržava njezine operacije gdje jesu.</translation>
     </message>
     <message>
         <source>It cannot go there.</source>
@@ -68766,8 +79531,8 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>&amp;Bilješke o izdanju</translation>
     </message>
     <message>
-        <source>Opens the release&apos;s page</source>
-        <translation>Otvara stranicu izdanja</translation>
+        <source>Shows what changed in the releases since this version</source>
+        <translation>Prikazuje što se promijenilo u izdanjima nakon ove inačice</translation>
     </message>
     <message>
         <source>&amp;Install</source>
@@ -69290,6 +80055,10 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
         <translation>Okretno postolje</translation>
     </message>
     <message>
+        <source>The selection has no axis to turn about.</source>
+        <translation>Odabir nema os oko koje bi se okretao.</translation>
+    </message>
+    <message>
         <source>Could not export the turntable: the selection has no axis.</source>
         <translation>Okretno postolje nije moguće izvesti jer odabir nema os.</translation>
     </message>
@@ -69332,6 +80101,14 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Looks straight at the selected plane, planar face or sketch</source>
         <translation>Usmjerava pogled ravno prema odabranoj ravnini, ravnoj plohi ili skici</translation>
+    </message>
+    <message>
+        <source>Zoom to Scale…</source>
+        <translation>Zumiraj na mjerilo…</translation>
+    </message>
+    <message>
+        <source>Zooms the view so that the design shows at a typed scale, 1:1 at real size</source>
+        <translation>Zumira pogled tako da se model prikazuje u upisanom mjerilu, 1:1 u stvarnoj veličini</translation>
     </message>
     <message>
         <source>Turns the view about the design&apos;s Z axis until you click again or move the view</source>
@@ -69464,6 +80241,14 @@ Verzije koje se ne pošalju u roku od %n sekundi poslat će se pri sljedećem ot
     <message>
         <source>Saves a large picture of the view with the shown annotations</source>
         <translation>Sprema veliku sliku prikaza s vidljivim napomenama</translation>
+    </message>
+    <message>
+        <source>Quick Snapshot</source>
+        <translation>Brza snimka</translation>
+    </message>
+    <message>
+        <source>Saves the view as the next numbered image in the design&apos;s folder, no questions</source>
+        <translation>Sprema pogled bez pitanja kao sljedeću numeriranu sliku u mapu modela</translation>
     </message>
     <message>
         <source>Export Turntable…</source>
@@ -69734,6 +80519,7 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
     </message>
     <message>
         <source>Off</source>
+        <extracomment>The 3D view&apos;s anti-aliasing: none.</extracomment>
         <translation>Isključeno</translation>
     </message>
     <message>
@@ -69767,6 +80553,14 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
     <message>
         <source>Lists toolbar, context, navigation bar and View › Visual Style menus A to Z</source>
         <translation>Razvrstava izbornike alatne trake, kontekstne izbornike, izbornike navigacijske trake i izbornik Prikaz › Vizualni stil od A do Z</translation>
+    </message>
+    <message>
+        <source>&amp;Hold Ctrl to hide the preview</source>
+        <translation>&amp;Držite Ctrl za skrivanje pretpregleda</translation>
+    </message>
+    <message>
+        <source>In a command, Ctrl held alone hides the preview until Ctrl is released</source>
+        <translation>U naredbi, sam držani Ctrl skriva pretpregled dok se Ctrl ne otpusti</translation>
     </message>
     <message>
         <source>Show the v&amp;ersion in the view</source>
@@ -69941,8 +80735,220 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
         <translation>Naredba Uredi skicu uokviruje skicu kao naredba Uklopi u prikaz, uz zadano uvećanje uklapanja</translation>
     </message>
     <message>
+        <source>Light sources</source>
+        <translation>Izvori svjetla</translation>
+    </message>
+    <message>
+        <source>Preview of the light sources</source>
+        <translation>Pretpregled izvora svjetla</translation>
+    </message>
+    <message>
+        <source>A sphere and a box lit as the 3D view lights shaded bodies</source>
+        <translation>Kugla i kocka osvijetljene onako kako 3D prikaz osvjetljuje osjenčana tijela</translation>
+    </message>
+    <message>
+        <source>Horizontal Angle</source>
+        <translation>Vodoravni kut</translation>
+    </message>
+    <message>
+        <source>Vertical Angle</source>
+        <translation>Okomiti kut</translation>
+    </message>
+    <message>
+        <source>Color</source>
+        <translation>Boja</translation>
+    </message>
+    <message>
+        <source>Intensity</source>
+        <translation>Intenzitet</translation>
+    </message>
+    <message>
         <source> %</source>
         <translation> %</translation>
+    </message>
+    <message>
+        <source>Main light</source>
+        <translation>Glavno svjetlo</translation>
+    </message>
+    <message>
+        <source>Main Light Color</source>
+        <translation>Boja glavnog svjetla</translation>
+    </message>
+    <message>
+        <source>The strongest light, which shapes the faces</source>
+        <translation>Najjače svjetlo, koje oblikuje plohe</translation>
+    </message>
+    <message>
+        <source>Backlight</source>
+        <translation>Pozadinsko svjetlo</translation>
+    </message>
+    <message>
+        <source>Backlight Color</source>
+        <translation>Boja pozadinskog svjetla</translation>
+    </message>
+    <message>
+        <source>A light from behind the model that brings out its outline and faces turned away</source>
+        <translation>Svjetlo iza modela koje ističe njegov obris i plohe okrenute od promatrača</translation>
+    </message>
+    <message>
+        <source>Fill light</source>
+        <translation>Dopunsko svjetlo</translation>
+    </message>
+    <message>
+        <source>Fill Light Color</source>
+        <translation>Boja dopunskog svjetla</translation>
+    </message>
+    <message>
+        <source>A weaker light from the other side that lifts the shadows of the main light</source>
+        <translation>Slabije svjetlo s druge strane koje ublažava sjene glavnog svjetla</translation>
+    </message>
+    <message>
+        <source>%1, horizontal angle</source>
+        <translation>%1, vodoravni kut</translation>
+    </message>
+    <message>
+        <source>Where the light comes from around the view: 0° from the viewer, positive from the right</source>
+        <translation>Odakle svjetlo dolazi oko prikaza: 0° od promatrača, pozitivno zdesna</translation>
+    </message>
+    <message>
+        <source>%1, vertical angle</source>
+        <translation>%1, okomiti kut</translation>
+    </message>
+    <message>
+        <source>How high the light comes from: 0° level with the view, positive from above</source>
+        <translation>S koje visine svjetlo dolazi: 0° u razini prikaza, pozitivno odozgo</translation>
+    </message>
+    <message>
+        <source>%1, color</source>
+        <translation>%1, boja</translation>
+    </message>
+    <message>
+        <source>The color of the light</source>
+        <translation>Boja svjetla</translation>
+    </message>
+    <message>
+        <source>%1, intensity</source>
+        <translation>%1, intenzitet</translation>
+    </message>
+    <message>
+        <source>How strong the light is; the lights together set how bright the faces are</source>
+        <translation>Jačina svjetla; zajedno svjetla određuju koliko su plohe svijetle</translation>
+    </message>
+    <message>
+        <source>The color of the light that reaches every face alike</source>
+        <translation>Boja svjetla koje jednako pogađa sve plohe</translation>
+    </message>
+    <message>
+        <source>Ambient light</source>
+        <translation>Ambijentalno svjetlo</translation>
+    </message>
+    <message>
+        <source>Light that reaches every face alike, so that no face is black</source>
+        <translation>Svjetlo koje jednako pogađa sve plohe, pa nijedna ploha nije crna</translation>
+    </message>
+    <message>
+        <source>Ambient light, color</source>
+        <translation>Ambijentalno svjetlo, boja</translation>
+    </message>
+    <message>
+        <source>Ambient light, intensity</source>
+        <translation>Ambijentalno svjetlo, intenzitet</translation>
+    </message>
+    <message>
+        <source>How strong the light that reaches every face is</source>
+        <translation>Jačina svjetla koje pogađa sve plohe</translation>
+    </message>
+    <message>
+        <source>Ambient Light Color</source>
+        <translation>Boja ambijentalnog svjetla</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Pretpregled</translation>
+    </message>
+    <message>
+        <source>In recently used order</source>
+        <translation>Redoslijedom posljednje uporabe</translation>
+    </message>
+    <message>
+        <source>In tab order</source>
+        <translation>Redoslijedom kartica</translation>
+    </message>
+    <message>
+        <source>Ctrl+Tab shows the design shown before; held, it lists the designs in the order they were shown</source>
+        <translation>Ctrl+Tab prikazuje prije prikazani model; držan, navodi modele redoslijedom kojim su prikazivani</translation>
+    </message>
+    <message>
+        <source>Ctrl+Tab shows the next tab to the right, the last one the first</source>
+        <translation>Ctrl+Tab prikazuje sljedeću karticu udesno, posljednja postaje prva</translation>
+    </message>
+    <message>
+        <source>The order Next Design and Previous Design go through the window&apos;s designs</source>
+        <translation>Redoslijed kojim Sljedeći model i Prethodni model prolaze modelima prozora</translation>
+    </message>
+    <message>
+        <source>Ctrl+Tab switches:</source>
+        <translation>Ctrl+Tab prebacuje:</translation>
+    </message>
+    <message>
+        <source>Lock designs outside projects while editing</source>
+        <translation>Zaključavanje modela izvan projekata tijekom uređivanja</translation>
+    </message>
+    <message>
+        <source>A hidden file beside the design makes it read-only in another MitCad</source>
+        <translation>Skrivena datoteka pokraj modela čini ga samo za čitanje u drugom MitCadu</translation>
+    </message>
+    <message>
+        <source>PNG</source>
+        <translation>PNG</translation>
+    </message>
+    <message>
+        <source>JPEG</source>
+        <translation>JPEG</translation>
+    </message>
+    <message>
+        <source>The file format Quick Snapshot saves the view in</source>
+        <translation>Format datoteke u kojem brza snimka sprema pogled</translation>
+    </message>
+    <message>
+        <source>Quick Snapshot format:</source>
+        <translation>Format brze snimke:</translation>
+    </message>
+    <message>
+        <source>Keep the selection after a constraint</source>
+        <translation>Zadrži odabir nakon ograničenja</translation>
+    </message>
+    <message>
+        <source>Keep the selected geometry selected after a constraint, for the next constraint or Construction (X)</source>
+        <translation>Zadrži odabranu geometriju odabranom nakon ograničenja, za sljedeće ograničenje ili Pomoćna geometrija (X)</translation>
+    </message>
+    <message>
+        <source>The color every sketch&apos;s closed regions are filled with in the view</source>
+        <translation>Boja kojom se u prikazu ispunjavaju zatvorena područja svake skice</translation>
+    </message>
+    <message>
+        <source>How strongly the regions are filled; at 0 % only their outlines show</source>
+        <translation>Koliko se jako područja ispunjavaju; pri 0 % vide se samo njihovi obrisi</translation>
+    </message>
+    <message>
+        <source>Profile fill:</source>
+        <translation>Ispuna profila:</translation>
+    </message>
+    <message>
+        <source>Opacit&amp;y:</source>
+        <translation>&amp;Neprozirnost:</translation>
+    </message>
+    <message>
+        <source>Profile Fill Color</source>
+        <translation>Boja ispune profila</translation>
+    </message>
+    <message>
+        <source>Look at the sketch plane when a sketch opens</source>
+        <translation>Pogledaj ravninu skice kad se skica otvori</translation>
+    </message>
+    <message>
+        <source>Off, a new or edited sketch opens in the view you had; Look At still turns</source>
+        <translation>Isključeno: nova ili uređivana skica otvara se u prikazu koji ste imali; Pogledaj i dalje zakreće</translation>
     </message>
     <message>
         <source>100 % is Fit&apos;s view; less shows more around the sketch, more zooms in</source>
@@ -69971,6 +80977,26 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
     <message>
         <source>Circle and arc &amp;dimensions:</source>
         <translation>&amp;Kote kružnica i lukova:</translation>
+    </message>
+    <message>
+        <source>Alt or Shift</source>
+        <translation>Alt ili Shift</translation>
+    </message>
+    <message>
+        <source>Alt</source>
+        <translation>Alt</translation>
+    </message>
+    <message>
+        <source>Shift</source>
+        <translation>Shift</translation>
+    </message>
+    <message>
+        <source>The key that pauses Line extensions and Point alignment while a sketch tool draws</source>
+        <translation>Tipka koja pauzira Produžetke linija i Poravnanje točaka dok alat za skiciranje crta</translation>
+    </message>
+    <message>
+        <source>Pause align&amp;ment hints with:</source>
+        <translation>Pauziranje savjeta za &amp;poravnanje tipkom:</translation>
     </message>
     <message>
         <source>Custom style for fully &amp;constrained curves</source>
@@ -70013,12 +81039,44 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
         <translation>Boja ograničenih krivulja</translation>
     </message>
     <message>
+        <source>The color of construction curves in sketches</source>
+        <translation>Boja konstrukcijskih krivulja u skicama</translation>
+    </message>
+    <message>
+        <source>Construction Curve Color</source>
+        <translation>Boja konstrukcijskih krivulja</translation>
+    </message>
+    <message>
+        <source>Construction curve color:</source>
+        <translation>Boja konstrukcijskih krivulja:</translation>
+    </message>
+    <message>
+        <source>How wide projected curves are drawn; Thin is as wide as other curves</source>
+        <translation>Koliko su široke projicirane krivulje; Tanko je široko kao ostale krivulje</translation>
+    </message>
+    <message>
+        <source>Projected line width:</source>
+        <translation>Širina projiciranih linija:</translation>
+    </message>
+    <message>
         <source>How see-through Fade Bodies makes the bodies while you sketch</source>
         <translation>Prozirnost tijela koju naredba Priguši tijela primjenjuje tijekom skiciranja</translation>
     </message>
     <message>
         <source>Fade &amp;bodies:</source>
         <translation>Priguši &amp;tijela:</translation>
+    </message>
+    <message>
+        <source> characters</source>
+        <translation> znakova</translation>
+    </message>
+    <message>
+        <source>Characters a drawing tool&apos;s value field makes room for before it grows</source>
+        <translation>Broj znakova za koji polje vrijednosti alata za crtanje ima mjesta prije nego što se poveća</translation>
+    </message>
+    <message>
+        <source>Value field width:</source>
+        <translation>Širina polja vrijednosti:</translation>
     </message>
     <message>
         <source>Show &amp;viewport size</source>
@@ -70061,6 +81119,14 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
         <translation>Iscrtava točke na krivuljama u svakoj skici. Postavka Prikaži točke na Paleti skice polazi od ove vrijednosti</translation>
     </message>
     <message>
+        <source>Show center points</source>
+        <translation>Prikaži središnje točke</translation>
+    </message>
+    <message>
+        <source>With Show points off, also draw circle, arc and ellipse center points; hidden ones still snap</source>
+        <translation>Kad je Prikaži točke isključeno, crtaju se i središnje točke kružnica, lukova i elipsi; skrivene se i dalje prianjaju</translation>
+    </message>
+    <message>
         <source>Show A&amp;utoselect after sketching</source>
         <translation>Prikaži a&amp;utomatski odabir nakon skiciranja</translation>
     </message>
@@ -70075,6 +81141,22 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
     <message>
         <source>Projected geometry follows its source when the design changes</source>
         <translation>Projicirana geometrija prati izvor kad se projekt promijeni</translation>
+    </message>
+    <message>
+        <source>Add constra&amp;ints while drawing</source>
+        <translation>Dodaj &amp;ograničenja pri crtanju</translation>
+    </message>
+    <message>
+        <source>Drawing tools add the constraints that their snaps and inferences show</source>
+        <translation>Alati za crtanje dodaju ograničenja koja pokazuju njihovo hvatanje i zaključivanje</translation>
+    </message>
+    <message>
+        <source>Dark value fields on a dark view</source>
+        <translation>Tamna polja vrijednosti na tamnom pogledu</translation>
+    </message>
+    <message>
+        <source>Draw the value fields of sketch tools and dimensions dark while the view&apos;s background is dark</source>
+        <translation>Crta polja vrijednosti alata za skiciranje i kota tamno dok je pozadina pogleda tamna</translation>
     </message>
     <message>
         <source>Assembly</source>
@@ -70177,12 +81259,65 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
         <translation>Prikaz</translation>
     </message>
     <message>
+        <source>2x</source>
+        <extracomment>The 3D view&apos;s anti-aliasing: two samples per pixel.</extracomment>
+        <translation>2x</translation>
+    </message>
+    <message>
+        <source>4x</source>
+        <extracomment>The 3D view&apos;s anti-aliasing: four samples per pixel.</extracomment>
+        <translation>4x</translation>
+    </message>
+    <message>
+        <source>8x</source>
+        <extracomment>The 3D view&apos;s anti-aliasing: eight samples per pixel.</extracomment>
+        <translation>8x</translation>
+    </message>
+    <message>
+        <source>Four samples, or none with Intel graphics on Windows</source>
+        <translation>Četiri uzorka, ili nijedan s Intel grafikom u sustavu Windows</translation>
+    </message>
+    <message>
+        <source>Jagged edges, the fastest drawing</source>
+        <translation>Nazubljeni rubovi, najbrže crtanje</translation>
+    </message>
+    <message>
+        <source>Set by the environment variable %1</source>
+        <translation>Postavljeno varijablom okoline %1</translation>
+    </message>
+    <message>
+        <source>Smooths the 3D view&apos;s edges; more samples look smoother but draw slower</source>
+        <translation>Zaglađuje rubove 3D prikaza; više uzoraka izgleda glađe, ali sporije crta</translation>
+    </message>
+    <message>
+        <source>Anti-aliasing:</source>
+        <translation>Izglađivanje rubova:</translation>
+    </message>
+    <message>
         <source>Follow the View</source>
         <translation>Prati prikaz</translation>
     </message>
     <message>
         <source>&amp;Orientation cube:</source>
         <translation>&amp;Orijentacijska kocka:</translation>
+    </message>
+    <message>
+        <source>Glass</source>
+        <extracomment>The orientation cube&apos;s style: its see-through faces with a sheen.</extracomment>
+        <translation>Staklo</translation>
+    </message>
+    <message>
+        <source>Plain</source>
+        <extracomment>The orientation cube&apos;s style: one solid color with lines along the faces&apos; edges.</extracomment>
+        <translation>Obično</translation>
+    </message>
+    <message>
+        <source>Glass: see-through faces; Plain: one solid color with lines along the faces&apos; edges</source>
+        <translation>Staklo: prozirne plohe; Obično: jedna puna boja s linijama duž bridova ploha</translation>
+    </message>
+    <message>
+        <source>Style:</source>
+        <translation>Stil:</translation>
     </message>
     <message>
         <source>The orientation cube&apos;s size, with its arrows and Home button</source>
@@ -70223,6 +81358,14 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
     <message>
         <source>C&amp;amera:</source>
         <translation>&amp;Kamera:</translation>
+    </message>
+    <message>
+        <source>Show the orientation cube</source>
+        <translation>Prikaži orijentacijsku kocku</translation>
+    </message>
+    <message>
+        <source>The cube with its Home button, arrows, Pan and Zoom in a corner of the view</source>
+        <translation>Kocka s gumbom za početni prikaz, strelicama, pomicanjem prikaza i zumiranjem u kutu prikaza</translation>
     </message>
     <message>
         <source> mm</source>
@@ -70277,8 +81420,16 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
         <translation>Debljina crta kojima se iscrtavaju odabrani i istaknuti bridovi i krivulje</translation>
     </message>
     <message>
+        <source>The fill of selected faces and bodies; the selection color until you choose one</source>
+        <translation>Ispuna odabranih ploha i tijela; boja odabira dok ne odaberete drugu</translation>
+    </message>
+    <message>
         <source>Selection Color</source>
         <translation>Boja odabira</translation>
+    </message>
+    <message>
+        <source>Selected Face Color</source>
+        <translation>Boja odabrane plohe</translation>
     </message>
     <message>
         <source>The color of the faces, edges and sketch curves under the pointer in the view</source>
@@ -70383,6 +81534,10 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
     <message>
         <source>Body edge width:</source>
         <translation>Širina bridova tijela:</translation>
+    </message>
+    <message>
+        <source>Selected face color:</source>
+        <translation>Boja odabrane plohe:</translation>
     </message>
     <message>
         <source>Automatic (the best GPU, else the CPU)</source>
@@ -70541,6 +81696,22 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
         <translation>Razmak između redaka preglednika:</translation>
     </message>
     <message>
+        <source>Compact: more History list rows in sight; Comfortable: roomier rows</source>
+        <translation>Zbijen: više redaka Popisa povijesti na vidiku; Prostran: prostraniji reci</translation>
+    </message>
+    <message>
+        <source>History list row spacing:</source>
+        <translation>Razmak između redaka Popisa povijesti:</translation>
+    </message>
+    <message>
+        <source>Show hints in the message band</source>
+        <translation>Prikaži savjete u traci poruka</translation>
+    </message>
+    <message>
+        <source>Off: the Floating layout&apos;s band leaves hints out; View › Message History lists them</source>
+        <translation>Isključeno: traka plutajućeg rasporeda izostavlja savjete; Prikaz › Povijest poruka ih navodi</translation>
+    </message>
+    <message>
         <source>Docked</source>
         <translation>Usidrene</translation>
     </message>
@@ -70555,6 +81726,22 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
     <message>
         <source>&amp;Layout:</source>
         <translation>&amp;Raspored:</translation>
+    </message>
+    <message>
+        <source>In place of the timeline</source>
+        <translation>Umjesto vremenske crte</translation>
+    </message>
+    <message>
+        <source>Above the timeline</source>
+        <translation>Iznad vremenske crte</translation>
+    </message>
+    <message>
+        <source>Above the timeline: the timeline stays in sight while a sketch is edited</source>
+        <translation>Iznad vremenske crte: vremenska crta ostaje vidljiva dok se skica uređuje</translation>
+    </message>
+    <message>
+        <source>Sketch steps:</source>
+        <translation>Koraci skice:</translation>
     </message>
     <message>
         <source>Show &amp;quick-access toolbar</source>
@@ -70801,6 +81988,14 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
         <translation>Pri uređivanju skice pokazivač u 3D prikazu prikazuje se kao olovka. Kad je isključeno, koristi se strelica</translation>
     </message>
     <message>
+        <source>Sketch precision cross</source>
+        <translation>Križ preciznosti u skici</translation>
+    </message>
+    <message>
+        <source>Shows a precision cross as the pointer of a running sketch tool; off, the arrow</source>
+        <translation>Prikazuje križ preciznosti kao pokazivač alata za skiciranje koji je u tijeku; isključeno: strelica</translation>
+    </message>
+    <message>
         <source>Al&amp;ways show corners in drawings</source>
         <translation>U&amp;vijek prikaži kutove na crtežima</translation>
     </message>
@@ -70827,6 +82022,91 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
     <message>
         <source>Corner dot si&amp;ze:</source>
         <translation>Veličina &amp;točaka u kutovima:</translation>
+    </message>
+    <message>
+        <source>Warnings at cursor</source>
+        <translation>Upozorenja uz pokazivač</translation>
+    </message>
+    <message>
+        <source>Shows warnings and refused actions beside the pointer for a moment</source>
+        <translation>Nakratko prikazuje upozorenja i odbijene radnje uz pokazivač</translation>
+    </message>
+    <message>
+        <source> ms</source>
+        <translation> ms</translation>
+    </message>
+    <message>
+        <source>How long a warning shows beside the pointer</source>
+        <translation>Koliko dugo se upozorenje prikazuje uz pokazivač</translation>
+    </message>
+    <message>
+        <source>Show for:</source>
+        <translation>Prikaži:</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Blizu</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <extracomment>The 3D view&apos;s anti-aliasing: the usual choice for this computer&apos;s graphics.</extracomment>
+        <translation>Automatski</translation>
+    </message>
+    <message>
+        <source>As close to the pointer as it fits</source>
+        <translation>Što bliže pokazivaču koliko stane</translation>
+    </message>
+    <message>
+        <source>Close to the pointer, clear of the row or item the action was for</source>
+        <translation>Blizu pokazivača, podalje od retka ili stavke na koju se radnja odnosila</translation>
+    </message>
+    <message>
+        <source>Where a warning shows beside the pointer</source>
+        <translation>Gdje se upozorenje prikazuje uz pokazivač</translation>
+    </message>
+    <message>
+        <source>Position of warning:</source>
+        <translation>Položaj upozorenja:</translation>
+    </message>
+    <message>
+        <source>Lines</source>
+        <translation>Linije</translation>
+    </message>
+    <message>
+        <source>Which lines the selection card shows of the selected items, and their totals</source>
+        <translation>Koje linije kartica odabira prikazuje za odabrane stavke i njihove zbrojeve</translation>
+    </message>
+    <message>
+        <source>Component</source>
+        <translation>Komponenta</translation>
+    </message>
+    <message>
+        <source>Body</source>
+        <translation>Tijelo</translation>
+    </message>
+    <message>
+        <source>Area</source>
+        <translation>Površina</translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>Obujam</translation>
+    </message>
+    <message>
+        <source>Mass</source>
+        <translation>Masa</translation>
+    </message>
+    <message>
+        <source>Material</source>
+        <translation>Materijal</translation>
+    </message>
+    <message>
+        <source>Totals</source>
+        <translation>Zbrojevi</translation>
+    </message>
+    <message>
+        <source>Selection card:</source>
+        <translation>Kartica odabira:</translation>
     </message>
     <message>
         <source>Adaptive</source>
@@ -70911,6 +82191,30 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
     <message>
         <source>Names of your own for the XY, XZ and YZ origin planes</source>
         <translation>Vlastiti nazivi za ishodišne ravnine XY, XZ i YZ</translation>
+    </message>
+    <message>
+        <source>The color of the origin planes and construction planes in the view</source>
+        <translation>Boja ravnina ishodišta i konstrukcijskih ravnina u prikazu</translation>
+    </message>
+    <message>
+        <source>Plane Color</source>
+        <translation>Boja ravnina</translation>
+    </message>
+    <message>
+        <source>Calibrate…</source>
+        <translation>Kalibriraj…</translation>
+    </message>
+    <message>
+        <source>Measure a line on this screen with a ruler, so that Zoom to Scale shows true sizes</source>
+        <translation>Izmjerite crtu na ovom zaslonu ravnalom da Zumiraj na mjerilo prikazuje stvarne veličine</translation>
+    </message>
+    <message>
+        <source>Screen size:</source>
+        <translation>Veličina zaslona:</translation>
+    </message>
+    <message>
+        <source>Plane color:</source>
+        <translation>Boja ravnina:</translation>
     </message>
     <message>
         <source>Puts the settings of this page, or of all pages, back to their defaults</source>
@@ -71025,6 +82329,14 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
         <translation>Pomicanje dvama prstima na prepoznatoj dodirnoj plohi</translation>
     </message>
     <message>
+        <source>Middle click in a command or a sketch tool</source>
+        <translation>Klik srednjom tipkom u naredbi ili alatu za skiciranje</translation>
+    </message>
+    <message>
+        <source>OK, as Enter; a double-click after it does nothing more</source>
+        <translation>OK, kao Enter; dvoklik nakon toga ne radi ništa dodatno</translation>
+    </message>
+    <message>
         <source>Left click</source>
         <translation>Lijevi klik</translation>
     </message>
@@ -71055,6 +82367,14 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
     <message>
         <source>The commands that fit the selection</source>
         <translation>Naredbe dostupne za trenutačni odabir</translation>
+    </message>
+    <message>
+        <source>%1 + Shift + mouse wheel</source>
+        <translation>%1 + Shift + kotačić miša</translation>
+    </message>
+    <message>
+        <source>Select Parent (up) or Select Child (down) of the selection</source>
+        <translation>Odaberi nadređeno (gore) ili Odaberi podređeno (dolje) u odnosu na odabir</translation>
     </message>
     <message>
         <source>Middle double-click</source>
@@ -71255,6 +82575,78 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
     <message>
         <source>Each component&apos;s row shows its design policy: Hybrid, Component, Assembly or Custom</source>
         <translation>Redak svake komponente prikazuje njezina pravila modela: Hibrid, Komponenta, Sklop ili Prilagođeno</translation>
+    </message>
+    <message>
+        <source>%1 pixels per mm, calibrated</source>
+        <translation>%1 piksela po mm, kalibrirano</translation>
+    </message>
+    <message>
+        <source>%1 pixels per mm, from the system</source>
+        <translation>%1 piksela po mm, iz sustava</translation>
+    </message>
+    <message>
+        <source>Screen Calibration</source>
+        <translation>Kalibracija zaslona</translation>
+    </message>
+    <message>
+        <source>Hold a ruler to the screen, measure the line below from one tick to the other and type its length. Zoom to Scale then shows true sizes on this screen.</source>
+        <translation>Prislonite ravnalo uz zaslon, izmjerite crtu ispod od jedne oznake do druge i upišite njezinu duljinu. Zumiraj na mjerilo zatim prikazuje stvarne veličine na ovom zaslonu.</translation>
+    </message>
+    <message>
+        <source>The line&apos;s length as the ruler shows it</source>
+        <translation>Duljina crte kako je pokazuje ravnalo</translation>
+    </message>
+    <message>
+        <source>&amp;Measured length:</source>
+        <translation>&amp;Izmjerena duljina:</translation>
+    </message>
+    <message>
+        <source>Now:</source>
+        <translation>Sada:</translation>
+    </message>
+    <message>
+        <source>Clear Calibration</source>
+        <translation>Poništi kalibraciju</translation>
+    </message>
+    <message>
+        <source>Use the size the system reports for this screen again</source>
+        <translation>Ponovno koristi veličinu koju sustav javlja za ovaj zaslon</translation>
+    </message>
+    <message>
+        <source>Zoom to Scale</source>
+        <translation>Zumiraj na mjerilo</translation>
+    </message>
+    <message>
+        <source>Shows the design at this scale on the screen: at 1:1 a length in the design measures the same with a ruler held to the screen.</source>
+        <translation>Prikazuje model na zaslonu u ovom mjerilu: pri 1:1 duljina u modelu izmjerena ravnalom prislonjenim uz zaslon ima istu vrijednost.</translation>
+    </message>
+    <message>
+        <source>Screen length to design length, such as 1:1, 2:1 or 1:2.5</source>
+        <translation>Duljina na zaslonu prema duljini u modelu, na primjer 1:1, 2:1 ili 1:2.5</translation>
+    </message>
+    <message>
+        <source>&amp;Scale:</source>
+        <translation>&amp;Mjerilo:</translation>
+    </message>
+    <message>
+        <source>Calibrate Screen…</source>
+        <translation>Kalibriraj zaslon…</translation>
+    </message>
+    <message>
+        <source>Measure a line on this screen with a ruler so that the scale is true</source>
+        <translation>Izmjerite crtu na ovom zaslonu ravnalom da mjerilo bude točno</translation>
+    </message>
+    <message>
+        <source>Screen:</source>
+        <translation>Zaslon:</translation>
+    </message>
+    <message>
+        <source>Type the scale as two numbers with a colon between them, such as 1:1, 2:1 or 1:2.5.</source>
+        <translation>Upišite mjerilo kao dva broja s dvotočkom među njima, na primjer 1:1, 2:1 ili 1:2.5.</translation>
+    </message>
+    <message>
+        <source>Could not zoom to the scale: the view is not shown yet.</source>
+        <translation>Zumiranje na mjerilo nije uspjelo: pogled još nije prikazan.</translation>
     </message>
 </context>
 <context>
@@ -71688,6 +83080,14 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
     <message>
         <source>The account check failed: %1</source>
         <translation>Provjera računa nije uspjela: %1</translation>
+    </message>
+    <message>
+        <source>MitCad&apos;s tools did not start in %1: MitCad has too many assistants connected. Close some of them, or disconnect them in the assistant indicator&apos;s menu, then start a new conversation.</source>
+        <translation>MitCadovi alati nisu se pokrenuli u %1: na MitCad je povezano previše asistenata. Zatvorite neke od njih ili ih prekinite u izborniku pokazatelja asistenata, a zatim započnite novi razgovor.</translation>
+    </message>
+    <message>
+        <source>%1 also started MCP servers of your own configuration: %2. Their tools are not MitCad&apos;s, and the chat&apos;s Approvals do not apply to them.</source>
+        <translation>%1 je pokrenuo i MCP poslužitelje iz vaše vlastite konfiguracije: %2. Njihovi alati nisu MitCadovi, a Odobrenja razgovora ne vrijede za njih.</translation>
     </message>
     <message>
         <source>%1 could not go on with the earlier conversation; a new one started.</source>
@@ -72231,6 +83631,10 @@ The height of the orientation cube&apos;s face names in percent, e.g. &quot;110 
     <message>
         <source>%1 wants to insert the circuit board %2.</source>
         <translation>%1 želi umetnuti elektroničku pločicu %2.</translation>
+    </message>
+    <message>
+        <source>%1 wants to import %2 into the design.</source>
+        <translation>%1 želi uvesti %2 u model.</translation>
     </message>
     <message>
         <source>%1 wants to make a new design beside this one.</source>
@@ -73096,12 +84500,36 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>S&amp;truktura sastavnice:</translation>
     </message>
     <message>
+        <source>Clear &amp;Filters</source>
+        <translation>Očisti &amp;filtre</translation>
+    </message>
+    <message>
+        <source>Shows every row of the list again</source>
+        <translation>Ponovno prikazuje sve retke popisa</translation>
+    </message>
+    <message>
+        <source>Filters the rows by this column: text anywhere in it, * and ? as wildcards</source>
+        <translation>Filtrira retke prema ovom stupcu: tekst bilo gdje u njemu, * i ? kao zamjenski znakovi</translation>
+    </message>
+    <message>
+        <source>Filtered by “%1”</source>
+        <translation>Filtrirano prema „%1”</translation>
+    </message>
+    <message>
         <source>Assign &amp;Missing Part Numbers</source>
         <translation>Dodijeli brojeve dijelova koji &amp;nedostaju</translation>
     </message>
     <message>
         <source>Gives each part listed without a part number the next number of the project&apos;s part numbering</source>
         <translation>Svakom navedenom dijelu bez broja dodjeljuje sljedeći broj prema numeriranju dijelova u projektu</translation>
+    </message>
+    <message>
+        <source>Add Pu&amp;rchased Item…</source>
+        <translation>Dodaj kuplje&amp;nu stavku…</translation>
+    </message>
+    <message>
+        <source>Adds something bought but not modeled, such as grease or paint, as a row</source>
+        <translation>Dodaje kao redak nešto kupljeno, ali nemodelirano, na primjer mast ili boju</translation>
     </message>
     <message>
         <source>The cut sheet the Flat Patterns go onto: a new one or one of the design&apos;s</source>
@@ -73160,11 +84588,11 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Model nema zavara.</translation>
     </message>
     <message numerus="yes">
-        <source>%n weld(s): %1 mm long, %2 kg of filler</source>
+        <source>%n weld(s): %1 long, %2 of filler</source>
         <translation>
-            <numerusform>%n zavar: duljina %1 mm, %2 kg dodatnog materijala</numerusform>
-            <numerusform>%n zavara: duljina %1 mm, %2 kg dodatnog materijala</numerusform>
-            <numerusform>%n zavara: duljina %1 mm, %2 kg dodatnog materijala</numerusform>
+            <numerusform>%n zavar: %1 duljine, %2 dodatnog materijala</numerusform>
+            <numerusform>%n zavara: %1 duljine, %2 dodatnog materijala</numerusform>
+            <numerusform>%n zavara: %1 duljine, %2 dodatnog materijala</numerusform>
         </translation>
     </message>
     <message>
@@ -73232,8 +84660,72 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         </translation>
     </message>
     <message>
+        <source>A purchased item of the design %1: open that design to change it</source>
+        <translation>Kupljena stavka modela %1: otvorite taj model da biste je promijenili</translation>
+    </message>
+    <message>
+        <source>A purchased item of %1, from the design it was inserted from: change it there</source>
+        <translation>Kupljena stavka iz %1, iz modela u koji je umetnuta: promijenite je ondje</translation>
+    </message>
+    <message>
+        <source>A purchased item of an inserted design: change it in that design</source>
+        <translation>Kupljena stavka umetnutog modela: promijenite je u tom modelu</translation>
+    </message>
+    <message>
+        <source>An item cut to a length: rename it with Edit Purchased Item… in its menu</source>
+        <translation>Stavka izrezana na duljinu: preimenujte je naredbom Uredi kupljenu stavku… u njezinu izborniku</translation>
+    </message>
+    <message>
+        <source>Quantity as written: %1</source>
+        <translation>Količina kako je zapisana: %1</translation>
+    </message>
+    <message>
+        <source>Edit Purchased Item…</source>
+        <translation>Uredi kupljenu stavku…</translation>
+    </message>
+    <message>
+        <source>Remove Purchased Item</source>
+        <translation>Ukloni kupljenu stavku</translation>
+    </message>
+    <message>
+        <source>Add Purchased Item…</source>
+        <translation>Dodaj kupljenu stavku…</translation>
+    </message>
+    <message>
         <source>Weld</source>
         <translation>Zavar</translation>
+    </message>
+    <message>
+        <source>Shown for the rows under it that match the filters</source>
+        <translation>Prikazano za retke ispod koji odgovaraju filtrima</translation>
+    </message>
+    <message>
+        <source>Sorted A-Z: a click sorts Z-A</source>
+        <translation>Sortirano A-Z: klik sortira Z-A</translation>
+    </message>
+    <message>
+        <source>Sorted Z-A: a click shows the list&apos;s own order</source>
+        <translation>Sortirano Z-A: klik prikazuje vlastiti redoslijed popisa</translation>
+    </message>
+    <message>
+        <source>Not sorted: a click sorts A-Z by this column</source>
+        <translation>Nije sortirano: klik sortira A-Z prema ovom stupcu</translation>
+    </message>
+    <message numerus="yes">
+        <source>Showing %1 of %n row(s)</source>
+        <translation>
+            <numerusform>Prikazano %1 od %n retka</numerusform>
+            <numerusform>Prikazano %1 od %n retka</numerusform>
+            <numerusform>Prikazano %1 od %n redaka</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Shows the rows with this text in the column; * and ? are wildcards</source>
+        <translation>Prikazuje retke s ovim tekstom u stupcu; * i ? su zamjenski znakovi</translation>
+    </message>
+    <message>
+        <source>Filter %1</source>
+        <translation>Filtar %1</translation>
     </message>
     <message>
         <source>New Cut Sheet</source>
@@ -73349,6 +84841,105 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     </message>
 </context>
 <context>
+    <name>mitcad::build::PurchasedItemDialog</name>
+    <message>
+        <source>Edit Purchased Item</source>
+        <translation>Uredi kupljenu stavku</translation>
+    </message>
+    <message>
+        <source>Add Purchased Item</source>
+        <translation>Dodaj kupljenu stavku</translation>
+    </message>
+    <message>
+        <source>Something bought that the design does not model, such as grease, paint or a fluid: a row of the Bill of Materials after the components.</source>
+        <translation>Nešto kupljeno što model ne modelira, na primjer mast, boja ili tekućina: redak sastavnice nakon komponenata.</translation>
+    </message>
+    <message>
+        <source>&amp;Designation:</source>
+        <translation>&amp;Oznaka:</translation>
+    </message>
+    <message>
+        <source>What the row of the Bill of Materials names; a mass or volume goes here too</source>
+        <translation>Što redak sastavnice imenuje; ovdje se može upisati i masa ili volumen</translation>
+    </message>
+    <message>
+        <source>Grease EP2, 400 g cartridge</source>
+        <translation>Mast EP2, uložak od 400 g</translation>
+    </message>
+    <message>
+        <source>&amp;Quantity:</source>
+        <translation>&amp;Količina:</translation>
+    </message>
+    <message>
+        <source>How many, a count without a unit: a number or an expression of parameters</source>
+        <translation>Koliko: broj bez jedinice, broj ili izraz parametara</translation>
+    </message>
+    <message>
+        <source>1, or an expression such as Cells * 4</source>
+        <translation>1 ili izraz poput Cells * 4</translation>
+    </message>
+    <message>
+        <source>&amp;Length:</source>
+        <translation>&amp;Duljina:</translation>
+    </message>
+    <message>
+        <source>Optional: the length each is cut to, as a length or an expression</source>
+        <translation>Neobavezno: duljina na koju se svaki reže, kao duljina ili izraz</translation>
+    </message>
+    <message>
+        <source>Optional</source>
+        <translation>Neobavezno</translation>
+    </message>
+    <message>
+        <source>&amp;Supplier:</source>
+        <translation>&amp;Dobavljač:</translation>
+    </message>
+    <message>
+        <source>Where it is bought</source>
+        <translation>Gdje se kupuje</translation>
+    </message>
+    <message>
+        <source>Part &amp;Number:</source>
+        <translation>&amp;Broj dijela:</translation>
+    </message>
+    <message>
+        <source>The number it is ordered by</source>
+        <translation>Broj po kojem se naručuje</translation>
+    </message>
+    <message>
+        <source>Product &amp;Page:</source>
+        <translation>&amp;Stranica proizvoda:</translation>
+    </message>
+    <message>
+        <source>A web page of the product, opened from the Bill of Materials</source>
+        <translation>Web-stranica proizvoda, otvara se iz sastavnice</translation>
+    </message>
+    <message>
+        <source>https://</source>
+        <translation>https://</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Dodaj</translation>
+    </message>
+    <message>
+        <source>it was canceled</source>
+        <translation>otkazano je</translation>
+    </message>
+    <message>
+        <source>Could not change the purchased item: %1</source>
+        <translation>Kupljena stavka nije promijenjena: %1</translation>
+    </message>
+    <message>
+        <source>Could not add the purchased item: %1</source>
+        <translation>Kupljena stavka nije dodana: %1</translation>
+    </message>
+</context>
+<context>
     <name>mitcad::cam</name>
     <message>
         <source>%1, move %2 of %3</source>
@@ -73421,6 +85012,146 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Start</source>
         <translation>Početak</translation>
+    </message>
+    <message>
+        <source> and </source>
+        <translation> i </translation>
+    </message>
+    <message>
+        <source>No holes found</source>
+        <translation>Nema pronađenih rupa</translation>
+    </message>
+    <message>
+        <source>No more holes found: %1 picked, %2</source>
+        <translation>Nema više pronađenih rupa: %1 odabrano, %2</translation>
+    </message>
+    <message>
+        <source>1 hole</source>
+        <translation>1 rupa</translation>
+    </message>
+    <message>
+        <source>%1 holes</source>
+        <translation>%1 rupa</translation>
+    </message>
+    <message>
+        <source>%1 found: %2</source>
+        <translation>%1 pronađeno: %2</translation>
+    </message>
+    <message>
+        <source>%1: %2 picked, %3 found, %4</source>
+        <translation>%1: %2 odabrano, %3 pronađeno, %4</translation>
+    </message>
+    <message>
+        <source>%1 × %2 copies</source>
+        <translation>%1 × %2 primjeraka</translation>
+    </message>
+    <message>
+        <source>%1 along %2 and %3 along %4</source>
+        <translation>%1 uz %2 i %3 uz %4</translation>
+    </message>
+    <message>
+        <source>1 copy</source>
+        <translation>1 kopija</translation>
+    </message>
+    <message>
+        <source>%1 copies</source>
+        <translation>%1 primjeraka.</translation>
+    </message>
+    <message>
+        <source>%1 apart along %2</source>
+        <translation>razmak %1 u smjeru %2</translation>
+    </message>
+    <message>
+        <source>preserve order</source>
+        <translation>očuvaj red</translation>
+    </message>
+    <message>
+        <source>order by tool</source>
+        <translation>Sortiraj po alatu za rezanje</translation>
+    </message>
+    <message>
+        <source>order by operation</source>
+        <translation>Sortiraj po operaciji strojne obrade</translation>
+    </message>
+    <message>
+        <source>copy %1 skipped</source>
+        <translation>kopija %1 preskočena</translation>
+    </message>
+    <message>
+        <source>copies %1 skipped</source>
+        <translation>Kopije %1 preskočeno</translation>
+    </message>
+    <message>
+        <source>a work offset each</source>
+        <translation>Zasebni pomak radne koordinate za svaku kopiju</translation>
+    </message>
+    <message>
+        <source>Skipped Copies: give copy numbers, like 3, 5 (copy 1 is the operations where they are).</source>
+        <translation>Enter broj kopija koje će se preskočiti, primjerice 3, 5. Kopija 1 predstavlja operacije na njihovom izvornom mjestu.</translation>
+    </message>
+    <message>
+        <source>1 tool change</source>
+        <translation>1 promjena alata</translation>
+    </message>
+    <message>
+        <source>%1 tool changes</source>
+        <translation>%1 promjena alata</translation>
+    </message>
+    <message>
+        <source>Sorted by tool: %1, was %2.</source>
+        <translation>Razvrstano prema alatu: %1, prethodno %2.</translation>
+    </message>
+    <message>
+        <source>%1 s</source>
+        <translation>%1 s</translation>
+    </message>
+    <message>
+        <source>%1 min %2 s</source>
+        <translation>%1 min %2 s</translation>
+    </message>
+    <message>
+        <source>About %1 less per run (moves only, tool change time not counted).</source>
+        <translation>Oko %1 manje po izvođenju (samo kretanja, vrijeme izmjene alata nije uračunato).</translation>
+    </message>
+    <message>
+        <source>The moves take about %1 more (tool change time not counted).</source>
+        <translation>Kretanja traju oko %1 dulje (vrijeme izmjene alata nije uračunato).</translation>
+    </message>
+    <message>
+        <source>The operations are in tool order already: %1.</source>
+        <translation>Operacije su već u redu alata: %1.</translation>
+    </message>
+    <message>
+        <source>Nothing could move: %1.</source>
+        <translation>Ne mogu se ponovno naručiti operacije: %1.</translation>
+    </message>
+    <message>
+        <source>%1 stays after %2: it is a rest machining of it.</source>
+        <translation>%1 ostaje nakon %2 jer obrađuje materijal koji je ostao od te operacije.</translation>
+    </message>
+    <message>
+        <source>%1 stays after %2: nothing moves past the manual G-code after it.</source>
+        <translation>%1 ostaje nakon %2 jer se nijedna operacija ne može pomaknuti iza sljedećeg ručnog G-code.</translation>
+    </message>
+    <message>
+        <source>%1 stays after %2: nothing moves past a suppressed operation.</source>
+        <translation>%1 ostaje nakon %2 jer se operacija ne može pomaknuti iza onemogućene operacije.</translation>
+    </message>
+    <message>
+        <source>%1 stays after %2: nothing moves past a rest machining of the previous operations.</source>
+        <translation>%1 ostaje nakon %2 jer se nijedna operacija ne može pomaknuti iza operacije koja obrađuje materijal koji su ostavile ranije operacije.</translation>
+    </message>
+    <message>
+        <source>%1 stays after %2: it cuts where %2 cuts.</source>
+        <translation>%1 ostaje nakon %2 jer se siječe na istom mjestu kao %2.</translation>
+    </message>
+    <message>
+        <source>1 more operation is kept apart from its tool.</source>
+        <translation>1 dodatna operacija ne može se grupirati s drugim operacijama pomoću svog alata.</translation>
+    </message>
+    <message>
+        <source>%1 more operations are kept apart from their tools.</source>
+        <translation>%1 dodatne operacije ne mogu se grupirati s drugim operacijama pomoću njihovih alata.</translation>
     </message>
 </context>
 <context>
@@ -73509,6 +85240,10 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <source>Sent %1 %2 to MitCad Cloud.</source>
         <translation>%1 %2 poslano je u MitCad Cloud.</translation>
     </message>
+    <message>
+        <source>%1 (not downloaded)</source>
+        <translation>%1 (nije preuzeto)</translation>
+    </message>
 </context>
 <context>
     <name>mitcad::community</name>
@@ -73585,8 +85320,20 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Za prvo otvaranje potreban je račun MitCad Clouda. Najprije se prijavite.</translation>
     </message>
     <message>
-        <source>Its license does not allow a copy, so MitCad Cloud cannot give its files to open.</source>
-        <translation>Licenca ne dopušta kopiranje pa MitCad Cloud ne može predati datoteke za otvaranje.</translation>
+        <source>Its maker has made the project private, so it opens only as a copy in your own projects.</source>
+        <translation>Autor je projekt učinio privatnim, pa se otvara samo kao kopija u vašim projektima.</translation>
+    </message>
+    <message>
+        <source>It has no design to open.</source>
+        <translation>Nema model za otvaranje.</translation>
+    </message>
+    <message>
+        <source>Its files from MitCad Cloud were damaged, so it was not opened.</source>
+        <translation>Njegove datoteke iz MitCad Clouda bile su oštećene, pa nije otvoren.</translation>
+    </message>
+    <message>
+        <source>It is larger than MitCad takes.</source>
+        <translation>Veći je nego što MitCad prihvaća.</translation>
     </message>
     <message>
         <source>%1 and %2</source>
@@ -73922,12 +85669,40 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Sjecište produžetka brida</translation>
     </message>
     <message>
+        <source>Line of Edge Extension</source>
+        <translation>Linija produžetka brida</translation>
+    </message>
+    <message>
+        <source>Line in View</source>
+        <translation>Linija u pogledu</translation>
+    </message>
+    <message>
+        <source>End of Center Mark</source>
+        <translation>Kraj oznake središta</translation>
+    </message>
+    <message>
+        <source>End of Centerline</source>
+        <translation>Kraj središnjice</translation>
+    </message>
+    <message>
+        <source>Thread %1 of %2</source>
+        <translation>Navoj %1 od %2</translation>
+    </message>
+    <message>
         <source>Seam of %1</source>
         <translation>Šav elementa %1</translation>
     </message>
     <message>
         <source>Seam point of %1</source>
         <translation>Točka šava elementa %1</translation>
+    </message>
+    <message>
+        <source>Tangent near point of %1</source>
+        <translation>Tangenta blizu točke %1</translation>
+    </message>
+    <message>
+        <source>Tangent far point of %1</source>
+        <translation>Podrobniji članak o temi: Bitka kod Lepanta %1.</translation>
     </message>
     <message>
         <source>Rim point of %1</source>
@@ -73964,6 +85739,10 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Outline of %1</source>
         <translation>Obris elementa %1</translation>
+    </message>
+    <message>
+        <source>Detail boundary point of %1</source>
+        <translation>Granična točka detalja elementa %1</translation>
     </message>
     <message>
         <source>Center of %1</source>
@@ -74020,6 +85799,14 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Adds a row to the drawing&apos;s revision table</source>
         <translation>Dodaje redak u tablicu revizija crteža</translation>
+    </message>
+    <message>
+        <source>Snap to Grid</source>
+        <translation>Prianjaj uz mrežu</translation>
+    </message>
+    <message>
+        <source>Views snap to the sheet&apos;s grid, annotations to their view&apos;s grid; Alt places freely</source>
+        <translation>Pogledi se hvataju za mrežu lista, a bilješke za mrežu svog pogleda; Alt postavlja slobodno</translation>
     </message>
     <message>
         <source>Export…</source>
@@ -74178,6 +85965,10 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Kliknite točku za kotiranje od ishodišta (Esc: odaberi drugo ishodište)</translation>
     </message>
     <message>
+        <source>Click a circle, an arc or a rounded face</source>
+        <translation>Kliknite krug, luk ili zaobljenu plohu</translation>
+    </message>
+    <message>
         <source>Sheet %1</source>
         <translation>List %1</translation>
     </message>
@@ -74222,6 +86013,18 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Prikazuje ili skriva zadane postavke za sve listove crteža</translation>
     </message>
     <message>
+        <source>The Sheet&apos;s (%1)</source>
+        <translation>Lista (%1)</translation>
+    </message>
+    <message>
+        <source>The unit of the lengths below on every sheet; The Sheet&apos;s follows the sheet&apos;s Units</source>
+        <translation>Jedinica duljina u nastavku na svakom listu; Lista prati jedinice lista</translation>
+    </message>
+    <message>
+        <source>Paper Units</source>
+        <translation>Jedinice papira</translation>
+    </message>
+    <message>
         <source>Automatic</source>
         <translation>Automatski</translation>
     </message>
@@ -74230,16 +86033,40 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Decimalna mjesta</translation>
     </message>
     <message>
-        <source>The letters&apos; height of the drawing&apos;s dimensions and annotations without their own, mm</source>
-        <translation>Visina slova kota i napomena bez zasebno zadane visine, u mm</translation>
+        <source>How lengths read on inch and foot sheets; metric sheets show decimals</source>
+        <translation>Kako se duljine čitaju na listovima u inčima i stopama; metrički listovi prikazuju decimale</translation>
+    </message>
+    <message>
+        <source>Length Display</source>
+        <translation>Prikaz duljine</translation>
+    </message>
+    <message>
+        <source>The smallest fraction of an inch fractional lengths are rounded to</source>
+        <translation>Najmanji dio inča na koji se zaokružuju razlomljene duljine</translation>
+    </message>
+    <message>
+        <source>Fraction Precision</source>
+        <translation>Preciznost razlomka</translation>
+    </message>
+    <message>
+        <source>A scale is a ratio such as 2:3 or 1:1.5, or inches to feet such as 3/4&quot; = 1&apos;, not %1.</source>
+        <translation>Mjerilo je omjer poput 2:3 ili 1:1.5, ili inči prema stopama poput 3/4&quot; = 1&apos;, a ne %1.</translation>
+    </message>
+    <message>
+        <source>The step of the grid that views and annotations snap to: one of the list or any typed</source>
+        <translation>Korak mreže na koji se prianjaju prikazi i bilješke: jedan s popisa ili bilo koji upisani</translation>
+    </message>
+    <message>
+        <source>A drawing&apos;s grid step is from %1 to %2.</source>
+        <translation>Korak mreže crteža je od %1 do %2.</translation>
+    </message>
+    <message>
+        <source>Click on the view its other picks are on.</source>
+        <translation>Kliknite pogled u kojem su njegovi ostali odabiri.</translation>
     </message>
     <message>
         <source>A text height is a size in millimeters, not %1.</source>
         <translation>Visinu teksta unesite kao veličinu u milimetrima. Unos %1 nije valjan.</translation>
-    </message>
-    <message>
-        <source>A text height is more than 0 and at most 100 mm.</source>
-        <translation>Visina teksta mora biti veća od 0 i najviše 100 mm.</translation>
     </message>
     <message>
         <source>Text Height (mm)</source>
@@ -74248,6 +86075,58 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>ISO</source>
         <translation>ISO</translation>
+    </message>
+    <message>
+        <source>Intersection of two edges of %1</source>
+        <translation>Sjecište dvaju bridova u %1</translation>
+    </message>
+    <message>
+        <source>Intersection of two circles of %1</source>
+        <translation>Sjecište dviju kružnica u %1</translation>
+    </message>
+    <message>
+        <source>Intersection of edge and circle of %1</source>
+        <translation>Sjecište brida i kružnice u %1</translation>
+    </message>
+    <message>
+        <source>Intersection of edge of %1 and edge of %2</source>
+        <translation>Sjecište brida u %1 i brida u %2</translation>
+    </message>
+    <message>
+        <source>Intersection of edge of %1 and circle of %2</source>
+        <translation>Sjecište brida u %1 i kružnice u %2</translation>
+    </message>
+    <message>
+        <source>Intersection of circle of %1 and edge of %2</source>
+        <translation>Sjecište kružnice u %1 i brida u %2</translation>
+    </message>
+    <message>
+        <source>Intersection of circle of %1 and circle of %2</source>
+        <translation>Sjecište kružnice u %1 i kružnice u %2</translation>
+    </message>
+    <message>
+        <source>End of Line in View</source>
+        <translation>Kraj crte u prikazu</translation>
+    </message>
+    <message>
+        <source>Edge-on circle of %1</source>
+        <translation>Kružnica elementa %1 viđena sa strane</translation>
+    </message>
+    <message>
+        <source>Click a straight edge</source>
+        <translation>Kliknite ravan brid</translation>
+    </message>
+    <message>
+        <source>Finding what can be picked on the views…</source>
+        <translation>Traženje onoga što se može odabrati na pogledima…</translation>
+    </message>
+    <message>
+        <source>Click the edge that sets the direction (Esc: start again)</source>
+        <translation>Kliknite brid koji određuje smjer (Esc: ispočetka)</translation>
+    </message>
+    <message>
+        <source>Click the two edges, circles or corners to dimension, then the edge that sets the direction</source>
+        <translation>Kliknite dva brida, kružnice ili kutove koje treba kotirati, zatim brid koji određuje smjer</translation>
     </message>
     <message>
         <source>ASME</source>
@@ -74310,10 +86189,6 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>%1 nije valjana veličina.</translation>
     </message>
     <message>
-        <source>A scale is a ratio of two positive numbers, such as 2:3 or 1:1.5, not %1.</source>
-        <translation>Mjerilo mora biti omjer dvaju pozitivnih brojeva, primjerice 2:3 ili 1:1,5. Unos %1 nije valjan.</translation>
-    </message>
-    <message>
         <source>Auto</source>
         <translation>Automatski</translation>
     </message>
@@ -74324,30 +86199,6 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Center Line Pattern</source>
         <translation>Uzorak središnjica</translation>
-    </message>
-    <message>
-        <source>How much further every end of the center marks and centerlines added by hand reaches, mm</source>
-        <translation>Dodatna duljina na svakom kraju ručno dodanih oznaka središta i središnjica, u mm</translation>
-    </message>
-    <message>
-        <source>A center line&apos;s extra reach is from -100 to 100 mm.</source>
-        <translation>Dodatna duljina središnjice mora biti od −100 do 100 mm.</translation>
-    </message>
-    <message>
-        <source>Center Line Reach (mm)</source>
-        <translation>Dodatna duljina središnjice (mm)</translation>
-    </message>
-    <message>
-        <source>How far a section&apos;s letter stands behind its arrow on the cutting line, mm</source>
-        <translation>Udaljenost slova presjeka iza strelice na crti presjeka, u mm</translation>
-    </message>
-    <message>
-        <source>A section letter&apos;s gap is from 0 to 100 mm.</source>
-        <translation>Razmak slova presjeka mora biti od 0 do 100 mm.</translation>
-    </message>
-    <message>
-        <source>Section Letter Gap (mm)</source>
-        <translation>Razmak slova presjeka (mm)</translation>
     </message>
     <message>
         <source>New section views cut only along their line, not across the whole view</source>
@@ -74364,6 +86215,54 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Show Dimension Drag Box</source>
         <translation>Prikaži okvir pri povlačenju kote</translation>
+    </message>
+    <message>
+        <source>ISO 128</source>
+        <translation>ISO 128</translation>
+    </message>
+    <message>
+        <source>ASME Y14.2</source>
+        <translation>ASME Y14.2</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>Prilagođeno</translation>
+    </message>
+    <message>
+        <source>The widths of the drawing&apos;s thin, thick and extra thick lines</source>
+        <translation>Debljine tankih, debelih i vrlo debelih crta crteža</translation>
+    </message>
+    <message>
+        <source>Line Widths</source>
+        <translation>Debljine crta</translation>
+    </message>
+    <message>
+        <source>A line&apos;s width is from %1 to %2.</source>
+        <translation>Debljina crte je od %1 do %2.</translation>
+    </message>
+    <message>
+        <source>The width of thin lines: dimensions, hidden edges, center lines, %1</source>
+        <translation>Debljina tankih crta: kote, skriveni bridovi, osne crte, %1</translation>
+    </message>
+    <message>
+        <source>Thin Line Width (%1)</source>
+        <translation>Debljina tanke crte (%1)</translation>
+    </message>
+    <message>
+        <source>The width of thick lines: visible edges, %1</source>
+        <translation>Debljina debelih crta: vidljivi bridovi, %1</translation>
+    </message>
+    <message>
+        <source>Thick Line Width (%1)</source>
+        <translation>Debljina debele crte (%1)</translation>
+    </message>
+    <message>
+        <source>The width of extra thick lines chosen with Edit Line, %1</source>
+        <translation>Debljina vrlo debelih crta odabranih naredbom Uredi crtu, %1</translation>
+    </message>
+    <message>
+        <source>Extra Thick Line Width (%1)</source>
+        <translation>Debljina vrlo debele crte (%1)</translation>
     </message>
     <message>
         <source>Linked View %1</source>
@@ -74388,6 +86287,10 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Detail View</source>
         <translation>Prikaz detalja</translation>
+    </message>
+    <message>
+        <source>Auxiliary View</source>
+        <translation>Pomoćni prikaz</translation>
     </message>
     <message>
         <source>View %1</source>
@@ -74456,6 +86359,14 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Bend Notes</source>
         <translation>Napomene savijanja</translation>
+    </message>
+    <message>
+        <source>Show the blank from the other side of the body&apos;s Seen From</source>
+        <translation>Prikazuje sirovac s druge strane u odnosu na Gledano s tijela</translation>
+    </message>
+    <message>
+        <source>Flip</source>
+        <translation>Okreni</translation>
     </message>
     <message>
         <source>Given</source>
@@ -74610,6 +86521,18 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Sjenčano</translation>
     </message>
     <message>
+        <source>Edges</source>
+        <translation>Bridovi</translation>
+    </message>
+    <message>
+        <source>Draws the view&apos;s threads by the drawing convention; off, as their edges show them</source>
+        <translation>Crta navoje prikaza prema crtačkoj konvenciji; isključeno, kako ih prikazuju njihovi bridovi</translation>
+    </message>
+    <message>
+        <source>Thread Symbols</source>
+        <translation>Simboli navoja</translation>
+    </message>
+    <message>
         <source>Label</source>
         <translation>Oznaka</translation>
     </message>
@@ -74636,6 +86559,42 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>In Line with Its Parent</source>
         <translation>Poravnato s izvornim prikazom</translation>
+    </message>
+    <message>
+        <source>Takes its parent&apos;s breaks across the axis both views share, so that they stay in line</source>
+        <translation>Preuzima prekide nadređenog pogleda duž osi koju dijele oba pogleda, kako bi ostali poravnati</translation>
+    </message>
+    <message>
+        <source>Inherit Break</source>
+        <translation>Naslijedi prekid</translation>
+    </message>
+    <message>
+        <source>Where the band taken out starts, model millimeters from the view&apos;s origin</source>
+        <translation>Gdje počinje izdvojeni pojas, u milimetrima modela od ishodišta pogleda</translation>
+    </message>
+    <message>
+        <source>Where the band taken out ends, model millimeters from the view&apos;s origin</source>
+        <translation>Gdje završava izdvojeni pojas, u milimetrima modela od ishodišta pogleda</translation>
+    </message>
+    <message>
+        <source>A break&apos;s side is a place in millimeters, not %1.</source>
+        <translation>Strana prekida je položaj u milimetrima, a ne %1.</translation>
+    </message>
+    <message>
+        <source>Break Start (mm)</source>
+        <translation>Početak prekida (mm)</translation>
+    </message>
+    <message>
+        <source>Break End (mm)</source>
+        <translation>Kraj prekida (mm)</translation>
+    </message>
+    <message>
+        <source>Break %1 Start (mm)</source>
+        <translation>Početak prekida %1 (mm)</translation>
+    </message>
+    <message>
+        <source>Break %1 End (mm)</source>
+        <translation>Kraj prekida %1 (mm)</translation>
     </message>
     <message>
         <source>Remove Breaks</source>
@@ -74710,8 +86669,52 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Sastavljeno</translation>
     </message>
     <message>
+        <source>The named view is no longer in the design.</source>
+        <translation>Imenovanog prikaza više nema u modelu.</translation>
+    </message>
+    <message>
+        <source>The named view has no direction to take.</source>
+        <translation>Imenovani prikaz nema smjer koji bi se mogao preuzeti.</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Naziv</translation>
+    </message>
+    <message>
+        <source>Hidden</source>
+        <translation>Skriveno</translation>
+    </message>
+    <message>
+        <source>Tangent</source>
+        <translation>Tangencijalno</translation>
+    </message>
+    <message>
+        <source>Draws the body&apos;s hidden edges, whatever the view&apos;s Hidden Edges says</source>
+        <translation>Crta skrivene bridove tijela bez obzira na postavku Skriveni bridovi pogleda</translation>
+    </message>
+    <message>
+        <source>Draws the body&apos;s tangent edges, whatever the view&apos;s Tangent Edges says</source>
+        <translation>Crta tangencijalne bridove tijela bez obzira na postavku Tangencijalni bridovi pogleda</translation>
+    </message>
+    <message>
         <source>The occurrences and bodies the view draws</source>
         <translation>Instance i tijela koja se iscrtavaju u prikazu</translation>
+    </message>
+    <message>
+        <source>Hidden edges chosen for this body</source>
+        <translation>Skriveni bridovi odabrani za ovo tijelo</translation>
+    </message>
+    <message>
+        <source>Hidden edges as the view&apos;s Hidden Edges</source>
+        <translation>Skriveni bridovi kao u postavci Skriveni bridovi pogleda</translation>
+    </message>
+    <message>
+        <source>Tangent edges chosen for this body</source>
+        <translation>Tangencijalni bridovi odabrani za ovo tijelo</translation>
+    </message>
+    <message>
+        <source>Tangent edges as the view&apos;s Tangent Edges</source>
+        <translation>Tangencijalni bridovi kao u postavci Tangencijalni bridovi pogleda</translation>
     </message>
     <message>
         <source>Shows: %1 of %2 bodies</source>
@@ -74720,6 +86723,14 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Shows or hides the list of the occurrences and bodies the view draws</source>
         <translation>Prikazuje ili skriva popis instanci i tijela koji se iscrtavaju u prikazu</translation>
+    </message>
+    <message>
+        <source>Use View Style</source>
+        <translation>Koristi stil pogleda</translation>
+    </message>
+    <message>
+        <source>The row&apos;s hidden and tangent edges as the view&apos;s Hidden Edges and Tangent Edges</source>
+        <translation>Skriveni i tangencijalni bridovi retka kao u postavkama Skriveni bridovi i Tangencijalni bridovi pogleda</translation>
     </message>
     <message>
         <source>The 3D view has no direction to take.</source>
@@ -74734,8 +86745,28 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Kliknite stavku, zatim drugi brid, kružnicu ili kut od kojeg je želite kotirati</translation>
     </message>
     <message>
+        <source>Both sides of the band are at the same place: click the other side elsewhere.</source>
+        <translation>Obje strane trake nalaze se na istom mjestu: kliknite drugu stranu na drugom mjestu.</translation>
+    </message>
+    <message>
+        <source>The edge is on the middle of the detail: click the edge elsewhere.</source>
+        <translation>Rub je na sredini detalja: kliknite rub na drugom mjestu.</translation>
+    </message>
+    <message>
         <source>Click on a view.</source>
         <translation>Kliknite prikaz.</translation>
+    </message>
+    <message>
+        <source>The edge that sets the direction is on the dimension&apos;s own view: click a straight edge there.</source>
+        <translation>Brid koji određuje smjer nalazi se na prikazu same kote: kliknite ondje ravan brid.</translation>
+    </message>
+    <message>
+        <source>Only a straight edge sets the direction: click a straight edge of the view.</source>
+        <translation>Smjer određuje samo ravan brid: kliknite ravan brid prikaza.</translation>
+    </message>
+    <message>
+        <source>Nothing round there: click a circle, an arc or a rounded face.</source>
+        <translation>Tamo nema ničeg okruglog: kliknite krug, luk ili zaobljenu plohu.</translation>
     </message>
     <message>
         <source>Nothing to pick there: click an edge, a circle or a corner of the view.</source>
@@ -74794,12 +86825,56 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         </translation>
     </message>
     <message>
+        <source>Re-attach %1 %2</source>
+        <translation>Ponovno poveži %1 %2</translation>
+    </message>
+    <message>
+        <source>Auto: the picks choose it, as for a new dimension</source>
+        <translation>Automatski: određuju ga odabiri, kao kod nove kote</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Vrsta</translation>
+    </message>
+    <message>
+        <source>Re-attach %1 %2: click a second edge, circle or corner, or away from them to dimension the first alone (Enter: keep the marked one, Esc: cancel)</source>
+        <translation>Ponovno poveži %1 %2: kliknite drugi brid, kružnicu ili kut, ili mjesto izvan njih da se kotira samo prvi (Enter: zadrži označeni, Esc: odustani)</translation>
+    </message>
+    <message>
+        <source>Re-attach %1 %2: click a second edge, circle or corner, or away from them to dimension the first alone (Esc: cancel)</source>
+        <translation>Ponovno poveži %1 %2: kliknite drugi brid, kružnicu ili kut, ili mjesto izvan njih da se kotira samo prvi (Esc: odustani)</translation>
+    </message>
+    <message>
+        <source>Re-attach %1 %2: click the edge, circle or corner for pick %3 of %4 (Enter: keep it, Esc: cancel)</source>
+        <translation>Ponovno pričvrsti %1 %2: kliknite brid, kružnicu ili kut za odabir %3 od %4 (Enter: zadrži, Esc: odustani)</translation>
+    </message>
+    <message>
+        <source>Re-attach %1 %2: click the edge, circle or corner for pick %3 of %4 (Esc: cancel)</source>
+        <translation>Ponovno poveži %1 %2: kliknite brid, kružnicu ili kut za odabir %3 od %4 (Esc: odustani)</translation>
+    </message>
+    <message>
         <source>Re-attach %1 %2: click the edge, circle or corner it should use (Esc: cancel)</source>
         <translation>Ponovno poveži %1 %2: kliknite pripadajući brid, kružnicu ili kut (Esc: odustani)</translation>
     </message>
     <message>
-        <source>Click on the view the annotation is on.</source>
-        <translation>Kliknite prikaz kojem napomena pripada.</translation>
+        <source>There is no pick to keep here: click an edge, a circle or a corner of the view.</source>
+        <translation>Ovdje nema odabira koji bi se zadržao: kliknite brid, kružnicu ili kut pogleda.</translation>
+    </message>
+    <message>
+        <source>Balloon %1 is re-attached; no Bill of Materials lists what it points at.</source>
+        <translation>Pozicijska oznaka %1 ponovno je pričvršćena; nijedna sastavnica ne navodi ono na što pokazuje.</translation>
+    </message>
+    <message>
+        <source>Balloon %1 is re-attached and now shows item %2.</source>
+        <translation>Pozicijska oznaka %1 ponovno je pričvršćena i sada prikazuje stavku %2.</translation>
+    </message>
+    <message>
+        <source>An angle takes a straight edge or line there: click one of the view.</source>
+        <translation>Kut ondje prima ravni brid ili liniju: kliknite jedan u pogledu.</translation>
+    </message>
+    <message>
+        <source>It takes a circle, an arc or a rounded face: click one of the view.</source>
+        <translation>Prima kružnicu, luk ili zaobljenu plohu: kliknite jedan u pogledu.</translation>
     </message>
     <message>
         <source>Re-attach…</source>
@@ -74834,8 +86909,20 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Poravnato</translation>
     </message>
     <message>
+        <source>Parallel to Edge</source>
+        <translation>Paralelno s bridom</translation>
+    </message>
+    <message>
+        <source>Perpendicular to Edge</source>
+        <translation>Okomito na brid</translation>
+    </message>
+    <message>
         <source>Direction</source>
         <translation>Smjer</translation>
+    </message>
+    <message>
+        <source>Prefix</source>
+        <translation>Prefiks</translation>
     </message>
     <message>
         <source>Tolerance…</source>
@@ -74848,6 +86935,34 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Tolerance</source>
         <translation>Tolerancija</translation>
+    </message>
+    <message>
+        <source>This dimension&apos;s own length display or unit, over the drawing&apos;s</source>
+        <translation>Vlastiti prikaz duljine ili jedinica ove kote, umjesto onoga crteža</translation>
+    </message>
+    <message>
+        <source>Drawing&apos;s</source>
+        <translation>Crteža</translation>
+    </message>
+    <message>
+        <source>The smallest fraction of an inch this dimension is rounded to</source>
+        <translation>Najmanji dio inča na koji se ova kota zaokružuje</translation>
+    </message>
+    <message>
+        <source>Display alternate units</source>
+        <translation>Prikaži alternativne jedinice</translation>
+    </message>
+    <message>
+        <source>Writes the length again in another unit after its own, 12 mm / .47 in</source>
+        <translation>Ponovno ispisuje duljinu u drugoj jedinici nakon vlastite, 12 mm / .47 in</translation>
+    </message>
+    <message>
+        <source>The unit or fractional display of the alternate value</source>
+        <translation>Jedinica ili razlomljeni prikaz alternativne vrijednosti</translation>
+    </message>
+    <message>
+        <source>Alternate Units</source>
+        <translation>Alternativne jedinice</translation>
     </message>
     <message>
         <source>Text Before</source>
@@ -74904,6 +87019,10 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Requirement</source>
         <translation>Zahtjev</translation>
+    </message>
+    <message>
+        <source>A rotation is a number of degrees, at most 360 either way.</source>
+        <translation>Rotacija je broj stupnjeva, najviše 360 u svakom smjeru.</translation>
     </message>
     <message>
         <source>A weld&apos;s size, length, pitch or count is a number more than 0, not %1.</source>
@@ -75086,20 +87205,96 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Grupiraj istovjetne dijelove</translation>
     </message>
     <message>
-        <source>HOLES</source>
-        <translation>PROVRTI</translation>
-    </message>
-    <message>
-        <source>BENDS</source>
-        <translation>PREGIBI</translation>
-    </message>
-    <message>
-        <source>BILL OF MATERIALS</source>
-        <translation>SASTAVNICA</translation>
-    </message>
-    <message>
         <source>Title</source>
         <translation>Naslov</translation>
+    </message>
+    <message>
+        <source>Top</source>
+        <translation>Gore</translation>
+    </message>
+    <message>
+        <source>Bottom</source>
+        <translation>Dolje</translation>
+    </message>
+    <message>
+        <source>Bottom: the header under the rows, the table growing upward</source>
+        <translation>Dolje: zaglavlje ispod redaka, tablica raste prema gore</translation>
+    </message>
+    <message>
+        <source>Header Row</source>
+        <translation>Redak zaglavlja</translation>
+    </message>
+    <message>
+        <source>Bold</source>
+        <translation>Podebljano</translation>
+    </message>
+    <message>
+        <source>Italic</source>
+        <translation>Kurziv</translation>
+    </message>
+    <message>
+        <source>Underline</source>
+        <translation>Podcrtano</translation>
+    </message>
+    <message>
+        <source>Header Style</source>
+        <translation>Stil zaglavlja</translation>
+    </message>
+    <message>
+        <source>The shown columns in their order on the sheet</source>
+        <translation>Prikazani stupci redoslijedom kojim su na listu</translation>
+    </message>
+    <message>
+        <source>Move Up</source>
+        <translation>Pomakni gore</translation>
+    </message>
+    <message>
+        <source>Move Down</source>
+        <translation>Pomakni dolje</translation>
+    </message>
+    <message>
+        <source>Column Order</source>
+        <translation>Redoslijed stupaca</translation>
+    </message>
+    <message>
+        <source>Empty: the column&apos;s own header</source>
+        <translation>Prazno: vlastito zaglavlje stupca</translation>
+    </message>
+    <message>
+        <source>Column Header</source>
+        <translation>Zaglavlje stupca</translation>
+    </message>
+    <message>
+        <source>Auto: as wide as its widest text; with a width its texts wrap</source>
+        <translation>Auto: onoliko širok koliko je njegov najširi tekst; sa zadanom širinom tekstovi se prelamaju</translation>
+    </message>
+    <message>
+        <source>Column Width (mm)</source>
+        <translation>Širina stupca (mm)</translation>
+    </message>
+    <message>
+        <source>Where the column&apos;s header and cells sit in their cells</source>
+        <translation>Gdje se zaglavlje i ćelije stupca nalaze u svojim ćelijama</translation>
+    </message>
+    <message>
+        <source>Alignment</source>
+        <translation>Poravnanje</translation>
+    </message>
+    <message>
+        <source>A column width is a size in millimeters, not %1.</source>
+        <translation>Širina stupca je veličina u milimetrima, a ne %1.</translation>
+    </message>
+    <message>
+        <source>Auto: as high as its texts; a row of more lines is taller</source>
+        <translation>Auto: onoliko visok koliko su njegovi tekstovi; redak s više redaka teksta je viši</translation>
+    </message>
+    <message>
+        <source>A row height is a size in millimeters, not %1.</source>
+        <translation>Visina retka je veličina u milimetrima, a ne %1.</translation>
+    </message>
+    <message>
+        <source>Row Height (mm)</source>
+        <translation>Visina retka (mm)</translation>
     </message>
     <message>
         <source>%1 Items Selected</source>
@@ -75140,6 +87335,10 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Edit Text…</source>
         <translation>Uredi tekst…</translation>
+    </message>
+    <message>
+        <source>Flip to Supplementary Angle</source>
+        <translation>Prebaci na suplementarni kut</translation>
     </message>
     <message>
         <source>Add Missing Balloons</source>
@@ -75310,6 +87509,70 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Tisućinke inča (mil)</translation>
     </message>
     <message>
+        <source>The letters&apos; height of the drawing&apos;s dimensions and annotations without their own, %1</source>
+        <translation>Visina slova kota i bilješki crteža koji nemaju vlastitu, %1</translation>
+    </message>
+    <message>
+        <source>A text height is a length (%1), not %2.</source>
+        <translation>Visina teksta je duljina (%1), a ne %2.</translation>
+    </message>
+    <message>
+        <source>A text height is more than 0 and at most %1.</source>
+        <translation>Visina teksta veća je od 0 i najviše %1.</translation>
+    </message>
+    <message>
+        <source>Text Height (%1)</source>
+        <translation>Visina teksta (%1)</translation>
+    </message>
+    <message>
+        <source>How much further every end of the center marks and centerlines added by hand reaches, %1</source>
+        <translation>Koliko dalje seže svaki kraj ručno dodanih oznaka središta i osi, %1</translation>
+    </message>
+    <message>
+        <source>A center line&apos;s extra reach is from %1 to %2.</source>
+        <translation>Dodatni doseg osi je od %1 do %2.</translation>
+    </message>
+    <message>
+        <source>Center Line Reach (%1)</source>
+        <translation>Doseg osi (%1)</translation>
+    </message>
+    <message>
+        <source>How far every extension line stands off the edge, corner or center mark it starts from, %1</source>
+        <translation>Koliko je svaka pomoćna crta udaljena od brida, kuta ili oznake središta iz kojeg počinje, %1</translation>
+    </message>
+    <message>
+        <source>An extension line&apos;s gap is from %1 to %2.</source>
+        <translation>Razmak pomoćne crte je od %1 do %2.</translation>
+    </message>
+    <message>
+        <source>Extension Line Gap (%1)</source>
+        <translation>Razmak pomoćne crte (%1)</translation>
+    </message>
+    <message>
+        <source>How far a section&apos;s letter stands behind its arrow on the cutting line, %1</source>
+        <translation>Koliko slovo presjeka stoji iza svoje strelice na crti presjeka, %1</translation>
+    </message>
+    <message>
+        <source>A section letter&apos;s gap is from %1 to %2.</source>
+        <translation>Razmak slova presjeka je od %1 do %2.</translation>
+    </message>
+    <message>
+        <source>Section Letter Gap (%1)</source>
+        <translation>Razmak slova presjeka (%1)</translation>
+    </message>
+    <message>
+        <source>The letters&apos; height of the views&apos; labels and of the section and detail letters, %1</source>
+        <translation>Visina slova oznaka pogleda te slova presjeka i detalja, %1</translation>
+    </message>
+    <message>
+        <source>A view label&apos;s height is from %1 to %2.</source>
+        <translation>Visina oznake pogleda je od %1 do %2.</translation>
+    </message>
+    <message>
+        <source>View Label Height (%1)</source>
+        <translation>Visina oznake pogleda (%1)</translation>
+    </message>
+    <message>
         <source>The design&apos;s name</source>
         <translation>Naziv modela</translation>
     </message>
@@ -75458,6 +87721,46 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>%1 nije slika u formatu PNG, JPEG ili SVG.</translation>
     </message>
     <message>
+        <source>Revision Table Columns</source>
+        <translation>Stupci tablice revizija</translation>
+    </message>
+    <message>
+        <source>&amp;Letter column</source>
+        <translation>Stupac &amp;slova</translation>
+    </message>
+    <message>
+        <source>&amp;Description column</source>
+        <translation>Stupac &amp;opisa</translation>
+    </message>
+    <message>
+        <source>Da&amp;te column</source>
+        <translation>Stupac d&amp;atuma</translation>
+    </message>
+    <message>
+        <source>&amp;Author column</source>
+        <translation>Stupac &amp;autora</translation>
+    </message>
+    <message>
+        <source>No heading</source>
+        <translation>Bez naslova</translation>
+    </message>
+    <message>
+        <source>The column&apos;s heading in the table&apos;s header row</source>
+        <translation>Naslov stupca u zaglavnom retku tablice</translation>
+    </message>
+    <message>
+        <source>Rest</source>
+        <translation>Ostatak</translation>
+    </message>
+    <message>
+        <source>The column&apos;s width; Rest fills the title block&apos;s width</source>
+        <translation>Širina stupca; Ostatak ispunjava širinu zaglavlja crteža</translation>
+    </message>
+    <message>
+        <source>The column&apos;s width</source>
+        <translation>Širina stupca</translation>
+    </message>
+    <message>
         <source>Title Block</source>
         <translation>Zaglavlje crteža</translation>
     </message>
@@ -75494,12 +87797,16 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Postavlja sliku u formatu PNG, JPEG ili SVG, na primjer logotip, u okvir određen dvjema odabranim točkama</translation>
     </message>
     <message>
-        <source>The step that clicks and moves snap to</source>
-        <translation>Korak mreže za prianjanje pri kliku ili pomicanju</translation>
-    </message>
-    <message>
         <source>Grid</source>
         <translation>Mreža</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Isključeno</translation>
+    </message>
+    <message>
+        <source>The step that clicks and moves snap to; near a line&apos;s end or a cell&apos;s edge they snap to it</source>
+        <translation>Korak uz koji prianjaju klikovi i pomaci; blizu kraja linije ili ruba ćelije prianjaju uz njega</translation>
     </message>
     <message>
         <source>Height</source>
@@ -75522,6 +87829,90 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Crta zaglavlje, njegova polja i tablicu revizija</translation>
     </message>
     <message>
+        <source>Revision table</source>
+        <translation>Tablica revizija</translation>
+    </message>
+    <message>
+        <source>Draws a table of the drawing&apos;s revisions above the title block</source>
+        <translation>Iznad zaglavlja crteža crta tablicu revizija crteža</translation>
+    </message>
+    <message>
+        <source>Revision Rows</source>
+        <translation>Reci revizija</translation>
+    </message>
+    <message>
+        <source>How many of the latest revisions the revision table shows</source>
+        <translation>Koliko posljednjih revizija prikazuje tablica revizija</translation>
+    </message>
+    <message>
+        <source>Columns…</source>
+        <translation>Stupci…</translation>
+    </message>
+    <message>
+        <source>Sets the headings and widths of the revision table&apos;s columns</source>
+        <translation>Postavlja naslove i širine stupaca tablice revizija</translation>
+    </message>
+    <message>
+        <source>From the block&apos;s lower left corner</source>
+        <translation>Od donjeg lijevog kuta bloka</translation>
+    </message>
+    <message>
+        <source>Start X</source>
+        <translation>Početni X</translation>
+    </message>
+    <message>
+        <source>Start Y</source>
+        <translation>Početni Y</translation>
+    </message>
+    <message>
+        <source>End X</source>
+        <translation>Završni X</translation>
+    </message>
+    <message>
+        <source>End Y</source>
+        <translation>Završni Y</translation>
+    </message>
+    <message>
+        <source>Its width</source>
+        <translation>Njegova širina</translation>
+    </message>
+    <message>
+        <source>Its height</source>
+        <translation>Njegova visina</translation>
+    </message>
+    <message>
+        <source>Cell X</source>
+        <translation>X ćelije</translation>
+    </message>
+    <message>
+        <source>Cell Y</source>
+        <translation>Y ćelije</translation>
+    </message>
+    <message>
+        <source>Cell Width</source>
+        <translation>Širina ćelije</translation>
+    </message>
+    <message>
+        <source>Cell Height</source>
+        <translation>Visina ćelije</translation>
+    </message>
+    <message>
+        <source>Image X</source>
+        <translation>X slike</translation>
+    </message>
+    <message>
+        <source>Image Y</source>
+        <translation>Y slike</translation>
+    </message>
+    <message>
+        <source>Image Width</source>
+        <translation>Širina slike</translation>
+    </message>
+    <message>
+        <source>Image Height</source>
+        <translation>Visina slike</translation>
+    </message>
+    <message>
         <source>Written small in the cell&apos;s upper left corner</source>
         <translation>Ispisuje se sitnim slovima u gornjem lijevom kutu ćelije</translation>
     </message>
@@ -75534,8 +87925,84 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Visina velikih slova teksta, u mm</translation>
     </message>
     <message>
+        <source>The height of the label&apos;s capitals, mm</source>
+        <translation>Visina velikih slova oznake, mm</translation>
+    </message>
+    <message>
+        <source>A label height is a size in millimeters, not %1.</source>
+        <translation>Visina oznake je veličina u milimetrima, a ne %1.</translation>
+    </message>
+    <message>
+        <source>Label Height (mm)</source>
+        <translation>Visina oznake (mm)</translation>
+    </message>
+    <message>
+        <source>Left</source>
+        <translation>Lijevo</translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <translation>Desno</translation>
+    </message>
+    <message>
+        <source>Where the label and the text sit across the cell</source>
+        <translation>Gdje oznaka i tekst stoje po širini ćelije</translation>
+    </message>
+    <message>
+        <source>Align</source>
+        <translation>Poravnaj</translation>
+    </message>
+    <message>
         <source>Deletes the selected line, field or image</source>
         <translation>Briše odabranu crtu, polje ili sliku</translation>
+    </message>
+    <message>
+        <source>Its name; a field shows it written in braces, such as {Checked By}</source>
+        <translation>Njegov naziv; polje ga prikazuje napisanog u vitičastim zagradama, na primjer {Checked By}</translation>
+    </message>
+    <message>
+        <source>No default</source>
+        <translation>Bez zadane vrijednosti</translation>
+    </message>
+    <message>
+        <source>What it shows until a sheet&apos;s Sheet… gives it a value</source>
+        <translation>Što prikazuje dok mu List… nekog lista ne zada vrijednost</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Ukloni</translation>
+    </message>
+    <message>
+        <source>Removes this property from the template</source>
+        <translation>Uklanja ovo svojstvo iz predloška</translation>
+    </message>
+    <message>
+        <source>A property needs a name.</source>
+        <translation>Svojstvo treba naziv.</translation>
+    </message>
+    <message>
+        <source>A property&apos;s name cannot hold a brace.</source>
+        <translation>Naziv svojstva ne smije sadržavati vitičastu zagradu.</translation>
+    </message>
+    <message>
+        <source>%1 is filled in by itself; give the property another name.</source>
+        <translation>%1 se popunjava automatski; dajte svojstvu drugi naziv.</translation>
+    </message>
+    <message>
+        <source>The template has a property of that name already.</source>
+        <translation>Predložak već ima svojstvo tog naziva.</translation>
+    </message>
+    <message>
+        <source>Properties</source>
+        <translation>Svojstva</translation>
+    </message>
+    <message>
+        <source>Add Property</source>
+        <translation>Dodaj svojstvo</translation>
+    </message>
+    <message>
+        <source>Adds a property of the template&apos;s own, filled in per sheet in Sheet…</source>
+        <translation>Dodaje vlastito svojstvo predloška, ispunjeno za svaki list u List…</translation>
     </message>
     <message>
         <source>Done</source>
@@ -75544,6 +88011,18 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Stores the title block in the sheet; Save as Template… then keeps it in a library</source>
         <translation>Sprema zaglavlje na list. Naredba Spremi kao predložak… zatim ga sprema u biblioteku</translation>
+    </message>
+    <message>
+        <source>Center</source>
+        <translation>Središte</translation>
+    </message>
+    <message>
+        <source>Tangent Near</source>
+        <translation>Bliža tangenta</translation>
+    </message>
+    <message>
+        <source>Tangent Far</source>
+        <translation>Dalja tangenta</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -75556,6 +88035,10 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Add Revision</source>
         <translation>Dodaj reviziju</translation>
+    </message>
+    <message>
+        <source>This sheet&apos;s template draws no revision table: add one in Edit Title Block.</source>
+        <translation>Predložak ovog lista ne crta tablicu revizija: dodajte je u Uređivanju zaglavlja crteža.</translation>
     </message>
     <message>
         <source>Export Cut Sheet</source>
@@ -75699,6 +88182,10 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Section View</source>
         <translation>Presjek</translation>
+    </message>
+    <message>
+        <source>Auxiliary View</source>
+        <translation>Pomoćni prikaz</translation>
     </message>
     <message>
         <source>Linked View</source>
@@ -76853,6 +89340,14 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>%1 ne odgovara ovoj verziji MitCada (verzija njegova protokola je %2, a MitCadova %3). Instalirajte ih zajedno</translation>
     </message>
     <message>
+        <source>the render process crashed after writing the image</source>
+        <translation>proces renderiranja neočekivano je prestao raditi nakon zapisivanja slike</translation>
+    </message>
+    <message>
+        <source>the render process ended with exit code %1 after writing the image</source>
+        <translation>proces renderiranja završio je nakon zapisivanja slike (izlazni kod %1)</translation>
+    </message>
+    <message>
         <source>the render process crashed</source>
         <translation>proces renderiranja neočekivano je prestao raditi</translation>
     </message>
@@ -76979,6 +89474,10 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>&amp;Zapise</translation>
     </message>
     <message>
+        <source>The i&amp;mported file</source>
+        <translation>&amp;Uvezenu datoteku</translation>
+    </message>
+    <message>
         <source>The screenshot came out empty, so it is not attached. Try again, or send the report without it.</source>
         <translation>Snimka zaslona je prazna pa nije priložena. Pokušajte ponovno ili pošaljite prijavu bez snimke.</translation>
     </message>
@@ -77009,6 +89508,14 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Attach other files that show the problem: an exported model, a picture</source>
         <translation>Priložite druge datoteke koje prikazuju problem, primjerice izvezeni model ili sliku</translation>
+    </message>
+    <message>
+        <source>Paste &amp;Image</source>
+        <translation>Zalijepi &amp;sliku</translation>
+    </message>
+    <message>
+        <source>Paste Image</source>
+        <translation>Zalijepi sliku</translation>
     </message>
     <message>
         <source>&amp;Preview…</source>
@@ -77111,6 +89618,10 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Inačica, sustav, grafika</translation>
     </message>
     <message>
+        <source>The pasted picture; drag on it to crop</source>
+        <translation>Zalijepljena slika; povucite po njoj za obrezivanje</translation>
+    </message>
+    <message>
         <source>The region; drag on it to crop</source>
         <translation>Područje. Povucite preko njega za obrezivanje</translation>
     </message>
@@ -77121,6 +89632,26 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>This session and the last</source>
         <translation>Ova i prethodna sesija</translation>
+    </message>
+    <message>
+        <source>Not found</source>
+        <translation>Nije pronađeno</translation>
+    </message>
+    <message>
+        <source>The file the design was imported from is no longer where it was</source>
+        <translation>Datoteka iz koje je model uvezen više nije ondje gdje je bila</translation>
+    </message>
+    <message>
+        <source>The file the design was imported from, as it is, private</source>
+        <translation>Datoteka iz koje je model uvezen, onakva kakva jest, privatno</translation>
+    </message>
+    <message>
+        <source>The file the design came from</source>
+        <translation>Datoteka iz koje model potječe</translation>
+    </message>
+    <message>
+        <source>The file the design was imported from, in the design&apos;s zip or beside it</source>
+        <translation>Datoteka iz koje je model uvezen, u ZIP arhivi modela ili pokraj njega</translation>
     </message>
     <message>
         <source>To MitCad Cloud without an account</source>
@@ -77173,6 +89704,22 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>Send this report to MitCad Cloud from this computer, without signing in or giving an e-mail address</source>
         <translation>Pošaljite ovu prijavu u MitCad Cloud s ovog računala, bez prijave i bez navođenja adrese e-pošte</translation>
+    </message>
+    <message>
+        <source>Use the picture on the clipboard as the screenshot, in place of the one taken</source>
+        <translation>Koristi sliku iz međuspremnika kao snimku zaslona umjesto snimljene</translation>
+    </message>
+    <message>
+        <source>The clipboard holds no picture: copy one first, for example with the system&apos;s screenshot tool</source>
+        <translation>U međuspremniku nema slike: prvo kopirajte jednu, na primjer sistemskim alatom za snimke zaslona</translation>
+    </message>
+    <message>
+        <source>Whol&amp;e Picture</source>
+        <translation>&amp;Cijela slika</translation>
+    </message>
+    <message>
+        <source>The picture you pasted; drag over the part to keep</source>
+        <translation>Zalijepljena slika; povucite preko dijela koji želite zadržati</translation>
     </message>
     <message>
         <source>Add Files to the Report</source>
@@ -77428,6 +89975,14 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Snimka zaslona (prilažete je u obrascu prijave)</translation>
     </message>
     <message>
+        <source>The screenshot is %1, larger than the %2 a report takes: crop it in the form or leave it out.</source>
+        <translation>Snimka zaslona je %1, veća od %2 koliko prijava prima: obrežite je u obrascu ili je izostavite.</translation>
+    </message>
+    <message>
+        <source>The screenshot is %1, larger than the %2 an issue takes: crop it in the form or leave it out.</source>
+        <translation>Snimka zaslona je %1, veća od %2 koliko prijava problema prima: obrežite je u obrascu ili je izostavite.</translation>
+    </message>
+    <message>
         <source>An issue form opened from a link cannot take files: Send saves the screenshot and tells you where, to drag it into the form.</source>
         <translation>Obrazac prijave otvoren poveznicom ne može preuzeti datoteke. Naredba Pošalji sprema snimku i prikazuje gdje se nalazi kako biste je mogli povući u obrazac.</translation>
     </message>
@@ -77474,6 +90029,34 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>It is larger than the 25 MB an issue takes: e-mail it to %1 and write its name in the issue.</source>
         <translation>Arhiva premašuje ograničenje od 25 MB po prijavi. Pošaljite je e-poštom na %1 i navedite njezin naziv u prijavi.</translation>
+    </message>
+    <message>
+        <source>Imported file (the file the design came from)</source>
+        <translation>Uvezena datoteka (datoteka iz koje model potječe)</translation>
+    </message>
+    <message>
+        <source>Imported file (the file the design came from, to attach or e-mail)</source>
+        <translation>Uvezena datoteka (datoteka iz koje model potječe, za prilaganje ili slanje e-poštom)</translation>
+    </message>
+    <message>
+        <source>%1 is no longer where the design was imported from, so it cannot go with the report.</source>
+        <translation>%1 više nije ondje odakle je model uvezen pa ne može ići uz prijavu.</translation>
+    </message>
+    <message>
+        <source>%1, %2. It is sent as it is, byte for byte; names in it are not masked.</source>
+        <translation>%1, %2. Šalje se onakva kakva jest, bajt po bajt. Nazivi u njoj nisu skriveni.</translation>
+    </message>
+    <message>
+        <source>%1, %2. It goes into the design&apos;s zip as it is; names in it are not masked.</source>
+        <translation>%1, %2. Ulazi u ZIP arhivu modela onakva kakva jest. Nazivi u njoj nisu skriveni.</translation>
+    </message>
+    <message>
+        <source>%1, %2. Send copies it into a folder and opens it, to attach it to the issue or e-mail it; names in it are not masked.</source>
+        <translation>%1, %2. Naredba Pošalji kopira je u mapu i otvara je kako biste je priložili prijavi ili poslali e-poštom. Nazivi u njoj nisu skriveni.</translation>
+    </message>
+    <message>
+        <source>The imported file is always private, as the design</source>
+        <translation>Uvezena datoteka uvijek je privatna, kao i model</translation>
     </message>
     <message>
         <source>Session logs</source>
@@ -77530,6 +90113,10 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>%1 keeps reports private.</source>
         <translation>%1 čuva prijave kao privatne.</translation>
+    </message>
+    <message>
+        <source>Send opens the issue form of %1 in your web browser with this report filled in. Nothing is sent until you submit the form there. Issues are public. The imported file goes only into a folder Send opens, which you attach or e-mail yourself.</source>
+        <translation>Naredba Pošalji otvara obrazac prijave za %1 u vašem web-pregledniku s unesenim podacima ove prijave. Ništa se ne šalje dok ne pošaljete obrazac u pregledniku. Prijave su javne. Uvezena datoteka ide samo u mapu koju Pošalji otvara, a vi je sami prilažete ili šaljete e-poštom.</translation>
     </message>
     <message>
         <source>Send opens the issue form of %1 in your web browser with this report filled in. Nothing is sent until you submit the form there. Issues are public. Your design and its files are never attached.</source>
@@ -78099,6 +90686,10 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Broj stranica</translation>
     </message>
     <message>
+        <source>Degree</source>
+        <translation>Stupanj</translation>
+    </message>
+    <message>
         <source>Text Height</source>
         <translation>Visina teksta</translation>
     </message>
@@ -78141,6 +90732,10 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
     <message>
         <source>a polygon has 3 to 256 sides</source>
         <translation>mnogokut ima od 3 do 256 stranica</translation>
+    </message>
+    <message>
+        <source>the degree is a whole number from 1 to 5</source>
+        <translation>stupanj je cijeli broj od 1 do 5</translation>
     </message>
     <message>
         <source>%1 must be greater than zero.</source>
@@ -78223,8 +90818,12 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Splajn kroz točke: kliknite točke. Enter ili dvoklik završava splajn, a klik na prvu točku zatvara ga.</translation>
     </message>
     <message>
-        <source>Control Point Spline: click its control points; Enter or a double-click ends it.</source>
-        <translation>Splajn s kontrolnim točkama: kliknite kontrolne točke. Enter ili dvoklik završava splajn.</translation>
+        <source>Control Point Spline: click its control points; Enter or a double-click ends it. Degree sets its degree.</source>
+        <translation>Splajn s kontrolnim točkama: kliknite njegove kontrolne točke; Enter ili dvostruki klik završava. Stupanj postavlja njegov stupanj.</translation>
+    </message>
+    <message>
+        <source>With %1 points the spline is of degree %2: degree %3 needs at least %4 points.</source>
+        <translation>S %1 točaka splajn ima stupanj %2: stupanj %3 traži najmanje %4 točaka.</translation>
     </message>
     <message>
         <source>The pointer&apos;s place is unstable here (%1 seen edge-on): choose another plane, type the values or turn the view.</source>
@@ -78279,8 +90878,16 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Tekst: upišite tekst i pritisnite Enter.</translation>
     </message>
     <message>
+        <source>The last spline is of degree %1, as degree %2 needs at least %3 points.</source>
+        <translation>Posljednji splajn ima stupanj %1, jer stupanj %2 traži najmanje %3 točaka.</translation>
+    </message>
+    <message>
         <source>%1 seen edge-on: the last place is kept</source>
         <translation>%1 se vidi s brida pa se zadržava zadnji položaj</translation>
+    </message>
+    <message>
+        <source>Control polygon segment of %1</source>
+        <translation>Segment kontrolnog poligona od %1</translation>
     </message>
 </context>
 <context>
@@ -78298,8 +90905,8 @@ Odjavom se odjavljuju i drugi programi Codexa na ovom računalu koji upotrebljav
         <translation>Prikazuje češljeve zakrivljenosti i točke infleksije odabranih krivulja ili svih splajnova ako nema odabira</translation>
     </message>
     <message>
-        <source>Point, Line, the arcs and the splines of the SKETCH tab draw in space, and Sketch Fillet rounds corners of lines; Coincident, Tangent, Equal, Fix, Midpoint and Sketch Dimension apply to the selection, Align lines along sets lines along X, Y or Z of the sketch&apos;s or the design&apos;s axes, and the relations and dimensions above (Parallel, Perpendicular, Angle, Symmetric, Concentric, Curvature, On Plane among them); the other 2D sketch tools do not apply to a 3D sketch. Drag a point, a curve or a tangent handle to move it.</source>
-        <translation>Alati Točka, Linija, lukovi i splajnovi na kartici Skica crtaju u prostoru, a Zaobljenje skice zaobljuje kutove između linija. Na odabir možete primijeniti Podudarnost, Tangentu, Jednakost, Učvrsti, Polovište i Kotu skice. Poravnaj linije duž postavlja linije duž osi X, Y ili Z skice ili modela. Dostupne su i gore navedene veze i kote, među kojima su Paralelno, Okomito, Kut, Simetrično, Koncentrično, Zakrivljenost i Na ravnini. Ostali alati za 2D skice ne mogu se primijeniti na 3D skicu. Povucite točku, krivulju ili ručicu tangente da je pomaknete.</translation>
+        <source>Point, Line, the arcs and the splines of the SKETCH tab draw in space, and Sketch Fillet rounds corners of lines; Coincident, Tangent, Equal, Fix, Midpoint and Sketch Dimension apply to the selection, Align lines along sets lines along X, Y or Z of the sketch&apos;s or the design&apos;s axes, and the relations and dimensions above (Parallel, Perpendicular, Angle, Symmetric, Concentric, Curvature, On Plane among them); Mirror, Rectangular Pattern and Circular Pattern copy the selection across a plane, along directions or around axes; the other 2D sketch tools do not apply to a 3D sketch. Drag a point, a curve or a tangent handle to move it.</source>
+        <translation>Točka, Linija, lukovi i splajnovi kartice SKICA crtaju u prostoru, a Zaobljenje skice zaobljuje kutove linija; Podudarnost, Tangenta, Jednakost, Učvrsti, Polovište i Kota skice primjenjuju se na odabir, Poravnaj linije duž postavlja linije duž osi X, Y ili Z skice ili modela, a isto vrijede i gornje relacije i kote (među njima Paralelno, Okomito, Kut, Simetrično, Koncentrično, Zakrivljenost, Na ravnini); Zrcali, Pravokutni uzorak i Kružni uzorak kopiraju odabir preko ravnine, duž smjerova ili oko osi; ostali alati 2D skice ne primjenjuju se na 3D skicu. Povucite točku, krivulju ili ručicu tangente da je pomaknete.</translation>
     </message>
     <message>
         <source>Plane</source>
@@ -78875,6 +91482,10 @@ Prihvati zadržava stavku %1 bez tih ograničenja, a Odustani poništava izmjenu
         <translation>Povucite ručicu za namještanje smjera i duljine tangente u interpolacijskoj točki. Točka ostaje na mjestu (dvoklik na ručicu vraća automatsko određivanje).</translation>
     </message>
     <message>
+        <source>Drag: the text&apos;s position follows %1 and stays there; a number typed into Edit Text&apos;s Position replaces the formula.</source>
+        <translation>Povlačenje: položaj teksta slijedi %1 i ostaje tamo; broj upisan u Položaj u Uredi tekst zamjenjuje formulu.</translation>
+    </message>
+    <message>
         <source>Drag: the text&apos;s anchor snaps to points and curves (Shift or Alt: no snap).</source>
         <translation>Pri povlačenju sidrište teksta prianja uz točke i krivulje (Shift ili Alt: bez prianjanja).</translation>
     </message>
@@ -78889,6 +91500,10 @@ Prihvati zadržava stavku %1 bez tih ograničenja, a Odustani poništava izmjenu
     <message>
         <source>Drag: the selection moves together as far as its constraints let it.</source>
         <translation>Pri povlačenju se odabrane stavke pomiču zajedno koliko im dopuštaju ograničenja.</translation>
+    </message>
+    <message>
+        <source>The handle did not move: %1</source>
+        <translation>Ručica se nije pomaknula: %1</translation>
     </message>
     <message>
         <source>The tangent did not change: a handle needs a length, and where a tangency holds the direction it stays on the side the curve runs to.</source>
@@ -79469,6 +92084,22 @@ Prihvati zadržava stavku %1 bez tih ograničenja, a Odustani poništava izmjenu
         <translation>Ponovno projicira izvor i prenosi ograničenja i kote na nove krivulje</translation>
     </message>
     <message>
+        <source>Edit Convert to Curve</source>
+        <translation>Uredi pretvorbu u krivulju</translation>
+    </message>
+    <message>
+        <source>Changes the tolerance or the other settings so that the curve fits again</source>
+        <translation>Mijenja toleranciju ili druge postavke kako bi se krivulja ponovno prilagodila</translation>
+    </message>
+    <message>
+        <source>Convert to Unlinked Sketch Geometry</source>
+        <translation>Pretvori u nepovezanu geometriju skice</translation>
+    </message>
+    <message>
+        <source>Keeps the curve as it is; it no longer follows its original pieces</source>
+        <translation>Zadržava krivulju kakva jest; više ne prati svoje izvorne dijelove</translation>
+    </message>
+    <message>
         <source>Settings</source>
         <translation>Postavke</translation>
     </message>
@@ -79479,6 +92110,14 @@ Prihvati zadržava stavku %1 bez tih ograničenja, a Odustani poništava izmjenu
     <message>
         <source>Selected curves become construction geometry, as X does; else new geometry does</source>
         <translation>Pretvara odabrane krivulje u pomoćnu geometriju, kao tipka X. Ako nema odabira, primjenjuje se na novu geometriju</translation>
+    </message>
+    <message>
+        <source>Keep selection</source>
+        <translation>Zadrži odabir</translation>
+    </message>
+    <message>
+        <source>Keep the selected geometry selected after a constraint, for the next constraint or Construction (X)</source>
+        <translation>Zadrži odabranu geometriju odabranom nakon ograničenja, za sljedeće ograničenje ili Pomoćna geometrija (X)</translation>
     </message>
     <message>
         <source>Signed distances</source>
@@ -79505,6 +92144,14 @@ Prihvati zadržava stavku %1 bez tih ograničenja, a Odustani poništava izmjenu
         <translation>Zadržite pokazivač na liniji za prianjanje uz njezin produžetak ili uz sjecište dvaju produžetaka</translation>
     </message>
     <message>
+        <source>Point alignment</source>
+        <translation>Poravnanje točaka</translation>
+    </message>
+    <message>
+        <source>Hover over a point, then place a point on its guide to add a Horizontal or Vertical constraint</source>
+        <translation>Pomaknite pokazivač miša iznad točke da biste je vodoravno ili okomito poravnali. Postavljanjem točke na ovaj način dodaje se vodoravno ili okomiti ograničenje između točaka</translation>
+    </message>
+    <message>
         <source>Snap to grid</source>
         <translation>Prianjaj uz mrežu</translation>
     </message>
@@ -79513,12 +92160,24 @@ Prihvati zadržava stavku %1 bez tih ograničenja, a Odustani poništava izmjenu
         <translation>Prianjaj uz produžetke linija</translation>
     </message>
     <message>
+        <source>Snap to point alignment</source>
+        <translation>Pričvršćivanje na vodoravno ili okomito poravnanje s točkom</translation>
+    </message>
+    <message>
         <source>Snap to</source>
         <translation>Prianjanje uz</translation>
     </message>
     <message>
         <source>Show dimensions</source>
         <translation>Prikaži kote</translation>
+    </message>
+    <message>
+        <source>Show axes</source>
+        <translation>Prikaži osi</translation>
+    </message>
+    <message>
+        <source>Draw the sketch&apos;s X and Y axes; hidden axes still snap and show under the pointer</source>
+        <translation>Crta osi X i Y skice; skrivene osi i dalje privlače i vide se ispod pokazivača</translation>
     </message>
     <message>
         <source>Dimension text</source>

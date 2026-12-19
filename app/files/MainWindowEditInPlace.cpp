@@ -49,6 +49,7 @@
 #include "../WindowManager.hpp"
 #include "../framework/CommandRegistry.hpp"
 #include "../framework/Dialogs.hpp"
+#include "../framework/SavedState.hpp"
 #include "../framework/GlassCard.hpp"
 #include "../framework/Json.hpp"
 #include "../framework/MessageBand.hpp"
@@ -56,6 +57,8 @@
 #include "../framework/TestSync.hpp"
 #include "../framework/TitleBar.hpp"
 #include "Autosave.hpp"
+#include "DesignFileWatch.hpp"
+#include "DiskChange.hpp"
 #include "LinkedFiles.hpp"
 #include "LockController.hpp"
 #include "RemoteController.hpp"
@@ -66,11 +69,6 @@ namespace {
 
 QString fileNameOf(const QString& path) { return QFileInfo(path).fileName(); }
 
-// The document is its design file's, as saved or read (P8).
-void markSaved(Document& document) {
-  document.command(rustStr(compactJson({{QStringLiteral("cmd"), QStringLiteral("mark_saved")}})));
-}
-
 // The document's `modified`, read on the UI thread while it is idle.
 bool documentModified(const Document& document) {
   const QByteArray query = compactJson({{QStringLiteral("query"), QStringLiteral("document")}});
@@ -78,13 +76,7 @@ bool documentModified(const Document& document) {
 }
 
 // The file's content (fileDigest); empty when it cannot be read.
-QString digestOfFile(const QString& path) {
-  QFile file(path);
-  if (!file.open(QIODevice::ReadOnly)) {
-    return QString();
-  }
-  return fileDigest(file.readAll());
-}
+QString contentDigest(const QString& path) { return digestOfFile(path).value_or(QString()); }
 
 // Every widget under `parent` disabled but those `kept` and the ones that
 // hold them, whose children are gone through the same way; each one
@@ -413,7 +405,7 @@ void MainWindow::editInPlace(const QString& component) {
   if (linked) {
     // Taken from what the last Edit in Place left.
   } else if (tab) {
-    if (tab->modelBusy() || tab->m_mode != Mode::Idle || tab->m_inPlaceHolder || tab->m_inPlaceBorrower) {
+    if (!tab->documentFreeNow() || tab->m_mode != Mode::Idle || tab->m_inPlaceHolder || tab->m_inPlaceBorrower) {
       showWarning(tr("%1 is busy in its tab: finish there first.").arg(fileNameOf(file)));
       return;
     }
@@ -461,7 +453,9 @@ void MainWindow::editInPlace(const QString& component) {
           document->command(rustStr(links));
           document->command(rustStr(recompute));
         }
-        markSaved(*document);
+        // As read: its design file's (P8); not marked (logged,
+        // mitcad#4281), it shows as changed.
+        markSavedState(*document, fileNameOf(file));
         linked.emplace(std::move(document));
       }
       job.setStage(tr("Showing the assembly around %1").arg(name));
@@ -684,7 +678,7 @@ bool MainWindow::saveInPlaceDesign(bool withDescription) {
 
 std::optional<MainWindow::SourceSaveBase> MainWindow::sourceSaveBase(const QString& file) {
   const QFileInfo info(file);
-  SourceSaveBase base{info.canonicalFilePath(), digestOfFile(file), {}};
+  SourceSaveBase base{info.canonicalFilePath(), contentDigest(file), {}};
   if (base.canonicalPath.isEmpty() || base.digest.isEmpty()) {
     showError(tr("Could not verify the identity of %1.").arg(fileNameOf(file)));
     return std::nullopt;
@@ -705,7 +699,7 @@ std::optional<MainWindow::SourceSaveBase> MainWindow::sourceSaveBase(const QStri
 bool MainWindow::restoreSourceFile(const QString& path, const QByteArray& previous,
                                    const QString& writtenDigest) {
   QSaveFile rollback(path);
-  return digestOfFile(path) == writtenDigest && rollback.open(QIODevice::WriteOnly) &&
+  return contentDigest(path) == writtenDigest && rollback.open(QIODevice::WriteOnly) &&
          rollback.write(previous) == previous.size() && rollback.commit();
 }
 
@@ -790,8 +784,12 @@ bool MainWindow::writeInPlaceDesign(Document& document, const QString& file, con
     lock = controller->recheckSourceWrite(file);
     if (!lock.allowed || lock.newer) {
       release();
-      showError(lock.refusal.isEmpty() ? tr("Could not verify the current version and edit lock of %1.").arg(name)
-                                       : lock.refusal);
+      // A newer version saved elsewhere says so (mitcad#4278).
+      showError(!lock.refusal.isEmpty() ? lock.refusal
+                : lock.newer ? tr("Newer versions of the project are on the server: Sync Now takes them, then save "
+                                  "%1 again. The pending edits are still open.")
+                                   .arg(name)
+                             : tr("Could not verify the current version and edit lock of %1.").arg(name));
       return false;
     }
   }
@@ -825,6 +823,9 @@ bool MainWindow::writeInPlaceDesign(Document& document, const QString& file, con
   static const std::uint8_t none = 0;
   QString error;
   QString writtenDigest;
+  if (tab) {
+    tab->m_fileWatch->stopReading(); // a file being read is not renamed over everywhere
+  }
   try {
     const rust::String content =
         document.save_design_stamped(rustStr(file.toUtf8()), "auto", rust::Slice<const std::uint8_t>(&none, 0));
@@ -833,6 +834,9 @@ bool MainWindow::writeInPlaceDesign(Document& document, const QString& file, con
     error = errorText(e);
   }
   if (writtenDigest.isEmpty()) {
+    if (tab) {
+      tab->scheduleFileWatch();
+    }
     release();
     showError(tr("Could not save %1:\n%2").arg(QDir::toNativeSeparators(file), error));
     return false;
@@ -860,7 +864,14 @@ bool MainWindow::writeInPlaceDesign(Document& document, const QString& file, con
       tab->rememberVersionBase(**project, file);
     }
   }
-  markSaved(document);
+  // The document is its design file's, as saved (P8). The file is
+  // written: a refused mark only leaves its state as changed, and the
+  // status line says so (mitcad#4281).
+  if (const QString notMarked = markSavedState(document, file); !notMarked.isEmpty()) {
+    const QString failure = savedStateFailureText(QDir::toNativeSeparators(file), notMarked);
+    status = problem ? status + QLatin1Char('\n') + failure : failure;
+    problem = true;
+  }
   release();
   if (tab && tab->m_locks != nullptr) {
     // Its lock's base is the version just recorded.

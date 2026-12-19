@@ -117,3 +117,49 @@ mod clone_body_3834_tests;
 // New content joins an active isolation in its command's undo step
 // (mitcad#4050).
 mod isolated_new_content_4050_tests;
+
+// Copy and Paste of bodies between designs, and Insert as a Copy of
+// chosen parts (mitcad#4094).
+mod body_paste_4094_tests;
+
+// A posed component keeps its as-built shape: a cut from another component
+// travels with it (mitcad#4340).
+mod posed_cut_4340_tests;
+
+// A placement's rotation angle with its unit, and its refusals naming
+// the field (mitcad#4403).
+mod transform_input_4403_tests;
+
+// A Combine cut, a Pocket Insert and a Mirror or pattern of an owner-only
+// cut keep their results when an occurrence their explicit scope does not
+// name moves (mitcad#4766).
+mod explicit_scope_clients_4766_tests;
+
+// Occurrences placed together in one step, as one at a time would place
+// them (mitcad#4857).
+mod occurrence_moves_4857_tests;
+
+// Copies that keep sharing the components placed below them that nothing
+// makes differ (mitcad#4905).
+mod shared_copies_4905_tests;
+
+// Why a copy that shares the components below it copies one of them
+// (mitcad#4979).
+mod shared_copies_4979_tests;
+
+// A project's design policy in an open design, and own presets
+// (mitcad#4973).
+mod project_policy_4973_tests;
+
+// Copies that share a component whose occurrences a captured position
+// places alike in every copy, and keep apart those placed differently
+// (mitcad#5174).
+mod shared_copies_5174_tests;
+
+// Undo and redo under a project's enforced design policy, and
+// create_component with the presets the project stores (mitcad#5176).
+mod project_policy_5176_tests;
+
+// A copy made for a reference's context shares a component placed alike
+// and keeps apart one placed differently (mitcad#5339).
+mod shared_copies_5339_tests;

@@ -43,6 +43,7 @@
 #include "../framework/Language.hpp"
 #include "../framework/MenuBarReveal.hpp"
 #include "../framework/MenuSort.hpp"
+#include "../framework/PreviewHold.hpp"
 #include "../framework/BoostButton.hpp"
 #include "../framework/DiscordButton.hpp"
 #include "../framework/QuickAccess.hpp"
@@ -64,14 +65,23 @@
 #include "OriginPlaneNames.hpp"
 #include "SelectionLook.hpp"
 #include "ConstrainedCurveLook.hpp"
+#include "ProfileFillLook.hpp"
+#include "ProjectedCurveWidth.hpp"
 #include "SmallCirclesPreference.hpp"
 #include "TransparencyPreference.hpp"
 #include "PointerPreference.hpp"
+#include "../framework/PointerNotice.hpp"
 #include "HiddenEdgeStylePreference.hpp"
+#include "ViewportAntialiasingPreference.hpp"
+#include "ScreenScale.hpp"
 #include "BodyEdgeLook.hpp"
+#include "PlaneAndConstructionColors.hpp"
 #include "ClickSelection.hpp"
 #include "ShadedBrightnessPreference.hpp"
+#include "ViewLighting.hpp"
 #include "VersionWatermark.hpp"
+#include "../framework/MessageBandHints.hpp"
+#include "../framework/SelectionCardFields.hpp"
 
 namespace mitcad {
 
@@ -146,25 +156,39 @@ void ViewController::restorePreferenceDefaults(const QStringList& pages, bool al
     saveExtrudeStart(NewFeatureOperation::Automatic);
     saveDefaultDistance(0.0, QStringLiteral("mm")); // Off (mitcad#3245)
     saveSortMenus(false); // the layout's order (mitcad#3260)
+    saveCtrlHidesPreview(true); // Ctrl held hides the preview (mitcad#4357)
 #ifdef MITCAD_MACOS_NATIVE_UI
     setNativeUiPreference(false);
 #endif
   }
 
+  // The view settings' keys reset: only they are saved, and every open
+  // window takes them (mitcad#4454).
+  ViewSettings::Keys viewKeys = 0u;
   if (resets("navigation")) {
     m_settings.navigation = fresh.navigation;
+    viewKeys |= ViewSettings::KeyNavigation;
   }
   const bool navigationBarWas = m_settings.navigationBar;
   if (resets("display")) {
+    viewKeys |= ViewSettings::KeyProjection | ViewSettings::KeyCubeProjection | ViewSettings::KeyCubeSize |
+                ViewSettings::KeyCubeLabelHeight | ViewSettings::KeyFocalLengths | ViewSettings::KeyStereo |
+                ViewSettings::KeyBackground | ViewSettings::KeyGhostInactive | ViewSettings::KeyActivePickPriority |
+                ViewSettings::KeyNavigationBar | ViewSettings::KeySketchesThroughBodies |
+                ViewSettings::KeySelectionThroughBodies | ViewSettings::KeyCubeStyle |
+                ViewSettings::KeyOrientationCube; // mitcad#5428
     if (m_settings.anaglyph && m_settings.perspective && !fresh.perspective) {
       // Orthographic ends Anaglyph 3D, as View › Camera does (mitcad#1449).
       m_settings.anaglyph = false;
+      viewKeys |= ViewSettings::KeyAnaglyph;
     }
     m_settings.perspective = fresh.perspective;
     m_settings.orthographicFaces = fresh.orthographicFaces; // mitcad#2473
     m_settings.cubeProjection = fresh.cubeProjection;
     m_settings.cubeSize = fresh.cubeSize; // mitcad#2071
     m_settings.cubeLabelHeight = fresh.cubeLabelHeight; // mitcad#3131
+    m_settings.cubeStyle = fresh.cubeStyle; // mitcad#4774
+    m_settings.orientationCube = fresh.orientationCube; // mitcad#5428: shown again
     m_settings.focalLength = fresh.focalLength;
     m_settings.anaglyphFocalLength = fresh.anaglyphFocalLength;
     m_settings.stereoDepth = fresh.stereoDepth;
@@ -181,7 +205,8 @@ void ViewController::restorePreferenceDefaults(const QStringList& pages, bool al
     saveCubePlace(CubePlace{}); // mitcad#3347: the upper right corner, every view follows
   }
   if (resets("navigation") || resets("display")) {
-    m_settings.save();
+    m_settings.save(viewKeys);
+    share(viewKeys);
     apply(); // the navigation, camera, lenses, cube, background, ghosts and picks
     if (m_render != nullptr) {
       m_render->redisplay(); // a rendered frame over the new background
@@ -218,6 +243,8 @@ void ViewController::restorePreferenceDefaults(const QStringList& pages, bool al
     saveFontFamily(QString());
     clearLayoutPreference();
     QuickAccessSettings::saveVisible(true);
+    saveMessageBandHints(true); // mitcad#4535: every window's band follows
+    saveSelectionCardFields(SelectionCardFields()); // mitcad#4624: every window's selection card follows
     BoostSettings::saveVisible(true);
     DiscordSettings::saveVisible(true);
     if (MenuBarSettings::offered()) {
@@ -237,6 +264,10 @@ void ViewController::restorePreferenceDefaults(const QStringList& pages, bool al
     setTimelinePresentation(TimelinePresentation::Strip);
     // The Browser rows as they always were (mitcad#2513).
     setBrowserRowSpacing(BrowserRowSpacing::Standard);
+    // The History list's rows as they always were (mitcad#4121).
+    setHistoryRowSpacing(BrowserRowSpacing::Standard);
+    // A sketch's work steps in the timeline's place (mitcad#5214).
+    setSketchStepsPlace(SketchStepsPlace::InPlace);
     // No highlight of the active component's row (mitcad#2618).
     setBrowserHighlightActive(false);
     // The design policy's badges in the Browser (mitcad#4042).
@@ -249,6 +280,8 @@ void ViewController::restorePreferenceDefaults(const QStringList& pages, bool al
       saveComponentColors(colors);
     }
     drawings::saveCornerDots(drawings::CornerDots());
+    // Warnings at cursor off, 1000 ms, Auto (mitcad#4510).
+    savePointerWarnings(PointerWarnings());
     saveSmallCircles(SmallCircles::Adaptive);
     saveOriginDisplay(OriginDisplay());
     // The origin planes' built-in labels (mitcad#3284).
@@ -257,16 +290,29 @@ void ViewController::restorePreferenceDefaults(const QStringList& pages, bool al
     saveTransparency(kDefaultTransparency);
     // The system's pointer in every window's view (mitcad#3368).
     saveHighContrastPointer(false);
-    // The sketch editor's idle pen again in every window's view
-    // (mitcad#3911).
-    saveSketchPenPointer(true);
+    // The system's arrow in a sketch being edited and in a sketch tool,
+    // in every window's view (mitcad#3911, off by default since
+    // mitcad#4442).
+    saveSketchPenPointer(false);
+    saveSketchPrecisionCross(false);
     // Normal Dashes in every window's hidden-edge styles (mitcad#3313).
     saveHiddenEdgeStyle(HiddenEdgeStyle::NormalDashes);
+    // Auto anti-aliasing in every window's view (mitcad#5002).
+    saveViewportAntialiasing(ViewportAntialiasing::Auto);
     // The Edge role's colour and Thin for every window's bodies' edges
     // (mitcad#3839).
     saveBodyEdgeLook(BodyEdgeLook());
+    // The DatumPlane fill and the DatumAxis outline for every window's
+    // planes (mitcad#4680).
+    savePlaneColor(std::nullopt);
     // 75 % in the dark theme, every window's view lit with it (mitcad#3285).
     saveDarkShadedBrightness(kDefaultDarkShadedBrightness);
+    // The balanced Light sources, every window's view lit with them
+    // (mitcad#4698).
+    saveViewLighting(ViewLighting::defaults());
+    // No screen calibrated: Zoom to Scale takes the system's sizes
+    // (mitcad#5164).
+    saveScreenCalibrations(ScreenCalibrations());
   }
 
   if (resets("cache")) {
@@ -341,14 +387,24 @@ void ViewController::restorePreferenceDefaults(const QStringList& pages, bool al
     sketch::saveUsedSketchHiding(sketch::UsedSketchHiding::All); // mitcad#2393, mitcad#3414
     sketch::saveFitOnEdit(false); // mitcad#3214
     sketch::saveFitZoom(sketch::kDefaultFitZoom);
+    sketch::resetLookAtOnOpen(); // mitcad#5163
     sketch::saveCircleDimension(sketch::CircleDimension::Auto); // mitcad#3213
     saveConstrainedCurveLook(ConstrainedCurveLook());           // automatic (mitcad#3201)
+    saveProjectedLineWidth(ProjectedLineWidth::Thin);           // mitcad#4536
     sketch::saveFadeBodiesPercent(sketch::kDefaultFadeBodies); // mitcad#3236
     sketch::saveShowViewportSize(false); // mitcad#3234
     sketch::resetHidePlanesWhileSketching(); // mitcad#3315
     sketch::saveShowSketchPoints(false);     // mitcad#3625
+    sketch::saveShowCenterPoints(true);      // mitcad#4705
     sketch::saveShowAutoselectAfterSketching(true); // mitcad#3797
     sketch::saveLinkProjectionsByDefault(true);     // mitcad#3836
+    sketch::resetAddConstraintsWhileDrawing();      // mitcad#4341
+    saveProfileFillLook(ProfileFillLook());         // the role's colour at 40 % (mitcad#4496)
+    sketch::saveKeepSelectionAfterConstraint(true); // mitcad#4537
+    saveConstructionCurveColor(std::nullopt);       // the SketchConstruction orange (mitcad#4680)
+    sketch::saveHintPauseKey(sketch::HintPauseKey::AltOrShift); // mitcad#4771
+    sketch::saveDarkValueFields(false);                         // mitcad#5162
+    sketch::resetValueFieldCharacters(); // as wide as always (mitcad#5161)
   }
 
   if (resets("suppliers")) {

@@ -17,6 +17,9 @@ fn frame(map: &ViewMap, standard: Standard, text: f64) -> Frame<'_> {
         view_box: Bounds::empty(),
         text,
         standard,
+        separator: crate::DecimalSeparator::Point,
+        extension_gap: crate::compose::EXTENSION_GAP,
+        marks: &[],
     }
 }
 

@@ -106,7 +106,7 @@ pub struct Machine {
     pub name: String,
     /// The post-processor's id (`grbl`, `grblhal`, `reprapfirmware`,
     /// `millenniumos`, `mach3`, `mach4`, `linuxcnc`, `carvera`,
-    /// `carvera_air`, `estlcam`, `haas_pre_ngc`).
+    /// `carvera_air`, `estlcam`, `haas_pre_ngc`, `masso`).
     pub controller: String,
     /// Where the gauge line can go.
     pub travel: Bounds,
@@ -132,6 +132,16 @@ pub struct Machine {
     /// (`turning::lathe`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lathe: Option<crate::turning::Lathe>,
+    /// A milling machine's or a router's table, drawn under the stock in
+    /// Simulate; none: not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<crate::table::Table>,
+    /// The machine Z (G53) the spindle goes straight up to before each
+    /// tool change and at the program's end, where the controller's post
+    /// writes such a move (LinuxCNC, Mach3, Mach4); none: machine zero.
+    /// A little under it (-2) keeps the spindle off the Z home switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_change_z: Option<f64>,
 }
 
 /// Where the work offset is on the machine: the machine position of the
@@ -416,13 +426,16 @@ mod tests {
             }],
             tool_changer: ToolChanger::Manual,
             park: Some([0.0, 780.0, 0.0]),
+            table: None,
             lathe: None,
+            tool_change_z: None,
         }
     }
 
     fn program(moves: Vec<Move>, rpm: f64) -> Program {
         let mut p = Program::new("test", 10.0);
         p.operations.push(ProgramOp {
+            copy: None,
             name: "Contour 1".into(),
             tool: Tool::flat_end_mill(1, 6.0),
             spindle_rpm: rpm,
@@ -432,6 +445,7 @@ mod tests {
                 moves,
                 ..Toolpath::default()
             },
+            notes: String::new(),
         });
         p
     }
@@ -627,6 +641,9 @@ mod tests {
         let mut tool = Tool::flat_end_mill(1, 3.0);
         tool.shape = ToolShape::Drill { point_angle: 118.0 };
         let drill_op = DrillOp {
+            dwell: 0.0,
+            min_peck: 0.0,
+            peck_reduction: 0.0,
             points,
             depths: Depths {
                 top: 0.0,
@@ -636,6 +653,7 @@ mod tests {
             heights: Heights {
                 clearance: 15.0,
                 retract: 2.0,
+                feed: None,
             },
             peck: false,
             chip_break: false,
@@ -645,14 +663,17 @@ mod tests {
                 feed: 150.0,
                 plunge_feed: 150.0,
             },
+            order: Default::default(),
         };
         ProgramOp {
+            copy: None,
             name: name.into(),
             toolpath: drill(&drill_op, &tool).unwrap(),
             tool,
             spindle_rpm: drill_op.cutting.spindle_rpm,
             spindle: SpindleDirection::Cw,
             coolant: Coolant::Off,
+            notes: String::new(),
         }
     }
 
