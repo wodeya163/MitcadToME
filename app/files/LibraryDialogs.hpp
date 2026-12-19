@@ -107,6 +107,9 @@ struct LibraryChoice {
   QString rev;
   QString version; // for people: "v1.0.0 (3f9a2c1)"
   QString component;
+  // Its path in the library ("screws/gb5782.mitcad"), which names the family
+  // even when the compact table carries only selectors.
+  QString path;
   QString name;
   QString config;
   // An open table's options as constants ({"Color": "'Black'", "Length":

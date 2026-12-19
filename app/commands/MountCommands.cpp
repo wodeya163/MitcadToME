@@ -48,8 +48,14 @@
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
+#include <BRepGProp_Face.hxx>
 #include <BRep_Builder.hxx>
+#include <Bnd_Box.hxx>
+#include <IntCurvesFace_ShapeIntersector.hxx>
+#include <Precision.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
@@ -84,6 +90,8 @@ const QString kFrame = QStringLiteral("frame");
 // Bolt length (mm) bound to the view's arrow handle; the closed table's row
 // follows the nearest standard length.
 const QString kLength = QStringLiteral("length");
+// Protrusion / engagement allowance added to a measured grip or hole depth.
+constexpr double kFastenerMargin = 2.0; // mm
 const QString kToward = QStringLiteral("at_toward");
 // The active component's occurrence path from the root, kept as the
 // command starts ({path}): its own planes are Place On's.
@@ -204,14 +212,240 @@ QJsonArray xyzJson(double x, double y, double z) { return QJsonArray{x, y, z}; }
 QVector<MountFrameInfo> framesOf(const MountPart& part) { return mountFramesOf(part.frames); }
 
 // A picked round hole/shaft: its bore diameter and axis in the active
-// component's coordinates; none when the pick is no round face or rim.
+// component's coordinates. A tapped hole keeps its geometric bore diameter for
+// depth probing, and carries the thread's major diameter for Size matching.
 struct HolePick {
   double diameter = 0.0;
+  double radius = 0.0;
   gp_Pnt origin;
   gp_Dir axis;
+  bool bore = true;
+  bool tapped = false;
+  double majorDiameter = 0.0;
+  std::optional<double> depth;
 };
 
-std::optional<HolePick> holePick(const SelectionItem& item, const CommandContext& context) {
+std::optional<gp_Pnt> jsonPoint(const QJsonArray& values) {
+  if (values.size() != 3) {
+    return std::nullopt;
+  }
+  return gp_Pnt(values[0].toDouble(), values[1].toDouble(), values[2].toDouble());
+}
+
+bool sameLine(const gp_Pnt& a, const gp_Dir& da, const gp_Pnt& b, const gp_Dir& db) {
+  if (std::abs(da.Dot(db)) < 1.0 - 1e-6) {
+    return false;
+  }
+  const gp_Vec delta(a, b);
+  const gp_Vec along = gp_Vec(da) * delta.Dot(gp_Vec(da));
+  return (delta - along).Magnitude() <= 1e-4;
+}
+
+bool cylinderFaceIsBore(const TopoDS_Face& face, const BRepAdaptor_Surface& surface) {
+  if (surface.GetType() != GeomAbs_Cylinder) {
+    return false;
+  }
+  const double u = (surface.FirstUParameter() + surface.LastUParameter()) / 2.0;
+  const double v = (surface.FirstVParameter() + surface.LastVParameter()) / 2.0;
+  gp_Pnt point;
+  gp_Vec normal;
+  BRepGProp_Face(face).Normal(u, v, point, normal);
+  const gp_Ax1 axis = surface.Cylinder().Axis();
+  const gp_Vec out(axis.Location(), point);
+  const gp_Vec direction(axis.Direction());
+  const gp_Vec radial = out - direction * out.Dot(direction);
+  return normal.Dot(radial) < 0.0;
+}
+
+std::optional<std::pair<double, double>> faceRange(const TopoDS_Face& face, const gp_Pnt& origin,
+                                                   const gp_Dir& axis) {
+  const BRepAdaptor_Surface surface(face);
+  if (surface.GetType() != GeomAbs_Cylinder) {
+    return std::nullopt;
+  }
+  const double u = (surface.FirstUParameter() + surface.LastUParameter()) / 2.0;
+  gp_Pnt a;
+  gp_Pnt b;
+  try {
+    a = surface.Value(u, surface.FirstVParameter());
+    b = surface.Value(u, surface.LastVParameter());
+  } catch (const Standard_Failure&) {
+    return std::nullopt;
+  }
+  const double sa = gp_Vec(origin, a).Dot(gp_Vec(axis));
+  const double sb = gp_Vec(origin, b).Dot(gp_Vec(axis));
+  if (std::abs(sa - sb) <= 1e-6) {
+    return std::nullopt;
+  }
+  return std::make_pair(std::min(sa, sb), std::max(sa, sb));
+}
+
+TopoDS_Shape placedBody(const SelectionItem& item, const CommandContext& context) {
+  SelectionItem body;
+  body.kind = SelectKind::Body;
+  body.owner = item.owner;
+  body.occurrence = item.occurrence;
+  TopoDS_Shape shape = context.itemShape(body);
+  if (!shape.IsNull()) {
+    return shape;
+  }
+  const auto owned = context.bodyShape(item.owner);
+  if (!owned) {
+    return shape;
+  }
+  shape = owned->occt();
+  const TopLoc_Location location = context.itemShape(item).Location();
+  return location.IsIdentity() ? shape : shape.Moved(location);
+}
+
+std::optional<std::pair<double, double>> coaxialBoreRange(const SelectionItem& item, const HolePick& hole,
+                                                          const CommandContext& context) {
+  const TopoDS_Shape body = placedBody(item, context);
+  if (body.IsNull()) {
+    return std::nullopt;
+  }
+  std::optional<std::pair<double, double>> best;
+  double bestSpan = 0.0;
+  for (TopExp_Explorer faces(body, TopAbs_FACE); faces.More(); faces.Next()) {
+    const TopoDS_Face face = TopoDS::Face(faces.Current());
+    const BRepAdaptor_Surface surface(face);
+    if (surface.GetType() != GeomAbs_Cylinder || std::abs(surface.Cylinder().Radius() - hole.radius) > 1e-4) {
+      continue;
+    }
+    const gp_Ax1 cylinder = surface.Cylinder().Axis();
+    if (!sameLine(cylinder.Location(), cylinder.Direction(), hole.origin, hole.axis) ||
+        !cylinderFaceIsBore(face, surface)) {
+      continue;
+    }
+    const std::optional<std::pair<double, double>> range = faceRange(face, hole.origin, hole.axis);
+    if (range && range->second - range->first > bestSpan) {
+      best = range;
+      bestSpan = range->second - range->first;
+    }
+  }
+  return best;
+}
+
+// The material spanned by the picked bore along its axis. A parallel ray just
+// outside the wall crosses the connected plate instead of staying in the hole
+// void; intersecting its material intervals with the bore's axial range gives
+// the grip thickness for a through hole and the available depth for a blind
+// one.
+std::optional<double> measuredBoreDepth(const SelectionItem& item, const HolePick& hole,
+                                        const CommandContext& context) {
+  const TopoDS_Shape body = placedBody(item, context);
+  if (body.IsNull() || !(hole.radius > 0.0)) {
+    return std::nullopt;
+  }
+  const std::optional<std::pair<double, double>> bore = coaxialBoreRange(item, hole, context);
+  gp_Vec reference(1.0, 0.0, 0.0);
+  if (std::abs(hole.axis.Dot(gp_Dir(reference))) > 0.9) {
+    reference = gp_Vec(0.0, 1.0, 0.0);
+  }
+  gp_Vec radial = reference - gp_Vec(hole.axis) * reference.Dot(gp_Vec(hole.axis));
+  if (radial.Magnitude() <= 1e-12) {
+    return std::nullopt;
+  }
+  radial.Normalize();
+  for (const double probe : {0.1, 0.25, 0.5}) {
+    try {
+      const gp_Pnt sample = hole.origin.Translated(radial * (hole.radius + probe));
+      const gp_Lin line(gp_Ax1(sample, hole.axis));
+      IntCurvesFace_ShapeIntersector hits;
+      hits.Load(body, Precision::Confusion());
+      hits.Perform(line, -1.0e6, 1.0e6);
+      if (!hits.IsDone() || hits.NbPnt() < 2) {
+        continue;
+      }
+      std::vector<double> positions;
+      for (int i = 1; i <= hits.NbPnt(); ++i) {
+        positions.push_back(hits.WParameter(i));
+      }
+      std::sort(positions.begin(), positions.end());
+      positions.erase(std::unique(positions.begin(), positions.end(),
+                                  [](double a, double b) { return std::abs(a - b) <= 1e-5; }),
+                      positions.end());
+      double best = -1.0;
+      for (std::size_t i = 0; i + 1 < positions.size(); ++i) {
+        const double low = positions[i];
+        const double high = positions[i + 1];
+        if (high - low <= 1e-6) {
+          continue;
+        }
+        const gp_Pnt middle = sample.Translated(gp_Vec(hole.axis) * ((low + high) / 2.0));
+        BRepClass3d_SolidClassifier inside(body, middle, Precision::Confusion());
+        if (inside.State() != TopAbs_IN) {
+          continue;
+        }
+        if (bore) {
+          const double overlap = std::min(high, bore->second) - std::max(low, bore->first);
+          if (overlap > best) {
+            best = overlap;
+          }
+        } else {
+          best = std::max(best, high - low);
+        }
+      }
+      if (best > 1e-6) {
+        return best;
+      }
+    } catch (const Standard_Failure&) {
+      // Try another probe distance.
+    }
+  }
+  return std::nullopt;
+}
+
+struct TappedInfo {
+  double majorDiameter = 0.0;
+  std::optional<double> depth;
+};
+
+// The model's threads query is the authoritative source of a tapped hole's
+// major diameter. The report also carries the modelled thread's axis span,
+// which is its available engagement depth.
+std::optional<TappedInfo> tappedInfo(const SelectionItem& item, const HolePick& hole,
+                                     const CommandContext& context) {
+  QJsonArray threads;
+  try {
+    threads = context.query({{QStringLiteral("query"), QStringLiteral("threads")}}).toArray();
+  } catch (const std::exception&) {
+    return std::nullopt;
+  }
+  std::optional<TappedInfo> named;
+  for (const QJsonValue& value : threads) {
+    const QJsonObject thread = value.toObject();
+    const double major = thread.value(QStringLiteral("major_diameter")).toDouble();
+    if (!thread.value(QStringLiteral("internal")).toBool() || !(major > 0.0) ||
+        str(thread, "body") != item.owner) {
+      continue;
+    }
+    const std::optional<gp_Pnt> start = jsonPoint(thread.value(QStringLiteral("start")).toArray());
+    const std::optional<gp_Pnt> end = jsonPoint(thread.value(QStringLiteral("end")).toArray());
+    std::optional<TappedInfo> found;
+    if (start && end) {
+      found = TappedInfo{major, start->Distance(*end)};
+    } else {
+      found = TappedInfo{major, std::nullopt};
+    }
+    if (str(thread, "face") == item.name) {
+      return found;
+    }
+    if (!named && (item.creatingFeature() == str(thread, "feature") ||
+                   item.name.section(QLatin1Char(':'), 0, 0) == str(thread, "feature"))) {
+      named = found;
+    }
+    if (start && end && start->Distance(*end) > 1e-6) {
+      if (sameLine(*start, gp_Dir(gp_Vec(*start, *end)), hole.origin, hole.axis)) {
+        return found;
+      }
+    }
+  }
+  return named;
+}
+
+std::optional<HolePick> holePick(const SelectionItem& item, const CommandContext& context,
+                                 bool adaptive = true) {
   const auto axis = cmd::axisOf(item, context);
   if (!axis) {
     return std::nullopt;
@@ -221,12 +455,15 @@ std::optional<HolePick> holePick(const SelectionItem& item, const CommandContext
     return std::nullopt;
   }
   double radius = 0.0;
+  bool bore = true;
   try {
     TopExp_Explorer faces(shape, TopAbs_FACE);
     if (faces.More()) {
-      const BRepAdaptor_Surface surface(TopoDS::Face(faces.Current()));
+      const TopoDS_Face face = TopoDS::Face(faces.Current());
+      const BRepAdaptor_Surface surface(face);
       if (surface.GetType() == GeomAbs_Cylinder) {
         radius = surface.Cylinder().Radius();
+        bore = cylinderFaceIsBore(face, surface);
       }
     }
     if (!(radius > 0.0)) {
@@ -244,30 +481,66 @@ std::optional<HolePick> holePick(const SelectionItem& item, const CommandContext
   if (!(radius > 0.0)) {
     return std::nullopt;
   }
-  return HolePick{radius * 2.0, axis->first, axis->second};
+  HolePick hole;
+  hole.diameter = radius * 2.0;
+  hole.radius = radius;
+  hole.origin = axis->first;
+  hole.axis = axis->second;
+  hole.bore = bore;
+  if (!adaptive) {
+    return hole;
+  }
+  if (item.kind == SelectKind::Edge && !coaxialBoreRange(item, hole, context)) {
+    hole.bore = false;
+  }
+  const std::optional<TappedInfo> thread = hole.bore ? tappedInfo(item, hole, context) : std::nullopt;
+  if (thread) {
+    hole.tapped = true;
+    hole.majorDiameter = thread->majorDiameter;
+  }
+  hole.depth = measuredBoreDepth(item, hole, context);
+  if (thread && thread->depth) {
+    hole.depth = hole.depth ? std::min(*hole.depth, *thread->depth) : thread->depth;
+  }
+  return hole;
 }
 
 // Whether the part is a bolt/stud family whose closed table groups by d and L.
-bool isBoltFamily(const MountPart& part) { return fastenerTable(part.table).ok; }
-
-// Match the picked hole to a Size group and set the closed-table row. Takes the
-// group's first standard length for now; the length indicator / thickness step
-// refines it later. No change when no compliant group fits. `tapped` is true for
-// a threaded hole (matched by major diameter), false for a clearance bore.
-void matchBoltToHole(MountPart& part, const HolePick& hole, bool tapped) {
+bool isBoltFamily(const MountPart& part) {
   const FastenerTable table = fastenerTable(part.table);
-  if (!table.ok) {
-    return;
+  return table.ok && table.kind == FastenerKind::Bolt;
+}
+
+struct BoltLengthMatch {
+  QString row;
+  double length = 0.0;
+  bool defaulted = false;
+  bool clamped = false;
+};
+
+// Match the picked hole to a Size group and choose its initial standard length
+// from the measured grip/engagement depth plus the end margin.
+std::optional<BoltLengthMatch> matchBoltToHole(const MountPart& part, const HolePick& hole) {
+  const FastenerTable table = fastenerTable(part.table);
+  if (!table.ok || table.kind != FastenerKind::Bolt || !hole.bore) {
+    return std::nullopt;
   }
-  const FastenerSizeGroup* group = matchFastenerSize(table, hole.diameter, tapped);
+  const double diameter = hole.tapped ? hole.majorDiameter : hole.diameter;
+  const FastenerSizeGroup* group = matchFastenerSize(table, diameter, hole.tapped);
   if (!group || group->lengths.isEmpty()) {
-    return;
+    return std::nullopt;
   }
-  const QString row = fastenerRowName(*group, group->lengths.first());
+  bool clamped = false;
+  const std::optional<double> length =
+      fastenerLengthForThickness(*group, hole.depth, kFastenerMargin, &clamped);
+  if (!length) {
+    return std::nullopt;
+  }
+  const QString row = fastenerRowName(*group, *length);
   if (row.isEmpty()) {
-    return;
+    return std::nullopt;
   }
-  part.library.insert(QStringLiteral("config"), row);
+  return BoltLengthMatch{row, *length, !hole.depth.has_value(), clamped};
 }
 
 // Resolved bolt family for the part: the parsed table, the chosen Size group
@@ -333,6 +606,48 @@ FastenerKind linkFamilyOf(const QString& link) {
 
 // Existing bolt occurrences in the design: their occurrence path, Size and the
 // Length rows its closed table offers, read from the `configure` query.
+FastenerPose poseOfWorld(const QJsonArray& rows) {
+  FastenerPose pose;
+  if (rows.size() < 3) {
+    return pose;
+  }
+  const gp_Trsf world = trsfOf(rows);
+  const gp_Pnt origin = gp_Pnt(0.0, 0.0, 0.0).Transformed(world);
+  const gp_Dir axis(gp_Vec(0.0, 0.0, 1.0).Transformed(world));
+  pose.origin = {origin.X(), origin.Y(), origin.Z()};
+  pose.axis = {axis.X(), axis.Y(), axis.Z()};
+  pose.known = true;
+  return pose;
+}
+
+std::optional<FastenerPose> occurrencePose(const CommandContext& context, const QString& wanted) {
+  QJsonObject comps;
+  try {
+    comps = context.queryObject({{QStringLiteral("query"), QStringLiteral("components")}});
+  } catch (const std::exception&) {
+    return std::nullopt;
+  }
+  std::optional<FastenerPose> found;
+  std::function<void(const QJsonArray&, const QString&)> walk = [&](const QJsonArray& level,
+                                                                    const QString& parent) {
+    for (const QJsonValue& value : level) {
+      const QJsonObject node = value.toObject();
+      const QString path = parent.isEmpty() ? str(node, "uid")
+                                            : parent + QLatin1Char('/') + str(node, "uid");
+      if (path == wanted) {
+        found = poseOfWorld(node.value(QStringLiteral("world")).toArray());
+        return;
+      }
+      walk(node.value(QStringLiteral("children")).toArray(), path);
+      if (found) {
+        return;
+      }
+    }
+  };
+  walk(comps.value(QStringLiteral("occurrences")).toArray(), QString());
+  return found;
+}
+
 QList<FastenerBolt> existingBolts(const CommandContext& context) {
   QJsonObject comps;
   try {
@@ -346,6 +661,9 @@ QList<FastenerBolt> existingBolts(const CommandContext& context) {
     const QJsonObject component = value.toObject();
     linkOf.insert(str(component, "uid"), str(component, "link"));
   }
+  qInfo().noquote() << QStringLiteral("Adaptive washer occurrences: %1 components, %2 links")
+                           .arg(comps.value(QStringLiteral("components")).toArray().size())
+                           .arg(linkOf.size());
 
   QList<FastenerBolt> bolts;
   std::function<void(const QJsonArray&, const QString&)> walk = [&](const QJsonArray& level,
@@ -355,17 +673,25 @@ QList<FastenerBolt> existingBolts(const CommandContext& context) {
       const QString path = parent.isEmpty() ? str(node, "uid")
                                             : parent + QLatin1Char('/') + str(node, "uid");
       const QString component = str(node, "component");
+      qInfo().noquote() << QStringLiteral("Adaptive washer occurrence %1: component %2, link %3, family %4")
+                               .arg(path, component, linkOf.value(component))
+                               .arg(static_cast<int>(linkFamilyOf(linkOf.value(component))));
       if (linkFamilyOf(linkOf.value(component)) == FastenerKind::Bolt) {
         QJsonObject configure;
         try {
           configure = context.queryObject({{QStringLiteral("query"), QStringLiteral("configure")},
                                            {QStringLiteral("component"), component}});
         } catch (const std::exception&) {
+          qInfo().noquote() << QStringLiteral("Adaptive washer configure failed for %1").arg(component);
           configure = QJsonObject();
         }
         const OptionsAnswer answer = optionsAnswer(configure);
+        qInfo().noquote() << QStringLiteral("Adaptive washer configure %1: options %2")
+                                 .arg(component)
+                                 .arg(answer.options.size());
         FastenerBolt bolt;
         bolt.occurrence = path;
+        bolt.pose = poseOfWorld(node.value(QStringLiteral("world")).toArray());
         if (const PartOption* size = answer.option(QStringLiteral("Size"))) {
           bolt.size = size->valueText;
         }
@@ -395,27 +721,75 @@ QList<FastenerBolt> existingBolts(const CommandContext& context) {
   return bolts;
 }
 
-// After a washer is placed: push the same-Size bolt one standard length up so
-// it clears the washer thickness. No change when no same-Size bolt needs it.
-void linkWasherBolt(const MountPart& part, DocumentHost& host, const CommandContext& context) {
+std::optional<double> placedThickness(const QStringList& bodies, const CommandContext& context) {
+  double thickest = 0.0;
+  for (const QString& body : bodies) {
+    const auto shape = context.bodyShape(body);
+    if (!shape) {
+      continue;
+    }
+    Bnd_Box box;
+    BRepBndLib::Add(shape->occt(), box);
+    if (box.IsVoid()) {
+      continue;
+    }
+    double x0 = 0.0;
+    double y0 = 0.0;
+    double z0 = 0.0;
+    double x1 = 0.0;
+    double y1 = 0.0;
+    double z1 = 0.0;
+    box.Get(x0, y0, z0, x1, y1, z1);
+    thickest = std::max(thickest, z1 - z0);
+  }
+  return thickest > 1e-6 ? std::optional<double>(thickest) : std::nullopt;
+}
+
+// After a washer is placed: push the nearest coaxial same-Size bolt one
+// standard length up so it clears the measured washer thickness. The
+// library's compact table has no physical h field, so the placed solid is the
+// authoritative thickness for that washer instance.
+void linkWasherBolt(const MountPart& part, DocumentHost& host, const CommandContext& context,
+                    const QString& washerOccurrence, const QStringList& washerBodies) {
   const FastenerTable table = fastenerTable(part.table);
-  if (table.kind != FastenerKind::Washer) {
+  const FastenerKind family = !part.path.isEmpty() ? linkFamilyOf(part.path) : table.kind;
+  qInfo().noquote() << QStringLiteral("Adaptive washer: path %1, family %2, size %3, bodies %4")
+                           .arg(part.path)
+                           .arg(static_cast<int>(family))
+                           .arg(str(part.library, "config"), washerBodies.join(QStringLiteral(", ")));
+  if (family != FastenerKind::Washer) {
     return;
   }
   const QString washerSize = str(part.library, "config");
-  const FastenerSizeGroup* washer = nullptr;
-  for (const FastenerSizeGroup& group : table.groups) {
-    if (group.size == washerSize) {
-      washer = &group;
-      break;
-    }
-  }
-  if (!washer || !(washer->thickness > 0.0)) {
+  const std::optional<double> thickness = placedThickness(washerBodies, context);
+  qInfo().noquote() << QStringLiteral("Adaptive washer thickness: %1")
+                           .arg(thickness ? QString::number(*thickness) : QStringLiteral("unmeasured"));
+  if (washerSize.isEmpty() || !thickness) {
     return;
   }
+  FastenerSizeGroup washer;
+  washer.size = washerSize;
+  washer.thickness = *thickness;
 
+  if (washerOccurrence.isEmpty()) {
+    return;
+  }
+  const std::optional<FastenerPose> washerPose = occurrencePose(context, washerOccurrence);
+  if (!washerPose) {
+    return;
+  }
   const QList<FastenerBolt> bolts = existingBolts(context);
-  const std::optional<FastenerLink> link = linkBoltForWasher(*washer, bolts);
+  qInfo().noquote() << QStringLiteral("Adaptive washer candidates: %1").arg(bolts.size());
+  for (const FastenerBolt& bolt : bolts) {
+    qInfo().noquote() << QStringLiteral("Adaptive washer candidate %1: %2, L %3, pose %4, origin %5")
+                             .arg(bolt.occurrence, bolt.size, QString::number(bolt.currentLength),
+                                  bolt.pose.known ? QStringLiteral("known") : QStringLiteral("unknown"),
+                                  QStringLiteral("%1,%2,%3")
+                                      .arg(bolt.pose.origin[0])
+                                      .arg(bolt.pose.origin[1])
+                                      .arg(bolt.pose.origin[2]));
+  }
+  const std::optional<FastenerLink> link = linkBoltForWasher(washer, bolts, *washerPose);
   if (!link) {
     return;
   }
@@ -432,6 +806,9 @@ void linkWasherBolt(const MountPart& part, DocumentHost& host, const CommandCont
   if (host.runModelCommand(command, &result)) {
     qInfo().noquote() << QStringLiteral("Washer %1 linked bolt %2 to row %3")
                          .arg(washerSize, link->occurrence, row);
+    host.showStatus(QObject::tr("Adjusted the coaxial %1 bolt to %2 mm for the washer.")
+                        .arg(washerSize, lengthText),
+                    NoticeLevel::Information);
   }
 }
 
@@ -1927,7 +2304,9 @@ void clearPick(CommandState& state, bool keepCells) {
 
 // One placement (`insert_component`, with `mount` at `at`; without, a
 // drop-in), logged and told; false when the model refused it.
-bool placeOne(MountPart& part, DocumentHost& host, const CommandState& state, const std::optional<QJsonObject>& at) {
+bool placeOne(MountPart& part, DocumentHost& host, const CommandState& state,
+              const std::optional<QJsonObject>& at, QString* placedOccurrence = nullptr,
+              QStringList* placedBodies = nullptr) {
   QJsonObject command = fieldsOf(part, state, at);
   command.insert(QStringLiteral("cmd"), QStringLiteral("insert_component"));
   QJsonObject result;
@@ -1939,12 +2318,18 @@ bool placeOne(MountPart& part, DocumentHost& host, const CommandState& state, co
   for (const QJsonValue& body : result.value(QStringLiteral("bodies")).toArray()) {
     bodies << body.toString();
   }
+  if (placedBodies != nullptr) {
+    *placedBodies = bodies;
+  }
   QStringList frames;
   for (const MountFrameInfo& frame : mountFramesOf(result.value(QStringLiteral("frames")))) {
     frames << QStringLiteral("%1 (%2)").arg(frame.name, frame.kind);
   }
   const QString component = str(result, "name");
   const QString occurrence = str(result, "occurrence");
+  if (placedOccurrence != nullptr) {
+    *placedOccurrence = occurrence;
+  }
   // The options it was placed with (mitcad#2778: the card's).
   if (!part.parameters.isEmpty() || !str(part.library, "config").isEmpty()) {
     qInfo().noquote() << QStringLiteral("Placed component %1 with options %2").arg(component, optionsText(part));
@@ -2011,10 +2396,12 @@ bool placeCells(MountPart& part, DocumentHost& host, CommandState& state, const 
     return false;
   }
   if (chosen.size() == 1) {
-    if (!placeOne(part, host, state, cellAt(base, grid, chosen.front(), active))) {
+    QString occurrence;
+    QStringList bodies;
+    if (!placeOne(part, host, state, cellAt(base, grid, chosen.front(), active), &occurrence, &bodies)) {
       return false;
     }
-    linkWasherBolt(part, host, context);
+    linkWasherBolt(part, host, context, occurrence, bodies);
     clearPick(state, false);
     return true;
   }
@@ -2056,12 +2443,14 @@ bool place(MountPart& part, DocumentHost& host, CommandState& state, const Comma
   }
   // A Shift + click (mitcad#3997) leaves the chosen cells for the next Place.
   const bool once = placesOnce(state);
-  if (!placeOne(part, host, state, at)) {
+  QString occurrence;
+  QStringList bodies;
+  if (!placeOne(part, host, state, at, &occurrence, &bodies)) {
     return false;
   }
   // Adaptive fastener: a washer pushes the same-Size bolt one standard length
   // up. No-op for bolts, nuts and parts with no matching bolt.
-  linkWasherBolt(part, host, context);
+  linkWasherBolt(part, host, context, occurrence, bodies);
   clearPick(state, once);
   return true;
 }
@@ -2083,7 +2472,7 @@ CommandDef mountPartCommand(const std::shared_ptr<MountPart>& part, DocumentHost
           .withPickRule([part](const CommandState& state) { return takesFor(*part, state); },
                         [part](const SelectionItem& item, const CommandState& state) { return takes(*part, item, state); })
           .withOnPick(
-              [part](const SelectionItem& item, CommandState& state, const CommandContext& context) {
+              [part, &host](const SelectionItem& item, CommandState& state, const CommandContext& context) {
                 build::recordPick(kAt, item, state, context);
                 // The way towards the viewer at the click: which end of a
                 // hole the part goes in from.
@@ -2098,15 +2487,38 @@ CommandDef mountPartCommand(const std::shared_ptr<MountPart>& part, DocumentHost
                 // taken out (mitcad#3997).
                 pickCells(*part, item, state, context);
                 // Adaptive fastener: a bolt/stud snaps its Size to the picked
-                // hole. Clearance bore for now (largest d that fits through);
-                // threaded-hole matching follows the model's thread query.
+                // hole and its initial standard length to the measured grip
+                // or engagement depth.
+                const FastenerTable adaptive = fastenerTable(part->table);
+                qInfo().noquote() << QStringLiteral("Adaptive fastener table: ok %1, kind %2, groups %3")
+                                         .arg(adaptive.ok)
+                                         .arg(static_cast<int>(adaptive.kind))
+                                         .arg(adaptive.groups.size());
                 if (isBoltFamily(*part)) {
                   if (const std::optional<HolePick> hole = holePick(item, context)) {
-                    matchBoltToHole(*part, *hole, false);
-                    const BoltMatch match = boltMatch(*part);
-                    if (match.length) {
-                      state.setValue(kLength, *match.length);
-                      state.setExpression(kLength, QStringLiteral("%1 mm").arg(*match.length));
+                    if (!hole->bore) {
+                      return;
+                    }
+                    const std::optional<BoltLengthMatch> match = matchBoltToHole(*part, *hole);
+                    if (!match) {
+                      const double diameter = hole->tapped ? hole->majorDiameter : hole->diameter;
+                      host.showStatus(QObject::tr("No standard bolt matches this %1 mm %2 hole.")
+                                          .arg(QString::number(diameter, 'f', 2),
+                                               hole->tapped ? QObject::tr("tapped") : QObject::tr("clearance")),
+                                      NoticeLevel::Warning);
+                      return;
+                    }
+                    part->library.insert(QStringLiteral("config"), match->row);
+                    state.setValue(kLength, match->length);
+                    state.setExpression(kLength, QStringLiteral("%1 mm").arg(match->length));
+                    if (match->clamped) {
+                      host.showStatus(QObject::tr("The measured depth plus %1 mm exceeds this bolt's longest standard length; %2 uses the longest row.")
+                                          .arg(QString::number(kFastenerMargin), match->row),
+                                      NoticeLevel::Warning);
+                    } else if (match->defaulted) {
+                      host.showStatus(QObject::tr("The grip or hole depth could not be measured; %1 uses its shortest standard length.")
+                                          .arg(match->row),
+                                      NoticeLevel::Warning);
                     }
                   }
                 }
@@ -2169,7 +2581,7 @@ CommandDef mountPartCommand(const std::shared_ptr<MountPart>& part, DocumentHost
             if (items.isEmpty()) {
               return std::nullopt;
             }
-            const std::optional<HolePick> hole = holePick(items.first(), context);
+            const std::optional<HolePick> hole = holePick(items.first(), context, false);
             if (!hole) {
               return std::nullopt;
             }

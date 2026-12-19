@@ -272,6 +272,7 @@ void MainWindow::browseComponents(bool community) {
     chosen.name = choice.partName.isEmpty() ? choice.name : QStringLiteral("%1 %2").arg(choice.name, choice.partName);
     chosen.version = choice.version;
     chosen.license = choice.license;
+    chosen.path = choice.path;
     chosen.link = choice.link;
     chosen.frames = choice.mounts;
     chosen.parameters = choice.parameters;

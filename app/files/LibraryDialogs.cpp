@@ -1780,6 +1780,7 @@ void LibraryBrowser::insert() {
   // Its mount frames at the version shown (mitcad#525), and its table for
   // Place Component's card (mitcad#2778).
   const QJsonObject component = shownComponent(m_shown, choice.component);
+  choice.path = str(component, "path");
   choice.mounts = component.value(QStringLiteral("mounts")).toArray();
   choice.table = component.value(QStringLiteral("configurations")).toObject();
   if (!choice.table.isEmpty()) {

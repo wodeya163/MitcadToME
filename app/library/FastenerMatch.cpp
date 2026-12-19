@@ -7,15 +7,50 @@
 #include <cmath>
 #include <limits>
 
+#include <QRegularExpression>
+
 namespace mitcad {
 namespace {
 
-// A row's option as a constant number in mm (rowOptionText strips the text
-// quotes; constantNumber parses the number and its unit). NaN when absent or
-// not a constant.
+// Runtime library manifests keep each selection row compact as
+// `select: {Size: "M6", Length: "20"}` while a part file also carries the
+// physical `values: {d: "6 mm", L: "20 mm"}`. Size designations still carry
+// the metric nominal diameter, which is all the compact table needs for a
+// bolt; the Length selection is in the library part's millimetres.
+double nominalDiameter(const QString& size) {
+  static const QRegularExpression metric(QStringLiteral(R"(^\s*M\s*(\d+(?:[\.,]\d+)?))"),
+                                         QRegularExpression::CaseInsensitiveOption);
+  const QRegularExpressionMatch metricMatch = metric.match(size);
+  if (metricMatch.hasMatch()) {
+    QString number = metricMatch.captured(1);
+    number.replace(QLatin1Char(','), QLatin1Char('.'));
+    bool ok = false;
+    const double value = number.toDouble(&ok);
+    return ok ? value : std::numeric_limits<double>::quiet_NaN();
+  }
+  static const QRegularExpression fraction(QStringLiteral(R"(^\s*(\d+)\s*/\s*(\d+))"));
+  const QRegularExpressionMatch fractionMatch = fraction.match(size);
+  if (fractionMatch.hasMatch()) {
+    const double divisor = fractionMatch.captured(2).toDouble();
+    return divisor > 0.0 ? fractionMatch.captured(1).toDouble() / divisor * 25.4
+                         : std::numeric_limits<double>::quiet_NaN();
+  }
+  return std::numeric_limits<double>::quiet_NaN();
+}
+
+// A row's option as a constant number in mm. Raw parts carry `d` and `L`;
+// compact library rows carry only the chosen Size and Length, from which the
+// nominal diameter and standard length follow. NaN when neither form gives a
+// number.
 double rowNumber(const QJsonObject& row, const QString& option) {
-  const QString text = rowOptionText(row, option);
+  QString text = rowOptionText(row, option);
+  if (text.isEmpty() && option == QLatin1String("L")) {
+    text = rowOptionText(row, QStringLiteral("Length"));
+  }
   if (text.isEmpty()) {
+    if (option == QLatin1String("d")) {
+      return nominalDiameter(rowOptionText(row, QStringLiteral("Size")));
+    }
     return std::numeric_limits<double>::quiet_NaN();
   }
   return constantNumber(text, QStringLiteral("mm"));
@@ -144,6 +179,28 @@ std::optional<double> standardLengthAtLeast(const FastenerSizeGroup& group, doub
   return std::nullopt;
 }
 
+std::optional<double> fastenerLengthForThickness(const FastenerSizeGroup& group,
+                                                 std::optional<double> thickness,
+                                                 double margin, bool* clamped) {
+  if (clamped != nullptr) {
+    *clamped = false;
+  }
+  if (group.lengths.isEmpty()) {
+    return std::nullopt;
+  }
+  if (!thickness || !std::isfinite(*thickness) || !(*thickness > 0.0)) {
+    return group.lengths.first();
+  }
+  const double need = *thickness + std::max(0.0, margin);
+  if (const std::optional<double> length = standardLengthAtLeast(group, need)) {
+    return length;
+  }
+  if (clamped != nullptr) {
+    *clamped = true;
+  }
+  return group.lengths.last();
+}
+
 std::optional<double> nearestStandardLength(const FastenerSizeGroup& group, double target) {
   if (group.lengths.isEmpty()) {
     return std::nullopt;
@@ -176,27 +233,68 @@ std::optional<double> lengthOfRow(const FastenerSizeGroup& group, const QString&
 }
 
 std::optional<FastenerLink> linkBoltForWasher(const FastenerSizeGroup& washer,
-                                              const QList<FastenerBolt>& bolts) {
-  if (washer.size.isEmpty() || !(washer.thickness > 0.0)) {
+                                              const QList<FastenerBolt>& bolts,
+                                              const FastenerPose& washerPose) {
+  if (washer.size.isEmpty() || !(washer.thickness > 0.0) || !washerPose.known) {
     return std::nullopt;
   }
+  const auto dot = [](const std::array<double, 3>& a, const std::array<double, 3>& b) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  };
+  const auto unit = [](std::array<double, 3> axis) {
+    const double length = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+    if (length > 1e-12) {
+      for (double& value : axis) {
+        value /= length;
+      }
+    }
+    return axis;
+  };
+  const std::array<double, 3> washerAxis = unit(washerPose.axis);
+  constexpr double kParallel = 1.0 - 1e-6;
+  constexpr double kCoaxialDistance = 0.1; // mm
+
+  const FastenerBolt* nearest = nullptr;
+  double nearestDistance = std::numeric_limits<double>::infinity();
   for (const FastenerBolt& bolt : bolts) {
-    if (bolt.size != washer.size) {
+    if (bolt.size != washer.size || !bolt.pose.known) {
       continue;
     }
     if (!(bolt.currentLength > 0.0) || bolt.lengths.isEmpty()) {
       continue;
     }
-    const FastenerSizeGroup lengths{washer.size, 0.0, 0.0, 0.0, bolt.lengths, {}};
-    const double need = bolt.currentLength + washer.thickness;
-    const std::optional<double> target = standardLengthAtLeast(lengths, need);
-    // Already long enough (or only the same row): leave this bolt alone.
-    if (!target || *target <= bolt.currentLength + 1e-9) {
+    const std::array<double, 3> boltAxis = unit(bolt.pose.axis);
+    if (std::abs(dot(washerAxis, boltAxis)) < kParallel) {
       continue;
     }
-    return FastenerLink{bolt.occurrence, *target};
+    const std::array<double, 3> delta{bolt.pose.origin[0] - washerPose.origin[0],
+                                      bolt.pose.origin[1] - washerPose.origin[1],
+                                      bolt.pose.origin[2] - washerPose.origin[2]};
+    const double along = dot(delta, washerAxis);
+    const std::array<double, 3> radial{delta[0] - washerAxis[0] * along,
+                                       delta[1] - washerAxis[1] * along,
+                                       delta[2] - washerAxis[2] * along};
+    const double lateral = std::sqrt(dot(radial, radial));
+    if (lateral > kCoaxialDistance) {
+      continue;
+    }
+    const double distance = lateral * 1000.0 + std::abs(along);
+    if (distance < nearestDistance) {
+      nearest = &bolt;
+      nearestDistance = distance;
+    }
   }
-  return std::nullopt;
+  if (nearest == nullptr) {
+    return std::nullopt;
+  }
+  const FastenerSizeGroup lengths{washer.size, 0.0, 0.0, 0.0, nearest->lengths, {}};
+  const double need = nearest->currentLength + washer.thickness;
+  const std::optional<double> target = standardLengthAtLeast(lengths, need);
+  // Already long enough (or only the same row): leave the nearest bolt alone.
+  if (!target || *target <= nearest->currentLength + 1e-9) {
+    return std::nullopt;
+  }
+  return FastenerLink{nearest->occurrence, *target};
 }
 
 } // namespace mitcad

@@ -29,6 +29,10 @@ struct MountPart {
   QString name;
   QString version; // "v1.0.0 (3f9a2c1)"
   QString license;
+  // The component's path in its library ("washers/gb95.mitcad"): compact
+  // library tables do not repeat the physical fields, so this also carries
+  // the fastener family.
+  QString path;
   bool link = true;
   // The manifest's `mounts` of the component.
   QJsonArray frames;

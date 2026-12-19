@@ -73,6 +73,21 @@ const char* kWasherTable = R"({
   ]
 })";
 
+// The compact form the library browser shows for the same kinds of parts: a
+// closed selection row with `select` text and no physical d/L/h values.
+const char* kCompactBoltTable = R"({
+  "options": ["Size", "Length"],
+  "closed": true,
+  "rows": [
+    {"name": "M3x8", "select": {"Size": "M3", "Length": "8"}},
+    {"name": "M3x12", "select": {"Size": "M3", "Length": "12"}},
+    {"name": "M6x12", "select": {"Size": "M6", "Length": "12"}},
+    {"name": "M6x16", "select": {"Size": "M6", "Length": "16"}},
+    {"name": "M6x20", "select": {"Size": "M6", "Length": "20"}},
+    {"name": "M6x30", "select": {"Size": "M6", "Length": "30"}}
+  ]
+})";
+
 const FastenerSizeGroup* groupNamed(const FastenerTable& table, const QString& size) {
   for (const FastenerSizeGroup& group : table.groups) {
     if (group.size == size) {
@@ -97,6 +112,20 @@ void parseTests() {
 
   const FastenerSizeGroup* m3 = groupNamed(table, QStringLiteral("M3"));
   CHECK(m3 != nullptr && m3->lengths == (QList<double>{8.0, 10.0}));
+
+  // Place Component reads the compact library table, not the raw part file:
+  // its Size text supplies d and its Length selection supplies L.
+  const FastenerTable compact = fastenerTable(parse(kCompactBoltTable));
+  CHECK(compact.ok);
+  CHECK(compact.kind == FastenerKind::Bolt);
+  const FastenerSizeGroup* compactM6 = groupNamed(compact, QStringLiteral("M6"));
+  CHECK(compactM6 != nullptr);
+  CHECK(compactM6 != nullptr && compactM6->diameter == 6.0);
+  CHECK(compactM6 != nullptr && compactM6->lengths == (QList<double>{12.0, 16.0, 20.0, 30.0}));
+  CHECK(compactM6 != nullptr && fastenerRowName(*compactM6, 20.0) == QStringLiteral("M6x20"));
+  CHECK(matchFastenerSize(compact, 6.6, false) == compactM6);
+  CHECK(compactM6 != nullptr &&
+        fastenerLengthForThickness(*compactM6, 17.5, 2.0).value_or(-1.0) == 20.0);
 }
 
 void sizeMatchTests() {
@@ -153,6 +182,17 @@ void lengthTests() {
 
   const FastenerSizeGroup* m3 = groupNamed(table, QStringLiteral("M3"));
   CHECK(nearestStandardLength(*m3, 9.0).value_or(-1.0) == 10.0);
+
+  // Initial length from grip/hole depth plus the end margin. 17.5 + 2 = 19.5
+  // chooses M6x20; no measurement retains the shortest row; a need past the
+  // table clamps to its longest row and reports why.
+  CHECK(fastenerLengthForThickness(*m6, 17.5, 2.0).value_or(-1.0) == 20.0);
+  CHECK(fastenerLengthForThickness(*m6, std::nullopt, 2.0).value_or(-1.0) == 12.0);
+  bool clamped = false;
+  CHECK(fastenerLengthForThickness(*m6, 50.0, 2.0, &clamped).value_or(-1.0) == 30.0);
+  CHECK(clamped);
+  CHECK(fastenerLengthForThickness(*m6, 18.0, 2.0, &clamped).value_or(-1.0) == 20.0);
+  CHECK(!clamped);
 }
 
 void linkTests() {
@@ -161,27 +201,73 @@ void linkTests() {
   washer.size = QStringLiteral("M6");
   washer.bore = 6.1;
   washer.thickness = 1.6;
+  const FastenerPose washerPose{{{10.0, 10.0, 0.0}}, {{0.0, 0.0, 1.0}}, true};
 
   // Same-Size bolt, 12 mm now; needs >= 13.6 -> first longer row 16.
   const QList<FastenerBolt> sameSize{
-      {QStringLiteral("O3"), QStringLiteral("M6"), 12.0, {12.0, 16.0, 20.0, 25.0}}};
-  const std::optional<FastenerLink> link = linkBoltForWasher(washer, sameSize);
+      {QStringLiteral("O3"), QStringLiteral("M6"), 12.0, {12.0, 16.0, 20.0, 25.0},
+       {{10.0, 10.0, 0.0}, {0.0, 0.0, 1.0}, true}}};
+  const std::optional<FastenerLink> link = linkBoltForWasher(washer, sameSize, washerPose);
   CHECK(link.has_value());
   CHECK(link->occurrence == QStringLiteral("O3"));
   CHECK(link->targetLength == 16.0);
 
   // A different Size does not match.
   const QList<FastenerBolt> otherSize{
-      {QStringLiteral("O9"), QStringLiteral("M8"), 16.0, {16.0, 20.0}}};
-  CHECK(!linkBoltForWasher(washer, otherSize).has_value());
+      {QStringLiteral("O9"), QStringLiteral("M8"), 16.0, {16.0, 20.0},
+       {{10.0, 10.0, 0.0}, {0.0, 0.0, 1.0}, true}}};
+  CHECK(!linkBoltForWasher(washer, otherSize, washerPose).has_value());
 
   // A bolt already at the longest offered row is left alone.
   const QList<FastenerBolt> longest{
-      {QStringLiteral("O3"), QStringLiteral("M6"), 25.0, {12.0, 16.0, 20.0, 25.0}}};
-  CHECK(!linkBoltForWasher(washer, longest).has_value());
+      {QStringLiteral("O3"), QStringLiteral("M6"), 25.0, {12.0, 16.0, 20.0, 25.0},
+       {{10.0, 10.0, 0.0}, {0.0, 0.0, 1.0}, true}}};
+  CHECK(!linkBoltForWasher(washer, longest, washerPose).has_value());
 
   // No candidates.
-  CHECK(!linkBoltForWasher(washer, {}).has_value());
+  CHECK(!linkBoltForWasher(washer, {}, washerPose).has_value());
+
+  // An unrelated M6 bolt in the same document is not touched. The coaxial one
+  // later in the list is the only candidate.
+  const QList<FastenerBolt> mixed{
+      {QStringLiteral("O1"), QStringLiteral("M6"), 12.0, {12.0, 16.0, 20.0},
+       {{100.0, 10.0, 0.0}, {0.0, 0.0, 1.0}, true}},
+      {QStringLiteral("O2"), QStringLiteral("M6"), 12.0, {12.0, 16.0, 20.0},
+       {{10.0, 10.0, 5.0}, {0.0, 0.0, 1.0}, true}}};
+  const std::optional<FastenerLink> coaxial = linkBoltForWasher(washer, mixed, washerPose);
+  CHECK(coaxial.has_value());
+  CHECK(coaxial->occurrence == QStringLiteral("O2"));
+  CHECK(coaxial->targetLength == 16.0);
+
+  // Of two coaxial bolts, the one nearest the washer along the axis wins, even
+  // when it comes later in the document. A tilted bolt at the same point is not
+  // coaxial.
+  const QList<FastenerBolt> nearby{
+      {QStringLiteral("far"), QStringLiteral("M6"), 12.0, {12.0, 16.0, 20.0},
+       {{10.0, 10.0, 50.0}, {0.0, 0.0, 1.0}, true}},
+      {QStringLiteral("near"), QStringLiteral("M6"), 12.0, {12.0, 16.0, 20.0},
+       {{10.0, 10.0, 2.0}, {0.0, 0.0, 1.0}, true}},
+      {QStringLiteral("tilted"), QStringLiteral("M6"), 12.0, {12.0, 16.0, 20.0},
+       {{10.0, 10.0, 0.0}, {0.1, 0.0, 0.995}, true}}};
+  const std::optional<FastenerLink> closest = linkBoltForWasher(washer, nearby, washerPose);
+  CHECK(closest.has_value());
+  CHECK(closest->occurrence == QStringLiteral("near"));
+  CHECK(closest->targetLength == 16.0);
+
+  // A parallel axis 0.5 mm off the washer is not the same hole.
+  const QList<FastenerBolt> offAxis{
+      {QStringLiteral("off"), QStringLiteral("M6"), 12.0, {12.0, 16.0, 20.0},
+       {{10.5, 10.0, 0.0}, {0.0, 0.0, 1.0}, true}}};
+  CHECK(!linkBoltForWasher(washer, offAxis, washerPose).has_value());
+
+  // The nearest coaxial bolt already long enough is left alone; the farther
+  // short bolt must not be changed instead.
+  const QList<FastenerBolt> nearestLong{
+      {QStringLiteral("far-short"), QStringLiteral("M6"), 12.0, {12.0, 16.0, 20.0},
+       {{10.0, 10.0, 50.0}, {0.0, 0.0, 1.0}, true}},
+      {QStringLiteral("near-long"), QStringLiteral("M6"), 20.0, {12.0, 16.0, 20.0},
+       {{10.0, 10.0, 0.0}, {0.0, 0.0, 1.0}, true}}};
+  CHECK(!linkBoltForWasher(washer, nearestLong, washerPose).has_value());
 }
 
 } // namespace
