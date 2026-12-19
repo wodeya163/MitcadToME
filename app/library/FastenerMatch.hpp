@@ -101,6 +101,9 @@ struct FastenerBolt {
   double currentLength = 0.0;
   QList<double> lengths;
   FastenerPose pose;
+  // Its component uid in the design (update_library_parts changes the
+  // component's library row).
+  QString component;
 };
 
 // The chosen bolt and its new standard length when a washer should push the
@@ -108,6 +111,8 @@ struct FastenerBolt {
 struct FastenerLink {
   QString occurrence;
   double targetLength = 0.0;
+  // The design component whose library row is switched.
+  QString component;
 };
 
 // Match a placed washer to the nearest existing bolt of the same Size whose

@@ -206,11 +206,12 @@ void linkTests() {
   // Same-Size bolt, 12 mm now; needs >= 13.6 -> first longer row 16.
   const QList<FastenerBolt> sameSize{
       {QStringLiteral("O3"), QStringLiteral("M6"), 12.0, {12.0, 16.0, 20.0, 25.0},
-       {{10.0, 10.0, 0.0}, {0.0, 0.0, 1.0}, true}}};
+       {{10.0, 10.0, 0.0}, {0.0, 0.0, 1.0}, true}, QStringLiteral("C3")}};
   const std::optional<FastenerLink> link = linkBoltForWasher(washer, sameSize, washerPose);
   CHECK(link.has_value());
   CHECK(link->occurrence == QStringLiteral("O3"));
   CHECK(link->targetLength == 16.0);
+  CHECK(link->component == QStringLiteral("C3"));
 
   // A different Size does not match.
   const QList<FastenerBolt> otherSize{

@@ -656,15 +656,17 @@ QList<FastenerBolt> existingBolts(const CommandContext& context) {
     return {};
   }
 
-  QHash<QString, QString> linkOf;
+  struct ExistingComponent {
+    QString link;
+    QJsonObject library;
+  };
+  QHash<QString, ExistingComponent> componentOf;
   for (const QJsonValue& value : comps.value(QStringLiteral("components")).toArray()) {
     const QJsonObject component = value.toObject();
-    linkOf.insert(str(component, "uid"), str(component, "link"));
+    componentOf.insert(str(component, "uid"),
+                       ExistingComponent{str(component, "link"),
+                                         component.value(QStringLiteral("library")).toObject()});
   }
-  qInfo().noquote() << QStringLiteral("Adaptive washer occurrences: %1 components, %2 links")
-                           .arg(comps.value(QStringLiteral("components")).toArray().size())
-                           .arg(linkOf.size());
-
   QList<FastenerBolt> bolts;
   std::function<void(const QJsonArray&, const QString&)> walk = [&](const QJsonArray& level,
                                                                     const QString& parent) {
@@ -673,24 +675,42 @@ QList<FastenerBolt> existingBolts(const CommandContext& context) {
       const QString path = parent.isEmpty() ? str(node, "uid")
                                             : parent + QLatin1Char('/') + str(node, "uid");
       const QString component = str(node, "component");
-      qInfo().noquote() << QStringLiteral("Adaptive washer occurrence %1: component %2, link %3, family %4")
-                               .arg(path, component, linkOf.value(component))
-                               .arg(static_cast<int>(linkFamilyOf(linkOf.value(component))));
-      if (linkFamilyOf(linkOf.value(component)) == FastenerKind::Bolt) {
+      const ExistingComponent existing = componentOf.value(component);
+      if (linkFamilyOf(existing.link) == FastenerKind::Bolt) {
         QJsonObject configure;
         try {
           configure = context.queryObject({{QStringLiteral("query"), QStringLiteral("configure")},
                                            {QStringLiteral("component"), component}});
         } catch (const std::exception&) {
-          qInfo().noquote() << QStringLiteral("Adaptive washer configure failed for %1").arg(component);
           configure = QJsonObject();
         }
-        const OptionsAnswer answer = optionsAnswer(configure);
-        qInfo().noquote() << QStringLiteral("Adaptive washer configure %1: options %2")
-                                 .arg(component)
-                                 .arg(answer.options.size());
+        OptionsAnswer answer = optionsAnswer(configure);
+        // Library parts inserted through Place Component are kept as library
+        // instances, not as a design's configurable component. Query the
+        // actual library definition to read the complete Size/Length choices.
+        if (answer.options.isEmpty()) {
+          const QJsonObject library = existing.library;
+          QJsonObject libraryInput{
+              {QStringLiteral("id"), str(library, "library")},
+              {QStringLiteral("component"), str(library, "component")},
+              {QStringLiteral("url"), str(library, "url")},
+              {QStringLiteral("rev"), str(library, "rev")},
+          };
+          const QString config = str(library, "config");
+          if (!config.isEmpty()) {
+            libraryInput.insert(QStringLiteral("config"), config);
+          }
+          try {
+            configure = context.queryObject(
+                {{QStringLiteral("query"), QStringLiteral("configure")}, {QStringLiteral("library"), libraryInput}});
+            answer = optionsAnswer(configure);
+          } catch (const std::exception&) {
+            answer = OptionsAnswer();
+          }
+        }
         FastenerBolt bolt;
         bolt.occurrence = path;
+        bolt.component = component;
         bolt.pose = poseOfWorld(node.value(QStringLiteral("world")).toArray());
         if (const PartOption* size = answer.option(QStringLiteral("Size"))) {
           bolt.size = size->valueText;
@@ -708,6 +728,19 @@ QList<FastenerBolt> existingBolts(const CommandContext& context) {
             if (std::isfinite(candidate)) {
               bolt.lengths.append(candidate);
             }
+          }
+        }
+        // The instance's selected row is authoritative when the library
+        // query returned the source default rather than the placed variant.
+        const QString row = str(existing.library, "config");
+        if (!row.isEmpty()) {
+          const QString configuredSize = row.section(QLatin1Char('x'), 0, 0);
+          if (!configuredSize.isEmpty()) {
+            bolt.size = configuredSize;
+          }
+          const double configuredLength = constantNumber(row.section(QLatin1Char('x'), 1), QStringLiteral("mm"));
+          if (std::isfinite(configuredLength) && configuredLength > 0.0) {
+            bolt.currentLength = configuredLength;
           }
         }
         if (!bolt.size.isEmpty()) {
@@ -753,17 +786,11 @@ void linkWasherBolt(const MountPart& part, DocumentHost& host, const CommandCont
                     const QString& washerOccurrence, const QStringList& washerBodies) {
   const FastenerTable table = fastenerTable(part.table);
   const FastenerKind family = !part.path.isEmpty() ? linkFamilyOf(part.path) : table.kind;
-  qInfo().noquote() << QStringLiteral("Adaptive washer: path %1, family %2, size %3, bodies %4")
-                           .arg(part.path)
-                           .arg(static_cast<int>(family))
-                           .arg(str(part.library, "config"), washerBodies.join(QStringLiteral(", ")));
   if (family != FastenerKind::Washer) {
     return;
   }
   const QString washerSize = str(part.library, "config");
   const std::optional<double> thickness = placedThickness(washerBodies, context);
-  qInfo().noquote() << QStringLiteral("Adaptive washer thickness: %1")
-                           .arg(thickness ? QString::number(*thickness) : QStringLiteral("unmeasured"));
   if (washerSize.isEmpty() || !thickness) {
     return;
   }
@@ -779,16 +806,6 @@ void linkWasherBolt(const MountPart& part, DocumentHost& host, const CommandCont
     return;
   }
   const QList<FastenerBolt> bolts = existingBolts(context);
-  qInfo().noquote() << QStringLiteral("Adaptive washer candidates: %1").arg(bolts.size());
-  for (const FastenerBolt& bolt : bolts) {
-    qInfo().noquote() << QStringLiteral("Adaptive washer candidate %1: %2, L %3, pose %4, origin %5")
-                             .arg(bolt.occurrence, bolt.size, QString::number(bolt.currentLength),
-                                  bolt.pose.known ? QStringLiteral("known") : QStringLiteral("unknown"),
-                                  QStringLiteral("%1,%2,%3")
-                                      .arg(bolt.pose.origin[0])
-                                      .arg(bolt.pose.origin[1])
-                                      .arg(bolt.pose.origin[2]));
-  }
   const std::optional<FastenerLink> link = linkBoltForWasher(washer, bolts, *washerPose);
   if (!link) {
     return;
@@ -799,9 +816,12 @@ void linkWasherBolt(const MountPart& part, DocumentHost& host, const CommandCont
                                  ? QString::number(qRound(target))
                                  : QString::number(target, 'g', 4);
   const QString row = QStringLiteral("%1x%2").arg(washerSize, lengthText);
-  QJsonObject command{{QStringLiteral("cmd"), QStringLiteral("set_component_parameters")},
-                      {QStringLiteral("occurrence"), link->occurrence},
-                      {QStringLiteral("config"), row}};
+  QJsonObject command{
+      {QStringLiteral("cmd"), QStringLiteral("update_library_parts")},
+      {QStringLiteral("changes"),
+       QJsonArray{QJsonObject{{QStringLiteral("component"), link->component},
+                              {QStringLiteral("config"), row}}}},
+  };
   QJsonObject result;
   if (host.runModelCommand(command, &result)) {
     qInfo().noquote() << QStringLiteral("Washer %1 linked bolt %2 to row %3")
@@ -809,6 +829,9 @@ void linkWasherBolt(const MountPart& part, DocumentHost& host, const CommandCont
     host.showStatus(QObject::tr("Adjusted the coaxial %1 bolt to %2 mm for the washer.")
                         .arg(washerSize, lengthText),
                     NoticeLevel::Information);
+  } else {
+    qInfo().noquote() << QStringLiteral("Adaptive washer linked row failed: %1 %2")
+                             .arg(row, compactJson(result));
   }
 }
 
@@ -2489,11 +2512,6 @@ CommandDef mountPartCommand(const std::shared_ptr<MountPart>& part, DocumentHost
                 // Adaptive fastener: a bolt/stud snaps its Size to the picked
                 // hole and its initial standard length to the measured grip
                 // or engagement depth.
-                const FastenerTable adaptive = fastenerTable(part->table);
-                qInfo().noquote() << QStringLiteral("Adaptive fastener table: ok %1, kind %2, groups %3")
-                                         .arg(adaptive.ok)
-                                         .arg(static_cast<int>(adaptive.kind))
-                                         .arg(adaptive.groups.size());
                 if (isBoltFamily(*part)) {
                   if (const std::optional<HolePick> hole = holePick(item, context)) {
                     if (!hole->bore) {

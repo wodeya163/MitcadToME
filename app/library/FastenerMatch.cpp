@@ -294,7 +294,7 @@ std::optional<FastenerLink> linkBoltForWasher(const FastenerSizeGroup& washer,
   if (!target || *target <= nearest->currentLength + 1e-9) {
     return std::nullopt;
   }
-  return FastenerLink{nearest->occurrence, *target};
+  return FastenerLink{nearest->occurrence, *target, nearest->component};
 }
 
 } // namespace mitcad
