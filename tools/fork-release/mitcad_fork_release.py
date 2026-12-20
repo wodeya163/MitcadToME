@@ -267,24 +267,26 @@ def upload_release(repo: str, tag: str, manifest_path: str, assets: list,
     token = _github_token()
     if not token:
         raise SystemExit("no GitHub token: set MITCAD_GITHUB_TOKEN or sign in to git credential")
-    # Reuse an existing release for the tag, else create one.
+    # Published releases are immutable. A retry must use the same draft: an
+    # existing release or asset is never overwritten.
     rel = None
     try:
         st, rel = _api("GET", f"https://api.github.com/repos/{repo}/releases/tags/{tag}", token)
     except urllib.error.HTTPError as exc:
         if exc.code != 404:
             raise
-    if rel is None:
-        st, rel = _api("POST", f"https://api.github.com/repos/{repo}/releases", token,
-                       body={"tag_name": tag, "name": tag, "target_commitish": "main",
-                             "prerelease": prerelease, "body": "MitcadToME fork release."})
+    if rel is not None:
+        raise SystemExit(f"release {tag} already exists; increment the patch version")
+    st, rel = _api("POST", f"https://api.github.com/repos/{repo}/releases", token,
+                   body={"tag_name": tag, "name": tag, "target_commitish": "main",
+                         "draft": True, "prerelease": prerelease,
+                         "body": "MitcadToME fork release."})
     release_id = rel["id"]
     existing = {a["name"]: a["url"] for a in rel.get("assets", [])}
 
     def push(local: str, name: str):
         if name in existing:
-            print(f"asset already present: {name}")
-            return
+            raise SystemExit(f"asset {name} already exists in {tag}; assets are immutable")
         enc = urllib.parse.quote(name)
         url = f"https://uploads.github.com/repos/{repo}/releases/{release_id}/assets?name={enc}"
         with open(local, "rb") as f:
@@ -296,6 +298,8 @@ def upload_release(repo: str, tag: str, manifest_path: str, assets: list,
     push(manifest_path, "update-manifest.json")
     for local, name in assets:
         push(local, name)
+    _api("PATCH", f"https://api.github.com/repos/{repo}/releases/{release_id}", token,
+         body={"draft": False, "make_latest": "true"})
     print(f"release page: https://github.com/{repo}/releases/tag/{tag}")
 
 

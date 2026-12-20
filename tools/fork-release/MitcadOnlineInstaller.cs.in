@@ -1,0 +1,194 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+
+internal static class MitcadOnlineInstaller
+{
+    private sealed class Part
+    {
+        public readonly string Name;
+        public readonly long Size;
+        public readonly string Sha256;
+
+        public Part(string name, long size, string sha256)
+        {
+            Name = name;
+            Size = size;
+            Sha256 = sha256;
+        }
+    }
+
+    private const string Version = "@@VERSION@@";
+    private const string BaseUrl = "https://github.com/wodeya163/MitcadToME/releases/download/v@@VERSION@@/";
+    private const string FullHash = "@@FULL_HASH@@";
+    private const long FullSize = @@FULL_SIZE@@L;
+    private static readonly Part[] Parts = new Part[]
+    {
+@@PARTS@@
+    };
+
+    public static int Main(string[] args)
+    {
+        try
+        {
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            string folder = Path.Combine(Path.GetTempPath(), "MitcadToME-" + Version + "-download");
+            Directory.CreateDirectory(folder);
+            string installer = Path.Combine(folder, "mitcad-" + Version + "-windows-x64-offline.exe");
+            Console.WriteLine("MitCad " + Version + " online installer");
+            Console.WriteLine("Downloading verified parts to " + folder);
+            for (int round = 1; round <= 2; round++)
+            {
+                bool complete = true;
+                foreach (Part part in Parts)
+                {
+                    if (!DownloadPart(part, Path.Combine(folder, part.Name), round))
+                    {
+                        complete = false;
+                        break;
+                    }
+                }
+                if (!complete)
+                {
+                    continue;
+                }
+                Console.WriteLine("Assembling installer...");
+                using (FileStream output = new FileStream(installer, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    foreach (Part part in Parts)
+                    {
+                        using (FileStream input = File.OpenRead(Path.Combine(folder, part.Name)))
+                        {
+                            input.CopyTo(output);
+                        }
+                    }
+                }
+                if (new FileInfo(installer).Length == FullSize && Sha256(installer) == FullHash)
+                {
+                    Console.WriteLine("Checksum verified. Starting MitCad installer...");
+                    ProcessStartInfo start = new ProcessStartInfo(installer, JoinArguments(args));
+                    start.UseShellExecute = true;
+                    using (Process process = Process.Start(start))
+                    {
+                        if (process == null)
+                        {
+                            Console.Error.WriteLine("Could not start the MitCad installer.");
+                            return 1;
+                        }
+                        Console.WriteLine("Waiting for the MitCad installer to finish...");
+                        process.WaitForExit();
+                        Console.WriteLine("MitCad installer finished with exit code " + process.ExitCode + ".");
+                        return process.ExitCode;
+                    }
+                }
+                Console.Error.WriteLine("Assembled installer failed verification; retrying.");
+                File.Delete(installer);
+            }
+            Console.Error.WriteLine("Download failed after retries.");
+            return 1;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine("MitCad installer failed: " + error.Message);
+            return 1;
+        }
+    }
+
+    private static bool DownloadPart(Part part, string path, int round)
+    {
+        for (int attempt = 1; attempt <= 6; attempt++)
+        {
+            try
+            {
+                long present = File.Exists(path) ? new FileInfo(path).Length : 0;
+                if (present > part.Size)
+                {
+                    File.Delete(path);
+                    present = 0;
+                }
+                if (present == 0 && round > 1 && File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+                if (present < part.Size)
+                {
+                    HttpWebRequest request = (HttpWebRequest)WebRequest.Create(BaseUrl + Uri.EscapeDataString(part.Name));
+                    request.UserAgent = "MitcadToME-" + Version + "-bootstrap";
+                    request.Timeout = 30000;
+                    request.ReadWriteTimeout = 300000;
+                    request.AllowAutoRedirect = true;
+                    if (present > 0)
+                    {
+                        request.AddRange(present);
+                    }
+                    using (WebResponse response = request.GetResponse())
+                    using (Stream input = response.GetResponseStream())
+                    using (FileStream output = new FileStream(path, present > 0 ? FileMode.Append : FileMode.Create,
+                                                               FileAccess.Write, FileShare.None))
+                    {
+                        byte[] buffer = new byte[1048576];
+                        int count;
+                        while ((count = input.Read(buffer, 0, buffer.Length)) > 0)
+                        {
+                            output.Write(buffer, 0, count);
+                        }
+                    }
+                }
+                if (new FileInfo(path).Length == part.Size && Sha256(path) == part.Sha256)
+                {
+                    Console.WriteLine("verified " + part.Name);
+                    return true;
+                }
+                Console.Error.WriteLine("part verification failed: " + part.Name);
+                File.Delete(path);
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine("part " + part.Name + " attempt " + attempt + ": " + error.Message);
+                Thread.Sleep(2000);
+            }
+        }
+        return false;
+    }
+
+    private static string Sha256(string path)
+    {
+        using (SHA256 hash = SHA256.Create())
+        using (FileStream input = File.OpenRead(path))
+        {
+            byte[] bytes = hash.ComputeHash(input);
+            StringBuilder text = new StringBuilder(bytes.Length * 2);
+            foreach (byte value in bytes)
+            {
+                text.Append(value.ToString("x2"));
+            }
+            return text.ToString();
+        }
+    }
+
+    private static string JoinArguments(string[] args)
+    {
+        StringBuilder text = new StringBuilder();
+        foreach (string argument in args)
+        {
+            if (text.Length > 0)
+            {
+                text.Append(' ');
+            }
+            if (argument.StartsWith("/D=", StringComparison.OrdinalIgnoreCase) ||
+                (argument.Length > 0 && argument.IndexOfAny(new char[] { ' ', '\t', '"' }) < 0))
+            {
+                text.Append(argument);
+            }
+            else
+            {
+                text.Append('"').Append(argument.Replace("\"", "\\\"")).Append('"');
+            }
+        }
+        return text.ToString();
+    }
+}

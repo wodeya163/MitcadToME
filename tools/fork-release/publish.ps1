@@ -44,10 +44,26 @@ param(
 
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$repoRoot = Resolve-Path (Join-Path $here "..\..")
 
 if (-not (Test-Path -LiteralPath $Installer)) { throw "Installer not found: $Installer" }
 if (-not (Test-Path -LiteralPath $KeyFile))  { throw "Release key not found: $KeyFile" }
 if (-not $AssetName) { $AssetName = "mitcad-$Version-windows-x64.exe" }
+
+# A version and its published assets are immutable. Refuse to repackage an
+# existing version instead of silently leaving or replacing an asset.
+$cmake = Get-Content -LiteralPath (Join-Path $repoRoot "CMakeLists.txt") -Raw
+$declared = [regex]::Match($cmake, '(?s)project\s*\(\s*Mitcad\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)')
+if (-not $declared.Success -or $declared.Groups[1].Value -ne $Version) {
+    throw "CMakeLists.txt version does not match $Version; bump the source version first"
+}
+& git ls-remote --exit-code --tags "https://github.com/$Repo.git" "refs/tags/v$Version" *> $null
+if ($LASTEXITCODE -eq 0) {
+    throw "tag v$Version already exists; releases are immutable, increment the patch version"
+}
+if ($LASTEXITCODE -ne 2) {
+    throw "could not verify that tag v$Version is unused (git exit $LASTEXITCODE)"
+}
 
 $env:MITCAD_RELEASE_KEY_FILE = (Resolve-Path -LiteralPath $KeyFile).Path
 $tag = "v$Version"
