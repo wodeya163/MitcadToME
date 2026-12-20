@@ -4,6 +4,7 @@
 // clearance hole, the standard length that meets a needed length, the nearest
 // standard length to a target, and the row name written back.
 #include "UnitTests.hpp"
+#include "library/BoltConnectionGenerator.hpp"
 #include "library/FastenerMatch.hpp"
 
 #include <cmath>
@@ -271,6 +272,71 @@ void linkTests() {
   CHECK(!linkBoltForWasher(washer, nearestLong, washerPose).has_value());
 }
 
+void boltConnectionTests() {
+  using namespace mitcad::generator;
+  const QJsonObject holeSizes = parse(R"({
+    "sizes": [{
+      "size": "M6",
+      "clearance": {"fine": 6.4, "normal": 6.6, "coarse": 7.0},
+      "counterbore": {"diameter": 11, "depth": 6.4},
+      "countersink": {"diameter": 13.44, "angle": 90},
+      "nut": {"across_flats": 10, "height": 5.2},
+      "thread_bore": 5
+    }]
+  })");
+  BoltConnectionRequest request;
+  request.bolts = fastenerTable(parse(kBoltTable));
+  request.size = QStringLiteral("M6");
+  request.grip = 15.0;
+  request.holeSizes = holeSizes;
+  request.boltName = QStringLiteral("ISO 4762 socket head cap screw");
+  request.withNut = true;
+  request.withWasher = true;
+  request.washerThickness = 1.6;
+  request.protrusion = 2.0;
+  const BoltConnectionPlan socket = planBoltConnection(request);
+  CHECK(socket.ok);
+  CHECK(socket.holeDiameter == 6.6);
+  CHECK(socket.holeKind.value(QStringLiteral("type")).toString() == QStringLiteral("counterbore"));
+  CHECK(socket.holeKind.value(QStringLiteral("diameter")).toDouble() == 11.0);
+  CHECK(socket.holeKind.value(QStringLiteral("depth")).toDouble() == 6.4);
+  CHECK(socket.nutHeight == 5.2);
+  CHECK(std::abs(socket.requiredLength - 23.8) < 1e-9);
+  CHECK(socket.boltLength == 30.0);
+  CHECK(socket.row == QStringLiteral("M6x30"));
+
+  request.head = HeadSeat::Plain;
+  request.withNut = true;
+  request.withWasher = false;
+  request.fit = QStringLiteral("fine");
+  const BoltConnectionPlan fine = planBoltConnection(request);
+  CHECK(fine.ok && fine.holeDiameter == 6.4 && fine.fit == QStringLiteral("fine"));
+  CHECK(fine.boltLength == 30.0);
+
+  BoltConnectionRequest tapped = request;
+  tapped.holeMode = HoleMode::Tapped;
+  tapped.withNut = false;
+  tapped.withWasher = false;
+  tapped.grip = 12.0;
+  const BoltConnectionPlan thread = planBoltConnection(tapped);
+  CHECK(thread.ok);
+  CHECK(thread.threadDesignation == QStringLiteral("M6x1"));
+  CHECK(thread.drillDiameter == 5.0);
+  CHECK(thread.requiredLength == 14.0);
+  CHECK(thread.boltLength == 20.0);
+
+  BoltConnectionRequest tooLong = request;
+  tooLong.grip = 100.0;
+  const BoltConnectionPlan clamped = planBoltConnection(tooLong);
+  CHECK(clamped.ok && clamped.lengthClamped);
+  CHECK(clamped.boltLength == 30.0);
+  CHECK(!clamped.warnings.isEmpty());
+
+  BoltConnectionRequest missing = request;
+  missing.size = QStringLiteral("M10");
+  CHECK(!planBoltConnection(missing).ok);
+}
+
 } // namespace
 
 int fastenerMatchTests() {
@@ -279,6 +345,7 @@ int fastenerMatchTests() {
   kindTests();
   lengthTests();
   linkTests();
+  boltConnectionTests();
   return failures;
 }
 MITCAD_UNIT_TEST(fastenerMatchTests);

@@ -40,8 +40,11 @@
 #include <vector>
 
 #include <QColor>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
+#include <QRegularExpression>
+#include <QSet>
 #include <QStringList>
 #include <QtLogging>
 #include <QtMath>
@@ -71,10 +74,12 @@
 #include "../browser/DocumentHost.hpp"
 #include "../browser/DocumentSnapshot.hpp"
 #include "../build/BuildModel.hpp"
+#include "../files/Libraries.hpp"
 #include "../framework/Command.hpp"
 #include "../framework/CommandRegistry.hpp"
 #include "../framework/Json.hpp"
 #include "../framework/ModelShapes.hpp"
+#include "../library/BoltConnectionGenerator.hpp"
 #include "../library/FastenerMatch.hpp"
 #include "../library/MountFrames.hpp"
 #include "../library/PartOptions.hpp"
@@ -2703,10 +2708,793 @@ CommandDef mountPartCommand(const std::shared_ptr<MountPart>& part, DocumentHost
   return def;
 }
 
+// ---------------------------------------------------------------------------
+// Design generator pilot: Bolted Connection
+//
+// The command is the host side of a generator module. It collects a bearing
+// face and connection data, asks the versioned generator for a standard plan,
+// then makes only native features and library components: Hole + Pattern,
+// the fastener stack at the seed, and a component Pattern that follows the
+// hole pattern. Editing the hole quantity, spacing, angle or suppressed cells
+// therefore moves every fastener through the model's ordinary evaluation.
+
+const QString kConnectionFace = QStringLiteral("bolt_face");
+const QString kConnectionPattern = QStringLiteral("bolt_pattern");
+const QString kConnectionDirection1 = QStringLiteral("bolt_direction1");
+const QString kConnectionDirection2 = QStringLiteral("bolt_direction2");
+const QString kConnectionAxis = QStringLiteral("bolt_axis");
+
+std::optional<double> faceMaterialThickness(const SelectionItem& face, const CommandContext& context) {
+  const std::optional<cmd::PlaneFrame> frame = cmd::frameOf(face, context);
+  const TopoDS_Shape body = placedBody(face, context);
+  if (!frame || body.IsNull()) {
+    return std::nullopt;
+  }
+  gp_Pnt point = frame->origin;
+  if (face.at) {
+    point = gp_Pnt((*face.at)[0], (*face.at)[1], (*face.at)[2]);
+    if (const std::optional<gp_Trsf> world = build::worldOf(face.occurrence, context)) {
+      point.Transform(*world);
+    }
+  }
+  const gp_Dir inward = frame->normal.Reversed();
+  const gp_Lin line(gp_Ax1(point.Translated(gp_Vec(inward) * 1e-4), inward));
+  try {
+    IntCurvesFace_ShapeIntersector hits;
+    hits.Load(body, Precision::Confusion());
+    hits.Perform(line, -1.0e6, 1.0e6);
+    if (!hits.IsDone() || hits.NbPnt() < 2) {
+      return std::nullopt;
+    }
+    std::vector<double> positions;
+    for (int i = 1; i <= hits.NbPnt(); ++i) {
+      positions.push_back(hits.WParameter(i));
+    }
+    std::sort(positions.begin(), positions.end());
+    positions.erase(std::unique(positions.begin(), positions.end(),
+                                [](double a, double b) { return std::abs(a - b) <= 1e-5; }),
+                    positions.end());
+    for (std::size_t i = 0; i + 1 < positions.size(); ++i) {
+      const double low = positions[i];
+      const double high = positions[i + 1];
+      if (high - low <= 1e-6) {
+        continue;
+      }
+      const gp_Pnt middle = point.Translated(gp_Vec(inward) * ((low + high) / 2.0));
+      BRepClass3d_SolidClassifier inside(body, middle, Precision::Confusion());
+      if (inside.State() == TopAbs_IN) {
+        if (low <= 1e-3) {
+          return high - low;
+        }
+      }
+    }
+  } catch (const Standard_Failure&) {
+  }
+  return std::nullopt;
+}
+
+QJsonObject holeSizeAnswer(const generator::BoltConnectionRequest& request, const CommandContext& context) {
+  QJsonObject query{{QStringLiteral("query"), QStringLiteral("hole_sizes")}, {QStringLiteral("size"), request.size}};
+  if (request.holeMode == generator::HoleMode::Tapped) {
+    const QString thread = generator::coarseMetricThread(request.size);
+    const QString nominal = request.size.trimmed().mid(1);
+    if (!thread.isEmpty() && !nominal.isEmpty()) {
+      query.insert(QStringLiteral("thread"),
+                   QJsonObject{{QStringLiteral("standard"), QStringLiteral("iso_metric")},
+                               {QStringLiteral("size"), nominal},
+                               {QStringLiteral("designation"), thread}});
+    }
+  }
+  try {
+    return context.queryObject(query);
+  } catch (const std::exception&) {
+    return {};
+  }
+}
+
+std::optional<MountPart> accessoryPart(const MountPart& bolt, const QString& family, const QString& size,
+                                       double* thickness) {
+  const QString library = str(bolt.library, "id");
+  if (library.isEmpty()) {
+    return std::nullopt;
+  }
+  struct AccessoryCache {
+    QHash<QString, MountPart> found;
+    QHash<QString, double> thickness;
+    QSet<QString> missing;
+  };
+  static AccessoryCache cache;
+  const QString cacheKey = library + QLatin1Char('|') + str(bolt.library, "rev") + QLatin1Char('|') + family +
+                           QLatin1Char('|') + size;
+  if (const auto known = cache.found.constFind(cacheKey); known != cache.found.cend()) {
+    const FastenerTable table = fastenerTable(known->table);
+    for (const FastenerSizeGroup& group : table.groups) {
+      if (group.size == size && thickness != nullptr && group.thickness > 0.0) {
+        *thickness = group.thickness;
+      }
+    }
+    if (thickness != nullptr && !(*thickness > 0.0)) {
+      *thickness = cache.thickness.value(cacheKey, 0.0);
+    }
+    return known.value();
+  }
+  if (cache.missing.contains(cacheKey)) {
+    return std::nullopt;
+  }
+  const QJsonObject search = cachedLibrarySearch(
+      {{QStringLiteral("text"), family},
+       {QStringLiteral("libraries"), QJsonArray{library}},
+       {QStringLiteral("unlicensed"), true}});
+  const QJsonArray candidates = search.value(QStringLiteral("components")).toArray();
+  const FastenerKind wanted = family == QLatin1String("washer") ? FastenerKind::Washer : FastenerKind::Nut;
+  for (const QJsonValue& value : candidates) {
+    const QJsonObject candidate = value.toObject();
+    const QString path = str(candidate, "path");
+    const QString head = path.section(QLatin1Char('/'), 0, 0);
+    if ((wanted == FastenerKind::Washer && head != QLatin1String("washers")) ||
+        (wanted == FastenerKind::Nut && head != QLatin1String("nuts"))) {
+      continue;
+    }
+    const QJsonObject shown =
+        libraryCommand({{QStringLiteral("cmd"), QStringLiteral("library_show")},
+                        {QStringLiteral("id"), library},
+                        {QStringLiteral("url"), str(candidate, "url")},
+                        {QStringLiteral("rev"), str(candidate, "rev")},
+                        {QStringLiteral("component"), str(candidate, "id")}});
+    if (shown.contains(QStringLiteral("error")) || shown.value(QStringLiteral("components")).toArray().isEmpty()) {
+      qDebug().noquote() << QStringLiteral("Bolt connection accessory %1/%2 not read: %3")
+                                .arg(family, str(candidate, "id"),
+                                     str(shown.value(QStringLiteral("error")).toObject(), "message"));
+      continue;
+    }
+    const QJsonObject component = shown.value(QStringLiteral("components")).toArray().first().toObject();
+    const FastenerTable table =
+        fastenerTable(component.value(QStringLiteral("configurations")).toObject());
+    QString row;
+    for (const FastenerSizeGroup& group : table.groups) {
+      if (group.size == size) {
+        if (wanted == FastenerKind::Washer && thickness != nullptr && group.thickness > 0.0) {
+          *thickness = group.thickness;
+        }
+        for (const QJsonValue& rowValue :
+             component.value(QStringLiteral("configurations")).toObject().value(QStringLiteral("rows")).toArray()) {
+          const QJsonObject candidateRow = rowValue.toObject();
+          if (str(candidateRow, "name") == size ||
+              candidateRow.value(QStringLiteral("select")).toObject().value(QStringLiteral("Size")).toString() ==
+                  size) {
+            row = str(candidateRow, "name");
+            break;
+          }
+        }
+        const QString candidateName = str(component, "name");
+        const QString candidateId = str(candidate, "id").toLower();
+        const bool flatWasher = candidateName.contains(QStringLiteral("flat"), Qt::CaseInsensitive) ||
+                                candidateName.contains(QStringLiteral("plain"), Qt::CaseInsensitive) ||
+                                candidateName.contains(QStringLiteral("平垫")) ||
+                                candidateId.contains(QStringLiteral("gb95")) ||
+                                candidateId.contains(QStringLiteral("din125")) ||
+                                candidateId.contains(QStringLiteral("iso7089"));
+        if (wanted == FastenerKind::Washer && thickness != nullptr && !(*thickness > 0.0) &&
+            flatWasher) {
+          static const QHash<QString, double> flatThickness{
+              {QStringLiteral("M3"), 0.5}, {QStringLiteral("M4"), 0.8}, {QStringLiteral("M5"), 1.0},
+              {QStringLiteral("M6"), 1.6}, {QStringLiteral("M8"), 1.6}, {QStringLiteral("M10"), 2.0},
+              {QStringLiteral("M12"), 2.5}, {QStringLiteral("M16"), 3.0}, {QStringLiteral("M20"), 3.0},
+              {QStringLiteral("M24"), 4.0},
+          };
+          *thickness = flatThickness.value(size, 0.0);
+        }
+        break;
+      }
+    }
+    if (row.isEmpty()) {
+      qDebug().noquote() << QStringLiteral("Bolt connection accessory %1/%2 has no %3 row")
+                                .arg(family, str(candidate, "id"), size);
+      continue;
+    }
+    MountPart part;
+    part.name = str(candidate, "name");
+    part.version = str(candidate, "version");
+    part.license = str(candidate, "license");
+    part.path = path;
+    part.link = true;
+    part.frames = component.value(QStringLiteral("mounts")).toArray();
+    part.table = component.value(QStringLiteral("configurations")).toObject();
+    part.library = {{QStringLiteral("id"), library},
+                    {QStringLiteral("url"), str(candidate, "url")},
+                    {QStringLiteral("rev"), str(candidate, "rev")},
+                    {QStringLiteral("component"), str(candidate, "id")},
+                    {QStringLiteral("config"), row}};
+    cache.found.insert(cacheKey, part);
+    if (thickness != nullptr) {
+      cache.thickness.insert(cacheKey, *thickness);
+    }
+    return part;
+  }
+  cache.missing.insert(cacheKey);
+  qDebug().noquote() << QStringLiteral("Bolt connection accessory %1 %2 not found in %3 (%4 candidate(s))")
+                            .arg(family, size, library)
+                            .arg(candidates.size());
+  return std::nullopt;
+}
+
+struct ConnectionInputs {
+  generator::BoltConnectionRequest request;
+  generator::BoltConnectionPlan plan;
+  std::optional<MountPart> washer;
+  std::optional<MountPart> nut;
+  double measuredGrip = 0.0;
+};
+
+ConnectionInputs connectionInputs(const MountPart& bolt, const CommandState& state,
+                                  const CommandContext& context) {
+  QElapsedTimer clock;
+  clock.start();
+  ConnectionInputs out;
+  out.request.bolts = fastenerTable(bolt.table);
+  out.request.size = state.choice(QStringLiteral("size"));
+  out.request.holeMode = state.choice(QStringLiteral("hole_mode")) == QLatin1String("tapped")
+                             ? generator::HoleMode::Tapped
+                             : generator::HoleMode::Clearance;
+  out.request.fit = state.choice(QStringLiteral("fit"));
+  const QString seat = state.choice(QStringLiteral("head_seat"));
+  out.request.head = seat == QLatin1String("plain")        ? generator::HeadSeat::Plain
+                    : seat == QLatin1String("counterbore") ? generator::HeadSeat::Counterbore
+                    : seat == QLatin1String("countersink") ? generator::HeadSeat::Countersink
+                                                            : generator::HeadSeat::FromBolt;
+  out.request.boltName = bolt.name;
+  out.request.withNut = state.checked(QStringLiteral("nut"));
+  out.request.withWasher = state.checked(QStringLiteral("washer"));
+  out.request.protrusion = state.value(QStringLiteral("protrusion"));
+  const Selection faces = state.items(kConnectionFace);
+  if (!faces.isEmpty()) {
+    if (const std::optional<double> measured = faceMaterialThickness(faces.first(), context)) {
+      out.measuredGrip = *measured;
+    }
+  }
+  const qint64 measuredAt = clock.elapsed();
+  out.request.grip = state.value(QStringLiteral("grip"));
+  if (!(out.request.grip > 0.0)) {
+    out.request.grip = out.measuredGrip;
+  }
+  if (out.request.withWasher) {
+    out.washer = accessoryPart(bolt, QStringLiteral("washer"), out.request.size, &out.request.washerThickness);
+    const double entered = state.value(QStringLiteral("washer_thickness"));
+    if (entered > 0.0) {
+      out.request.washerThickness = entered;
+    }
+  }
+  if (out.request.withNut) {
+    out.nut = accessoryPart(bolt, QStringLiteral("nut"), out.request.size, nullptr);
+  }
+  const qint64 accessoriesAt = clock.elapsed();
+  out.request.holeSizes = holeSizeAnswer(out.request, context);
+  out.plan = generator::planBoltConnection(out.request);
+  qDebug().noquote() << QStringLiteral("Bolt connection calculation: measure %1 ms, accessories %2 ms, "
+                                       "standard hole %3 ms, total %4 ms")
+                            .arg(measuredAt)
+                            .arg(accessoriesAt - measuredAt)
+                            .arg(clock.elapsed() - accessoriesAt)
+                            .arg(clock.elapsed());
+  return out;
+}
+
+QJsonValue fixedAxis(const gp_Pnt& origin, const gp_Dir& direction) {
+  return QJsonObject{{QStringLiteral("origin"), xyzJson(origin.X(), origin.Y(), origin.Z())},
+                     {QStringLiteral("direction"),
+                      xyzJson(direction.X(), direction.Y(), direction.Z())}};
+}
+
+std::optional<gp_Dir> localDirection(const SelectionItem& item, const Active& active,
+                                     const CommandContext& context) {
+  const std::optional<std::pair<gp_Pnt, gp_Dir>> axis = cmd::axisOf(item, context);
+  if (!axis) {
+    return std::nullopt;
+  }
+  const gp_Dir local(gp_Vec(axis->second).Transformed(active.world.Inverted()));
+  return local;
+}
+
+QJsonObject componentPatternDefinition(const QJsonArray& occurrences, const QString& followed) {
+  return {{QStringLiteral("type"), QStringLiteral("rectangular_pattern")},
+          {QStringLiteral("objects"),
+           QJsonObject{{QStringLiteral("type"), QStringLiteral("components")},
+                       {QStringLiteral("occurrences"), occurrences}}},
+          {QStringLiteral("direction1"),
+           QJsonObject{{QStringLiteral("axis"), QStringLiteral("x")},
+                       {QStringLiteral("quantity"), 2},
+                       {QStringLiteral("distance"), QStringLiteral("1 mm")}}},
+          {QStringLiteral("distance_type"), QStringLiteral("spacing")},
+          {QStringLiteral("follow"), QJsonObject{{QStringLiteral("feature"), followed}}}};
+}
+
+QSet<QString> occurrencePaths(const CommandContext& context) {
+  QSet<QString> out;
+  std::function<void(const QJsonArray&, const QString&)> walk = [&](const QJsonArray& level, const QString& parent) {
+    for (const QJsonValue& value : level) {
+      const QJsonObject node = value.toObject();
+      const QString uid = str(node, "uid");
+      const QString path = parent.isEmpty() ? uid : parent + QLatin1Char('/') + uid;
+      if (!path.isEmpty()) {
+        out.insert(path);
+      }
+      walk(node.value(QStringLiteral("children")).toArray(), path);
+    }
+  };
+  try {
+    walk(context.queryObject({{QStringLiteral("query"), QStringLiteral("components")}})
+             .value(QStringLiteral("occurrences"))
+             .toArray(),
+         QString());
+  } catch (const std::exception&) {
+  }
+  return out;
+}
+
+QList<QString> treeOccurrences(const CommandContext& context) {
+  QList<QString> out;
+  std::function<void(const QJsonArray&, const QString&)> walk = [&](const QJsonArray& level, const QString& parent) {
+    for (const QJsonValue& value : level) {
+      const QJsonObject node = value.toObject();
+      const QString uid = str(node, "uid");
+      const QString path = parent.isEmpty() ? uid : parent + QLatin1Char('/') + uid;
+      if (!path.isEmpty()) {
+        out.append(path);
+      }
+      walk(node.value(QStringLiteral("children")).toArray(), path);
+    }
+  };
+  try {
+    walk(context.queryObject({{QStringLiteral("query"), QStringLiteral("components")}})
+             .value(QStringLiteral("occurrences"))
+             .toArray(),
+         QString());
+  } catch (const std::exception&) {
+  }
+  return out;
+}
+
+int nextFeatureNumber(const CommandContext& context) {
+  int next = 1;
+  static const QRegularExpression number(QStringLiteral(R"(^F(\d+)$)"));
+  try {
+    const QJsonArray features =
+        context.queryObject({{QStringLiteral("query"), QStringLiteral("timeline")}})
+            .value(QStringLiteral("features"))
+            .toArray();
+    for (const QJsonValue& value : features) {
+      const QRegularExpressionMatch match = number.match(str(value.toObject(), "uid"));
+      if (match.hasMatch()) {
+        next = std::max(next, match.captured(1).toInt() + 1);
+      }
+    }
+  } catch (const std::exception&) {
+  }
+  return next;
+}
+
+QJsonObject connectionInsert(const MountPart& source, const QJsonObject& at, const QString& row,
+                             const QString& offset) {
+  MountPart part = source;
+  part.library.insert(QStringLiteral("config"), row);
+  QJsonObject mount{{QStringLiteral("at"), at}, {QStringLiteral("frame"), QStringLiteral("seat")}};
+  if (!offset.trimmed().isEmpty() && offset != QLatin1String("0 mm") && offset != QLatin1String("0")) {
+    mount.insert(QStringLiteral("offset"), offset);
+  }
+  return {{QStringLiteral("cmd"), QStringLiteral("insert_component")},
+          {QStringLiteral("library"), part.library},
+          {QStringLiteral("link"), true},
+          {QStringLiteral("mount"), mount}};
+}
+
+QString connectionText(const ConnectionInputs& input) {
+  if (!input.plan.ok) {
+    return input.plan.error;
+  }
+  QStringList lines;
+  lines << QObject::tr("<b>%1 bolted connection</b>").arg(input.plan.size.toHtmlEscaped());
+  lines << QObject::tr("Grip %1 mm%2; standard bolt <b>%3</b>")
+               .arg(input.plan.grip, 0, 'f', 2)
+               .arg(input.request.withNut || input.request.withWasher
+                        ? QObject::tr(" + washer/nut %1 mm")
+                              .arg(input.plan.washerThickness + input.plan.nutHeight, 0, 'f', 2)
+                        : QString())
+               .arg(input.plan.row.toHtmlEscaped());
+  if (input.request.holeMode == generator::HoleMode::Clearance) {
+    QString hole = QObject::tr("Clearance hole Ø%1 mm (%2 fit)")
+                       .arg(input.plan.holeDiameter, 0, 'g', 6)
+                       .arg(input.plan.fit);
+    if (input.plan.holeKind.value(QStringLiteral("type")).toString() == QLatin1String("counterbore")) {
+      hole += QObject::tr(", counterbore Ø%1 × %2 mm")
+                  .arg(input.plan.holeKind.value(QStringLiteral("diameter")).toDouble(), 0, 'g', 6)
+                  .arg(input.plan.holeKind.value(QStringLiteral("depth")).toDouble(), 0, 'g', 6);
+    } else if (input.plan.holeKind.value(QStringLiteral("type")).toString() == QLatin1String("countersink")) {
+      hole += QObject::tr(", countersink Ø%1 mm")
+                  .arg(input.plan.holeKind.value(QStringLiteral("diameter")).toDouble(), 0, 'g', 6);
+    }
+    lines << hole;
+  } else {
+    lines << QObject::tr("Tapped hole %1, drill Ø%2 mm")
+                 .arg(input.plan.threadDesignation)
+                 .arg(input.plan.drillDiameter, 0, 'g', 6);
+  }
+  if (input.request.withWasher) {
+    lines << (input.washer ? QObject::tr("Washer: %1").arg(input.washer->name.toHtmlEscaped())
+                           : QObject::tr("No matching washer in the bolt's library"));
+  }
+  if (input.request.withNut) {
+    lines << (input.nut ? QObject::tr("Nut: %1").arg(input.nut->name.toHtmlEscaped())
+                        : QObject::tr("No matching nut in the bolt's library"));
+  }
+  for (const QString& warning : input.plan.warnings) {
+    lines << QObject::tr("<b>Warning:</b> %1").arg(warning.toHtmlEscaped());
+  }
+  return lines.join(QStringLiteral("<br>"));
+}
+
+CommandDef boltConnectionCommand(const std::shared_ptr<MountPart>& part, DocumentHost& host) {
+  CommandDef def;
+  def.id = QStringLiteral("insert.bolt_connection");
+  def.name = QObject::tr("Bolted Connection");
+  def.shortLabel = QCoreApplication::translate("RibbonLabel", "Bolted Connection");
+  def.icon = QStringLiteral("build-fasteners");
+  def.tooltip = QObject::tr("Design generator: choose a bearing face, calculate the standard bolt, "
+                            "cut the holes and place a fastener set that follows the hole pattern");
+  def.keywords = {QStringLiteral("bolt"), QStringLiteral("bolted connection"), QStringLiteral("fastener"),
+                  QStringLiteral("hole pattern"), QStringLiteral("design generator")};
+  def.okLabel = QObject::tr("Create Connection");
+  def.enabled = [part] { return part && isBoltFamily(*part); };
+
+  InputDef face = selectionInput(kConnectionFace, QObject::tr("Bearing Face"),
+                                 SelectKind::Face | SelectKind::Plane, 1, 1)
+                      .withOnPick([](const SelectionItem& item, CommandState& state,
+                                     const CommandContext& context) {
+                        build::recordPick(kConnectionFace, item, state, context);
+                      })
+                      .withTooltip(QObject::tr("The face the bolt head bears on. Click its hole centre; "
+                                               "the hole axis points into the material"));
+  QVector<InputDef> inputs{
+      face,
+      choiceInput(QStringLiteral("size"), QObject::tr("Bolt Size"), {}, QString())
+          .withChoices([part](const CommandState&) {
+            cmd::Choices choices;
+            for (const FastenerSizeGroup& group : fastenerTable(part->table).groups) {
+              if (!group.lengths.isEmpty()) {
+                choices.append({group.size, group.size});
+              }
+            }
+            return choices;
+          }),
+      choiceInput(QStringLiteral("hole_mode"), QObject::tr("Hole Type"),
+                  {{QStringLiteral("clearance"), QObject::tr("Clearance")},
+                   {QStringLiteral("tapped"), QObject::tr("Tapped")}},
+                  QStringLiteral("clearance")),
+      choiceInput(QStringLiteral("fit"), QObject::tr("Fit"),
+                  {{QStringLiteral("fine"), QObject::tr("Fine")},
+                   {QStringLiteral("normal"), QObject::tr("Normal")},
+                   {QStringLiteral("coarse"), QObject::tr("Coarse")}},
+                  QStringLiteral("normal"))
+          .withVisible([](const CommandState& state) { return state.choice(QStringLiteral("hole_mode")) != QLatin1String("tapped"); }),
+      choiceInput(QStringLiteral("head_seat"), QObject::tr("Head Seat"),
+                  {{QStringLiteral("auto"), QObject::tr("Automatic")},
+                   {QStringLiteral("plain"), QObject::tr("Plain")},
+                   {QStringLiteral("counterbore"), QObject::tr("Counterbore")},
+                   {QStringLiteral("countersink"), QObject::tr("Countersink")}},
+                  QStringLiteral("auto")),
+      valueInput(QStringLiteral("grip"), QObject::tr("Grip"), ValueKind::Length, QStringLiteral("0 mm"))
+          .withTooltip(QObject::tr("Total clamped thickness through the bearing face; 0 measures the picked body")),
+      checkInput(QStringLiteral("washer"), QObject::tr("Washer"), true)
+          .withTooltip(QObject::tr("Use the matching washer from the bolt's library")),
+      valueInput(QStringLiteral("washer_thickness"), QObject::tr("Washer Thickness"), ValueKind::Length,
+                 QStringLiteral("0 mm"))
+          .withTooltip(QObject::tr("0 reads the washer family's table; otherwise the entered thickness adds to the grip"))
+          .withVisible([](const CommandState& state) { return state.checked(QStringLiteral("washer")); }),
+      checkInput(QStringLiteral("nut"), QObject::tr("Nut"), true)
+          .withTooltip(QObject::tr("Use the matching nut from the bolt's library for a through bolt"))
+          .withVisible([](const CommandState& state) { return state.choice(QStringLiteral("hole_mode")) != QLatin1String("tapped"); }),
+      valueInput(QStringLiteral("protrusion"), QObject::tr("Protrusion"), ValueKind::Length, QStringLiteral("2 mm"))
+          .withTooltip(QObject::tr("Length past the nut, or past the material in a tapped hole")),
+      valueInput(QStringLiteral("nut_offset"), QObject::tr("Nut Offset"), ValueKind::Length, QStringLiteral("0 mm"))
+          .withTooltip(QObject::tr("Along the hole axis; 0 puts it at the far bearing face for the grip"))
+          .withVisible([](const CommandState& state) {
+            return state.checked(QStringLiteral("nut")) && state.choice(QStringLiteral("hole_mode")) != QLatin1String("tapped");
+          }),
+      choiceInput(kConnectionPattern, QObject::tr("Pattern"),
+                  {{QStringLiteral("single"), QObject::tr("One")},
+                   {QStringLiteral("rectangular"), QObject::tr("Rectangular")},
+                   {QStringLiteral("circular"), QObject::tr("Circular")}},
+                  QStringLiteral("single")),
+      selectionInput(kConnectionDirection1, QObject::tr("Direction 1"), SelectKind::Axis | SelectKind::Edge, 0, 1)
+          .withAccepts([](const SelectionItem& item) { return item.kind == SelectKind::Axis || cmd::isLine(item); })
+          .withTooltip(QObject::tr("Direction 1; none uses the bearing face's X axis"))
+          .withVisible([](const CommandState& state) { return state.choice(kConnectionPattern) == QLatin1String("rectangular"); }),
+      valueInput(QStringLiteral("count1"), QObject::tr("Quantity 1"), ValueKind::Unitless, QStringLiteral("2"))
+          .withStepMinimum(1)
+          .withVisible([](const CommandState& state) { return state.choice(kConnectionPattern) == QLatin1String("rectangular"); }),
+      valueInput(QStringLiteral("spacing1"), QObject::tr("Spacing 1"), ValueKind::Length, QStringLiteral("20 mm"))
+          .withVisible([](const CommandState& state) { return state.choice(kConnectionPattern) == QLatin1String("rectangular"); }),
+      selectionInput(kConnectionDirection2, QObject::tr("Direction 2"), SelectKind::Axis | SelectKind::Edge, 0, 1)
+          .withAccepts([](const SelectionItem& item) { return item.kind == SelectKind::Axis || cmd::isLine(item); })
+          .withTooltip(QObject::tr("Direction 2; none uses the bearing face's Y axis"))
+          .withVisible([](const CommandState& state) { return state.choice(kConnectionPattern) == QLatin1String("rectangular"); }),
+      valueInput(QStringLiteral("count2"), QObject::tr("Quantity 2"), ValueKind::Unitless, QStringLiteral("1"))
+          .withStepMinimum(1)
+          .withVisible([](const CommandState& state) {
+            return state.choice(kConnectionPattern) == QLatin1String("rectangular") && state.value(QStringLiteral("count2")) > 1.0;
+          }),
+      valueInput(QStringLiteral("spacing2"), QObject::tr("Spacing 2"), ValueKind::Length, QStringLiteral("20 mm"))
+          .withVisible([](const CommandState& state) {
+            return state.choice(kConnectionPattern) == QLatin1String("rectangular") && state.value(QStringLiteral("count2")) > 1.0;
+          }),
+      selectionInput(kConnectionAxis, QObject::tr("Pattern Axis"), SelectKind::Axis | SelectKind::Edge, 1, 1)
+          .withAccepts([](const SelectionItem& item) { return item.kind == SelectKind::Axis || cmd::isLine(item); })
+          .withTooltip(QObject::tr("The centre axis for every copy of the seed hole"))
+          .withVisible([](const CommandState& state) { return state.choice(kConnectionPattern) == QLatin1String("circular"); }),
+      valueInput(QStringLiteral("count"), QObject::tr("Quantity"), ValueKind::Unitless, QStringLiteral("4"))
+          .withStepMinimum(2)
+          .withVisible([](const CommandState& state) { return state.choice(kConnectionPattern) == QLatin1String("circular"); }),
+      valueInput(QStringLiteral("pattern_angle"), QObject::tr("Total Angle"), ValueKind::Angle, QStringLiteral("360 deg"))
+          .withVisible([](const CommandState& state) { return state.choice(kConnectionPattern) == QLatin1String("circular"); }),
+  };
+  def.inputs = inputs;
+  def.init = [part](CommandState& state, const CommandContext&) {
+    const FastenerTable table = fastenerTable(part->table);
+    const QString row = str(part->library, "config");
+    QString size = row.section(QLatin1Char('x'), 0, 0);
+    bool found = false;
+    for (const FastenerSizeGroup& group : table.groups) {
+      found = found || group.size == size;
+    }
+    if (!found && !table.groups.isEmpty()) {
+      size = table.groups.first().size;
+    }
+    state.setChoice(QStringLiteral("size"), size);
+    qInfo().noquote() << QStringLiteral("Design generator %1 %2 started for %3")
+                             .arg(generator::boltConnectionModuleId(), generator::boltConnectionModuleVersion(),
+                                  part->name);
+  };
+  def.inspect = [part](const CommandState& state, const CommandContext& context) {
+    Inspection result;
+    if (state.items(kConnectionFace).isEmpty()) {
+      result.text = QObject::tr("Choose the bolt size, then click a planar bearing face at the hole centre.");
+      result.log = QStringLiteral("Bolt connection preview: choose the bearing face");
+      return result;
+    }
+    const ConnectionInputs input = connectionInputs(*part, state, context);
+    result.text = connectionText(input);
+    result.log = QStringLiteral("Bolt connection preview: %1").arg(
+        input.plan.ok ? QStringLiteral("%1 %2, hole %3, grip %4").arg(input.plan.size, input.plan.row).arg(
+                            input.plan.holeDiameter).arg(input.plan.grip)
+                      : input.plan.error);
+    if (!input.plan.ok) {
+      result.error = input.plan.error;
+    }
+    return result;
+  };
+  def.apply = [part, &host](CommandState& state, const CommandContext& context) {
+    const ConnectionInputs input = connectionInputs(*part, state, context);
+    if (!input.plan.ok) {
+      host.showStatus(input.plan.error, NoticeLevel::Error);
+      return false;
+    }
+    const Selection faces = state.items(kConnectionFace);
+    if (faces.isEmpty() || !faces.first().at) {
+      host.showStatus(QObject::tr("Click the bearing face at the hole centre."), NoticeLevel::Error);
+      return false;
+    }
+    const SelectionItem face = faces.first();
+    const Active active = activeOf(context);
+    if (!pathFromActive(face, active).value_or(QStringLiteral("x")).isEmpty()) {
+      host.showStatus(QObject::tr("Activate the component that owns the bearing face; the connection is created there."),
+                      NoticeLevel::Error);
+      return false;
+    }
+    const gp_Pnt localPoint((*face.at)[0], (*face.at)[1], (*face.at)[2]);
+    const int first = nextFeatureNumber(context);
+    const QString holeUid = QStringLiteral("F%1").arg(first);
+    const QString holePatternUid = QStringLiteral("F%1").arg(first + 1);
+    QJsonArray clickPoint{localPoint.X(), localPoint.Y(), localPoint.Z()};
+    QJsonArray holePoints;
+    holePoints.append(clickPoint);
+
+    QJsonObject holeDef{
+        {QStringLiteral("type"), QStringLiteral("hole")},
+        {QStringLiteral("placement"),
+         QJsonObject{{QStringLiteral("type"), QStringLiteral("face")},
+                     {QStringLiteral("body"), face.owner},
+                     {QStringLiteral("face"), face.name},
+                     {QStringLiteral("points"), holePoints}}},
+        {QStringLiteral("diameter"), input.plan.drillDiameter},
+        {QStringLiteral("kind"), input.plan.holeKind},
+        {QStringLiteral("extent"), QJsonObject{{QStringLiteral("type"), QStringLiteral("through_all")}}},
+        {QStringLiteral("cut_scope"),
+         QJsonObject{{QStringLiteral("context"),
+                      QJsonObject{{QStringLiteral("component"), active.component},
+                                  {QStringLiteral("occurrence"), active.path}}},
+                     {QStringLiteral("targets"), QJsonObject{{QStringLiteral("type"), QStringLiteral("automatic")}}}}},
+    };
+    if (input.request.holeMode == generator::HoleMode::Clearance) {
+      holeDef.insert(QStringLiteral("clearance"),
+                     QJsonObject{{QStringLiteral("size"), input.plan.size},
+                                 {QStringLiteral("fit"), input.plan.fit}});
+    } else {
+      holeDef.insert(QStringLiteral("thread"),
+                     QJsonObject{{QStringLiteral("standard"), QStringLiteral("iso_metric")},
+                                 {QStringLiteral("designation"), input.plan.threadDesignation},
+                                 {QStringLiteral("class"), QStringLiteral("6H")},
+                                 {QStringLiteral("modeled"), false}});
+    }
+
+    QJsonArray commands{
+        QJsonObject{{QStringLiteral("cmd"), QStringLiteral("add_feature")},
+                    {QStringLiteral("def"), holeDef},
+                    {QStringLiteral("uid"), holeUid},
+                    {QStringLiteral("name"), QStringLiteral("Bolted Connection Hole")}}};
+
+    const QString pattern = state.choice(kConnectionPattern);
+    QJsonObject holePatternDef;
+    bool patterned = false;
+    int patternCopies = 0;
+    if (pattern == QLatin1String("rectangular")) {
+      const int count1 = std::max(1, static_cast<int>(std::lround(state.value(QStringLiteral("count1")))));
+      const int count2 = std::max(1, static_cast<int>(std::lround(state.value(QStringLiteral("count2")))));
+      const std::optional<cmd::PlaneFrame> frame = cmd::frameOf(face, context);
+      if (!frame || (count1 < 2 && count2 < 2)) {
+        host.showStatus(QObject::tr("A rectangular connection pattern needs a quantity of at least two."),
+                        NoticeLevel::Error);
+        return false;
+      }
+      const gp_Trsf back = active.world.Inverted();
+      gp_Dir x = frame->x.Transformed(back);
+      gp_Dir y = frame->y.Transformed(back);
+      if (!state.items(kConnectionDirection1).isEmpty()) {
+        const std::optional<gp_Dir> picked = localDirection(state.items(kConnectionDirection1).first(), active, context);
+        if (!picked) {
+          host.showStatus(QObject::tr("Choose a straight Direction 1 axis or edge."), NoticeLevel::Error);
+          return false;
+        }
+        x = *picked;
+      }
+      if (!state.items(kConnectionDirection2).isEmpty()) {
+        const std::optional<gp_Dir> picked = localDirection(state.items(kConnectionDirection2).first(), active, context);
+        if (!picked) {
+          host.showStatus(QObject::tr("Choose a straight Direction 2 axis or edge."), NoticeLevel::Error);
+          return false;
+        }
+        y = *picked;
+      }
+      holePatternDef = {{QStringLiteral("type"), QStringLiteral("rectangular_pattern")},
+                        {QStringLiteral("objects"),
+                         QJsonObject{{QStringLiteral("type"), QStringLiteral("features")},
+                                     {QStringLiteral("features"), QJsonArray{holeUid}}}},
+                        {QStringLiteral("direction1"),
+                         QJsonObject{{QStringLiteral("axis"), fixedAxis(localPoint, x)},
+                                     {QStringLiteral("quantity"), state.expression(QStringLiteral("count1"))},
+                                     {QStringLiteral("distance"), state.expression(QStringLiteral("spacing1"))}}},
+                        {QStringLiteral("distance_type"), QStringLiteral("spacing")}};
+      if (count2 > 1) {
+        holePatternDef.insert(
+            QStringLiteral("direction2"),
+            QJsonObject{{QStringLiteral("axis"), fixedAxis(localPoint, y)},
+                        {QStringLiteral("quantity"), state.expression(QStringLiteral("count2"))},
+                        {QStringLiteral("distance"), state.expression(QStringLiteral("spacing2"))}});
+      }
+      patterned = count1 > 1 || count2 > 1;
+      patternCopies = count1 * count2 - 1;
+    } else if (pattern == QLatin1String("circular")) {
+      const Selection axes = state.items(kConnectionAxis);
+      if (axes.isEmpty()) {
+        host.showStatus(QObject::tr("Choose the Pattern Axis."), NoticeLevel::Error);
+        return false;
+      }
+      const std::optional<gp_Dir> axis = localDirection(axes.first(), active, context);
+      if (!axis) {
+        host.showStatus(QObject::tr("The Pattern Axis must be a straight axis or edge."), NoticeLevel::Error);
+        return false;
+      }
+      holePatternDef = {{QStringLiteral("type"), QStringLiteral("circular_pattern")},
+                        {QStringLiteral("objects"),
+                         QJsonObject{{QStringLiteral("type"), QStringLiteral("features")},
+                                     {QStringLiteral("features"), QJsonArray{holeUid}}}},
+                        {QStringLiteral("axis"), fixedAxis(localPoint, *axis)},
+                        {QStringLiteral("quantity"), state.expression(QStringLiteral("count"))},
+                        {QStringLiteral("angle"), state.expression(QStringLiteral("pattern_angle"))}};
+      patterned = true;
+      patternCopies = std::max(0, static_cast<int>(std::lround(state.value(QStringLiteral("count")))) - 1);
+    }
+    if (patterned) {
+      commands.append(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("add_feature")},
+                                  {QStringLiteral("def"), holePatternDef},
+                                  {QStringLiteral("uid"), holePatternUid},
+                                  {QStringLiteral("name"), QStringLiteral("Bolted Connection Pattern")}});
+    }
+
+    SelectionItem wall{SelectKind::Face, face.owner, holeUid + QStringLiteral(":hole0.wall"), QStringLiteral("cylinder"),
+                       face.occurrence};
+    wall.at = face.at;
+    QJsonObject at{{QStringLiteral("geometry"), wall.reference()},
+                   {QStringLiteral("point"), xyzJson(localPoint.X(), localPoint.Y(), localPoint.Z())}};
+    if (const std::optional<cmd::PlaneFrame> faceFrame = cmd::frameOf(face, context)) {
+      const gp_Dir toward(gp_Vec(faceFrame->normal).Transformed(active.world.Inverted()));
+      at.insert(QStringLiteral("toward"), xyzJson(toward.X(), toward.Y(), toward.Z()));
+    }
+    const QString boltOffset = QStringLiteral("0 mm");
+    commands.append(connectionInsert(*part, at, input.plan.row, boltOffset));
+    int hardware = 1;
+    if (input.washer) {
+      commands.append(connectionInsert(*input.washer, at, input.plan.size, QStringLiteral("0 mm")));
+      ++hardware;
+    }
+    if (input.nut) {
+      QString nutOffset = state.expression(QStringLiteral("nut_offset"));
+      if (std::abs(state.value(QStringLiteral("nut_offset"))) <= 1e-9) {
+        const double automatic = -input.plan.grip;
+        nutOffset = QStringLiteral("%1 mm").arg(automatic, 0, 'g', 12);
+      }
+      commands.append(connectionInsert(*input.nut, at, input.plan.size, nutOffset));
+      ++hardware;
+    }
+
+    const QSet<QString> before = occurrencePaths(context);
+    if (!host.runModelCommands(commands, QObject::tr("Bolted Connection %1").arg(input.plan.row))) {
+      return false;
+    }
+    QStringList added;
+    for (const QString& path : treeOccurrences(context)) {
+      if (!before.contains(path)) {
+        added.append(path);
+      }
+    }
+
+    int copies = 0;
+    if (patterned && added.size() >= hardware) {
+      added = added.mid(added.size() - hardware);
+      QJsonObject follow = componentPatternDefinition(QJsonArray::fromStringList(added), holePatternUid);
+      QJsonObject result;
+      if (host.runModelCommand(
+              {{QStringLiteral("cmd"), QStringLiteral("add_feature")},
+               {QStringLiteral("def"), follow},
+               {QStringLiteral("uid"), QStringLiteral("F%1").arg(nextFeatureNumber(context))},
+               {QStringLiteral("name"), QStringLiteral("Bolted Connection Follow")}},
+              &result)) {
+        copies = patternCopies;
+      }
+    }
+    qInfo().noquote()
+        << QStringLiteral("Design generator %1 %2: bolted connection %3, grip %4 mm, hole %5 mm %6, "
+                          "washers %7, nuts %8, patterned copies %9")
+               .arg(generator::boltConnectionModuleId(), generator::boltConnectionModuleVersion(),
+                    input.plan.row)
+               .arg(input.plan.grip, 0, 'f', 3)
+               .arg(input.plan.holeDiameter, 0, 'f', 3)
+               .arg(input.plan.holeKind.value(QStringLiteral("type")).toString(),
+                    input.washer ? input.washer->name : QStringLiteral("-"),
+                    input.nut ? input.nut->name : QStringLiteral("-"))
+               .arg(copies);
+    QStringList notes;
+    notes << QObject::tr("Created %1 bolted connection with a Ø%2 mm hole.")
+                 .arg(input.plan.row)
+                 .arg(input.plan.holeDiameter, 0, 'g', 6);
+    notes += input.plan.warnings;
+    if (input.request.withWasher && !input.washer) {
+      notes << QObject::tr("No matching washer was found in the bolt's library.");
+    }
+    if (input.request.withNut && !input.nut) {
+      notes << QObject::tr("No matching nut was found in the bolt's library.");
+    }
+    host.showStatus(notes.join(QLatin1Char(' ')), input.plan.warnings.isEmpty() ? NoticeLevel::Information
+                                                                                : NoticeLevel::Warning);
+    state.setItems(kConnectionFace, {});
+    return true;
+  };
+  return def;
+}
+
 } // namespace
 
 void registerMountCommands(CommandRegistry& registry, DocumentHost& host, std::shared_ptr<MountPart> part) {
   registry.add(mountPartCommand(part, host));
+  registry.add(boltConnectionCommand(part, host));
 }
 
 } // namespace mitcad

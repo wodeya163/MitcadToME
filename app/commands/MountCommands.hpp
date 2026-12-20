@@ -53,7 +53,8 @@ struct MountPart {
 // The command's id, started by Insert from Library for a part with frames.
 inline const char* const kMountPartCommand = "insert.mount_part";
 
-// Registers Place Part; `part` is what Insert from Library chose last.
+// Registers Place Part and its design-generator pilot, Bolted Connection;
+// `part` is what Insert from Library chose last.
 void registerMountCommands(CommandRegistry& registry, DocumentHost& host, std::shared_ptr<MountPart> part);
 
 } // namespace mitcad
