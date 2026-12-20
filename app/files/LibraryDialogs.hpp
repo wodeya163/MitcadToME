@@ -173,6 +173,9 @@ public:
   // component selected; the keys libraryBrowser/view0/, the Installed
   // view's before mitcad#4070): the next one opens there.
   void done(int result) override;
+  // Detail queries run after the first frame, so that a cold library never
+  // keeps the browser from appearing.
+  void showEvent(QShowEvent* event) override;
 
 private:
   // The group and the component the browser was left at last time, once,
@@ -197,6 +200,11 @@ private:
   QJsonObject m_searchQuery;
   QJsonObject m_searchAnswer;
   bool m_reuseSearch = false;
+  // The constructor's first listing fills the grid before details are asked.
+  bool m_deferInitialDetails = false;
+  bool m_detailsPending = false;
+  // A newer selection outranks a library_show still loading in the pool.
+  quint64 m_detailRequest = 0;
   void select();
   // The primary button, Insert; `enabled` whether it can now. Logs
   // "Library browser button: Insert", with " (off)" while disabled, when

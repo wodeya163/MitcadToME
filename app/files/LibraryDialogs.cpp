@@ -12,8 +12,10 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QCryptographicHash>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -35,6 +37,8 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QRunnable>
+#include <QSaveFile>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSet>
@@ -43,9 +47,11 @@
 #include <QSlider>
 #include <QSplitter>
 #include <QStandardItemModel>
+#include <QStandardPaths>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
+#include <QThreadPool>
 #include <QUrl>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -121,6 +127,102 @@ QString normalUrl(const QString& url) {
 QJsonObject command(const char* name, QJsonObject fields = {}) {
   fields.insert(QStringLiteral("cmd"), QLatin1String(name));
   return libraryCommand(fields);
+}
+
+// library_show answers for immutable revisions change neither between
+// selections nor between browser windows. Reading the same catalogue again
+// (the initial selection and showVersion, then reopening the browser) was
+// seconds of UI-thread work for a fetched standard library.
+QHash<QString, QJsonObject>& libraryShowCache() {
+  static QHash<QString, QJsonObject> cache;
+  return cache;
+}
+
+QString libraryShowKey(const QString& url, const QString& library, const QString& rev) {
+  return normalUrl(url) + QLatin1Char('|') + library + QLatin1Char('|') + rev;
+}
+
+QString libraryShowCacheFile(const QString& key) {
+  const QString root = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+  if (root.isEmpty()) {
+    return QString();
+  }
+  const QString digest = QString::fromLatin1(
+      QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha256).toHex());
+  return QDir(root).filePath(QStringLiteral("library-show-v1/%1.json").arg(digest));
+}
+
+void writeLibraryShowDisk(const QString& key, const QJsonObject& shown) {
+  const QString path = libraryShowCacheFile(key);
+  if (path.isEmpty() || !QDir().mkpath(QFileInfo(path).absolutePath())) {
+    return;
+  }
+  QSaveFile file(path);
+  if (file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(shown).toJson(QJsonDocument::Compact)) > 0) {
+    file.commit();
+  }
+}
+
+void rememberLibraryShow(const QString& key, const QJsonObject& shown) {
+  if (!key.isEmpty() && !shown.isEmpty() && !shown.contains(QStringLiteral("error"))) {
+    libraryShowCache().insert(key, shown);
+  }
+}
+
+// Memory, then the on-disk answer of an earlier process; empty on a miss.
+QJsonObject lookupLibraryShow(const QString& key) {
+  QHash<QString, QJsonObject>& cache = libraryShowCache();
+  if (const auto known = cache.constFind(key); known != cache.cend()) {
+    return known.value();
+  }
+  const QString path = libraryShowCacheFile(key);
+  QFile file(path);
+  if (!path.isEmpty() && file.open(QIODevice::ReadOnly)) {
+    const QJsonObject shown = QJsonDocument::fromJson(file.readAll()).object();
+    if (!shown.isEmpty() && !shown.contains(QStringLiteral("error")) &&
+        !shown.value(QStringLiteral("components")).toArray().isEmpty()) {
+      cache.insert(key, shown);
+      return shown;
+    }
+  }
+  return {};
+}
+
+QJsonObject cachedLibraryShow(const QString& url, const QString& library, const QString& rev) {
+  const QString key = libraryShowKey(url, library, rev);
+  if (const QJsonObject known = lookupLibraryShow(key); !known.isEmpty()) {
+    return known;
+  }
+  QJsonObject fields{{QStringLiteral("url"), url}, {QStringLiteral("id"), library}};
+  if (!rev.isEmpty()) {
+    fields.insert(QStringLiteral("rev"), rev);
+  }
+  const QJsonObject shown = command("library_show", fields);
+  if (!shown.contains(QStringLiteral("error")) && !shown.value(QStringLiteral("components")).toArray().isEmpty()) {
+    rememberLibraryShow(key, shown);
+    writeLibraryShowDisk(key, shown);
+  }
+  return shown;
+}
+
+// Parsed installed-library tiles are immutable at a revision. Keeping them
+// avoids rebuilding categories, suppliers, systems and configuration tables
+// from 799 JSON objects on every open and every filter refresh.
+QHash<QString, PickerPart>& pickerPartCache() {
+  static QHash<QString, PickerPart> cache;
+  return cache;
+}
+
+PickerPart cachedPickerPart(const QJsonObject& item) {
+  const QString key = normalUrl(str(item, "url")) + QLatin1Char('|') + str(item, "library") +
+                      QLatin1Char('|') + str(item, "rev") + QLatin1Char('|') + str(item, "id");
+  QHash<QString, PickerPart>& cache = pickerPartCache();
+  if (const auto known = cache.constFind(key); known != cache.cend()) {
+    return known.value();
+  }
+  const PickerPart parsed = pickerPart(item);
+  cache.insert(key, parsed);
+  return parsed;
 }
 
 // A source added (mitcad#1436): a clone its earlier removal left out of
@@ -757,9 +859,33 @@ LibraryBrowser::LibraryBrowser(QWidget* parent, CloudCommunity* cloud, JsonRunne
     m_restoreKey = settings.value(base + QStringLiteral("component")).toString();
     m_restorePending = !m_restoreGroup.isEmpty() || !m_restoreKey.isEmpty();
   }
+  QElapsedTimer listing;
+  listing.start();
+  m_deferInitialDetails = true;
   search();
-  qInfo().noquote() << QStringLiteral("Part picker opened: %1 parts for %2").arg(m_items.size()).arg(windowTitle());
+  qInfo().noquote() << QStringLiteral("Part picker opened: %1 parts for %2 in %3 ms")
+                           .arg(m_items.size())
+                           .arg(windowTitle())
+                           .arg(listing.elapsed());
   m_search->setFocus();
+}
+
+void LibraryBrowser::showEvent(QShowEvent* event) {
+  QDialog::showEvent(event);
+  if (!m_detailsPending) {
+    return;
+  }
+  m_detailsPending = false;
+  // Let the window and its tiles paint first. The first cold library_show
+  // may still take a moment; later windows read it from the cache.
+  QTimer::singleShot(50, this, [this] {
+    if (!m_fetching) {
+      QElapsedTimer details;
+      details.start();
+      select();
+      qInfo().noquote() << QStringLiteral("Library browser details ready in %1 ms").arg(details.elapsed());
+    }
+  });
 }
 
 void LibraryBrowser::setPrimary(bool enabled) {
@@ -865,17 +991,28 @@ void LibraryBrowser::search() {
       m_items.append(cloudComponentItem(component));
     }
   }
-  m_grid->setParts(tileParts());
+  // Fill and restore the restored selection without selecting intermediate
+  // first rows: each selection used to run library_show synchronously, so
+  // opening the browser loaded a wrong default tile and then the wanted one.
+  {
+    const QSignalBlocker filling(m_grid);
+    m_grid->setParts(tileParts());
+    if (m_restorePending && m_search->text().trimmed().isEmpty()) {
+      restorePlace();
+    } else {
+      m_grid->selectFirst(false);
+    }
+  }
   qInfo().noquote() << QStringLiteral("Library search '%1': %2 components, %3 hidden by the licence")
                            .arg(m_search->text())
                            .arg(components.size())
                            .arg(answer.value(QStringLiteral("hidden")).toInt());
-  if (m_restorePending && m_search->text().trimmed().isEmpty()) {
-    restorePlace();
+  if (m_deferInitialDetails) {
+    m_deferInitialDetails = false;
+    m_detailsPending = true;
   } else {
-    m_grid->selectFirst(false);
+    select();
   }
-  select();
   askCommunity();
   askPreviews();
 }
@@ -916,7 +1053,7 @@ QList<PickerPart> LibraryBrowser::tileParts() {
       part.previewGeneration = m_previewGenerations.value(part.previewFile);
       part.preview = !part.previewFile.isEmpty();
     } else {
-      part = pickerPart(item);
+      part = cachedPickerPart(item);
     }
     part.key = itemKey(item);
     m_keys << part.key;
@@ -1098,6 +1235,7 @@ void LibraryBrowser::askCommunity() {
 }
 
 void LibraryBrowser::select() {
+  const quint64 request = ++m_detailRequest;
   const int row = currentIndex();
   m_version->blockSignals(true);
   m_version->clear();
@@ -1166,8 +1304,65 @@ void LibraryBrowser::select() {
     askVersions(item);
     return;
   }
-  const QJsonObject shown = command("library_show", {{QStringLiteral("url"), str(item, "url")},
-                                                     {QStringLiteral("id"), str(item, "library")}});
+  const QString url = str(item, "url");
+  const QString library = str(item, "library");
+  const QString rev = str(item, "rev");
+  const QString cacheKey = libraryShowKey(url, library, rev);
+  const QJsonObject shown = lookupLibraryShow(cacheKey);
+  if (shown.isEmpty()) {
+    // A cold catalogue is read off the UI thread. The window stays
+    // interactive while library_show reads the fetched repository; later
+    // processes read the immutable revision from the disk cache.
+    m_details->setText(tr("<p>Loading %1…</p>").arg(escaped(str(item, "name"))));
+    fitDetails();
+    QJsonObject fields{{QStringLiteral("url"), url}, {QStringLiteral("id"), library}};
+    if (!rev.isEmpty()) {
+      fields.insert(QStringLiteral("rev"), rev);
+    }
+    const QPointer<LibraryBrowser> self = this;
+    const qint64 started = QDateTime::currentMSecsSinceEpoch();
+    QThreadPool::globalInstance()->start(QRunnable::create([self, item, request, fields, cacheKey, started] {
+      const QJsonObject loaded = command("library_show", fields);
+      const bool valid = !loaded.isEmpty() && !loaded.contains(QStringLiteral("error")) &&
+                         !loaded.value(QStringLiteral("components")).toArray().isEmpty();
+      if (valid) {
+        writeLibraryShowDisk(cacheKey, loaded);
+      }
+      if (self == nullptr) {
+        return;
+      }
+      QMetaObject::invokeMethod(
+          self.data(),
+          [self, item, request, loaded, valid, cacheKey, started] {
+            if (self == nullptr || self->m_detailRequest != request || self->m_fetching) {
+              return;
+            }
+            if (!valid) {
+              const QString reason = errorOf(loaded);
+              self->m_details->setText(tr("<p>The library catalogue could not be read: %1</p>")
+                                           .arg(escaped(reason.isEmpty() ? tr("unknown error") : reason)));
+              self->fitDetails();
+              self->setPrimary(false);
+              qWarning().noquote() << QStringLiteral("Library browser details failed: %1").arg(reason);
+              return;
+            }
+            rememberLibraryShow(cacheKey, loaded);
+            self->m_shown = loaded;
+            self->m_kept = loaded.value(QStringLiteral("versions")).toArray();
+            self->fillVersions(item, true);
+            self->showVersion();
+            if (!self->cloudLibraryOf(item).isEmpty()) {
+              self->askVersions(item);
+              self->askCatalogueOf(self->cloudLibraryOf(item));
+            }
+            qInfo().noquote() << QStringLiteral("Library browser details ready in %1 ms in the background")
+                                     .arg(QDateTime::currentMSecsSinceEpoch() - started);
+          },
+          Qt::QueuedConnection);
+    }));
+    return;
+  }
+  m_shown = shown;
   m_kept = shown.value(QStringLiteral("versions")).toArray();
   fillVersions(item, true);
   showVersion();
@@ -1456,9 +1651,7 @@ void LibraryBrowser::showVersion() {
     }
     return;
   }
-  m_shown = command("library_show", {{QStringLiteral("url"), str(item, "url")},
-                                     {QStringLiteral("id"), str(item, "library")},
-                                     {QStringLiteral("rev"), rev}});
+  m_shown = cachedLibraryShow(str(item, "url"), str(item, "library"), rev);
   QJsonObject component;
   for (const QJsonValue& value : m_shown.value(QStringLiteral("components")).toArray()) {
     if (str(value.toObject(), "id") == str(item, "id")) {
