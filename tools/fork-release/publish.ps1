@@ -76,7 +76,9 @@ $stage = Join-Path $env:TEMP "mitcad-fork-release-$Version"
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 $manifest = Join-Path $stage "update-manifest.json"
 
-$py = (Get-Command python -ErrorAction SilentlyContinue).Source
+$py = Get-Command python.exe -All -ErrorAction SilentlyContinue |
+    Where-Object { $_.Source -notmatch '\\WindowsApps\\' } |
+    Select-Object -First 1 -ExpandProperty Source
 if (-not $py) { throw "python not found on PATH" }
 
 # 1. Sign the manifest against this repo's release download URLs.
