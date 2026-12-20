@@ -87,8 +87,7 @@ bool isCommunityPlace(const QString& path, const QList<cloudlibrary::Group>& gro
 QStringList installedGroupPaths() {
   QStringList paths;
   QStringList keys;
-  const QJsonObject answer =
-      libraryCommand({{QStringLiteral("cmd"), QStringLiteral("library_search")}, {QStringLiteral("text"), QString()}});
+  const QJsonObject answer = cachedLibrarySearch({{QStringLiteral("text"), QString()}});
   for (const QJsonValue& component : answer.value(QStringLiteral("components")).toArray()) {
     for (const QJsonValue& group : component.toObject().value(QStringLiteral("groups")).toArray()) {
       QStringList names;

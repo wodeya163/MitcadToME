@@ -465,8 +465,7 @@ void Catalog::refresh(const QString& role, const CommandContext& context) {
   QJsonObject answer = libraryCommand(request);
   if (answer.contains(QStringLiteral("error"))) {
     // As Insert from Library searches, filtered by the role.
-    request.insert(QStringLiteral("cmd"), QStringLiteral("library_search"));
-    answer = libraryCommand(request);
+    answer = cachedLibrarySearch(request);
   }
   if (answer.contains(QStringLiteral("error"))) {
     problem = mitcad::modelMessage(answer.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")).toString());
@@ -551,8 +550,7 @@ void Catalog::refreshScrews(const CommandContext& context) {
   };
   QVector<Part> out;
   QSet<QString> seen;
-  const QJsonObject answer = libraryCommand({{QStringLiteral("cmd"), QStringLiteral("library_search")},
-                                             {QStringLiteral("unlicensed"), true}});
+  const QJsonObject answer = cachedLibrarySearch({{QStringLiteral("unlicensed"), true}});
   for (const QJsonValue& value : answer.value(QStringLiteral("components")).toArray()) {
     for (Part part : partsOf(value.toObject())) {
       if (!held(part) || seen.contains(libraryComponent(part))) {

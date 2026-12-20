@@ -102,6 +102,11 @@ QJsonObject libraryFetchCommand(const QString& url);
 // Runs a local library command; a failure is {"error": {"message"}}.
 QJsonObject libraryCommand(const QJsonObject& command);
 
+// Runs library_search and keeps a small number of recent answers for this
+// process. LibraryBrowser windows used to rebuild the same 799-component
+// catalogue on every opening. Fetches and source removals clear the cache.
+QJsonObject cachedLibrarySearch(const QJsonObject& query);
+
 // Fetches the URLs one after another with a progress dialog (Cancel ends
 // git); the answers in order (a failed one has "error"). Logs each. A
 // background fetch at start-up that is still running is ended first.

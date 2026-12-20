@@ -29,3 +29,41 @@ Measured on the installed 799-part `mitcad-parts` catalogue:
 | Reopen in a new process | about 7.5 s | 0.24 s listing + 0.43 s detail from disk |
 
 No `UI not responding for 5 s` watchdog entry appears during the cold load.
+
+## Selected-component detail and repeated searches
+
+The first pass exposed two remaining costs after the window became
+interactive:
+
+- a cold `library_show` built configuration tables and read designs for all
+  799 catalogue entries even though the picker showed one selected entry;
+- every new browser window ran the same `library_search` again.
+
+The second pass:
+
+- lets `library_show` take an optional `component` id. The filtered answer
+  contains that component with the same configuration tables and mount
+  frames, keeps the library-level metadata, and omits the repeated component
+  list from `manifest`. Calls without `component` keep the full answer;
+- keys in-memory and on-disk detail caches by the selected component as well
+  as URL, library and revision;
+- keeps the eight most recent `library_search` answers in memory. Fetching a
+  library or removing/adding a source clears them, so the next search reads
+  changed repositories;
+- uses that search cache in Insert from Library, the BUILD component
+  picker's supporting search and the group picker.
+
+Measured on the same installed 799-part catalogue:
+
+| Case | First pass | Second pass |
+|---|---:|---:|
+| Listing ready, first window in a process | 0.24–0.50 s | 0.10–0.16 s |
+| Cold selected-component details, no detail cache | about 7.56 s in the background | about 0.25 s in the background |
+| Selected-component details from the new-process disk cache | 0.43 s | 0.08–0.12 s |
+| Reopen in the same process | 0.25 s listing + 0.11 s details | 0.023–0.036 s listing + 0.051–0.054 s details |
+| Search portion on a repeated query | about 80–100 ms | cache hit, below 1 ms |
+
+The cold selected-component time is for a component whose details have not
+been cached before. Switching to another component also asks from the
+background and can be superseded by a newer selection; it no longer reads
+the designs of the other 798 components.

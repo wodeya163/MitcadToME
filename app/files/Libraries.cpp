@@ -4,7 +4,11 @@
 
 #include <exception>
 
+#include <QCache>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QProgressDialog>
 #include <QPointer>
 #include <QtLogging>
@@ -21,6 +25,22 @@ namespace {
 QJsonObject failed(const QString& message) {
   return {{QStringLiteral("error"), QJsonObject{{QStringLiteral("class"), QStringLiteral("other")},
                                                 {QStringLiteral("message"), message}}}};
+}
+
+struct LibrarySearchCache {
+  QMutex mutex;
+  QCache<QString, QJsonObject> answers{8};
+};
+
+LibrarySearchCache& librarySearchCache() {
+  static LibrarySearchCache cache;
+  return cache;
+}
+
+void forgetLibrarySearches() {
+  LibrarySearchCache& cache = librarySearchCache();
+  const QMutexLocker lock(&cache.mutex);
+  cache.answers.clear();
 }
 
 } // namespace
@@ -45,16 +65,38 @@ QJsonObject libraryCommand(const QJsonObject& command) {
   }
 }
 
+QJsonObject cachedLibrarySearch(const QJsonObject& query) {
+  QJsonObject command = query;
+  command.insert(QStringLiteral("cmd"), QStringLiteral("library_search"));
+  const QString key = QString::fromUtf8(QJsonDocument(command).toJson(QJsonDocument::Compact));
+  LibrarySearchCache& cache = librarySearchCache();
+  {
+    const QMutexLocker lock(&cache.mutex);
+    if (const QJsonObject* known = cache.answers.object(key)) {
+      return *known;
+    }
+  }
+  const QJsonObject answer = libraryCommand(command);
+  if (!answer.contains(QStringLiteral("error"))) {
+    const QMutexLocker lock(&cache.mutex);
+    cache.answers.insert(key, new QJsonObject(answer));
+  }
+  return answer;
+}
+
 QJsonObject markLibrarySource(const QString& url, const QStringList& remaining, bool removed) {
-  return libraryCommand({{QStringLiteral("cmd"), QStringLiteral("library_remove")},
-                         {QStringLiteral("url"), url},
-                         {QStringLiteral("sources"), QJsonArray::fromStringList(remaining)},
-                         {QStringLiteral("removed"), removed}});
+  const QJsonObject answer = libraryCommand({{QStringLiteral("cmd"), QStringLiteral("library_remove")},
+                                             {QStringLiteral("url"), url},
+                                             {QStringLiteral("sources"), QJsonArray::fromStringList(remaining)},
+                                             {QStringLiteral("removed"), removed}});
+  forgetLibrarySearches();
+  return answer;
 }
 
 void logLibraryFetch(const QString& url, const QJsonObject& answer) {
   const QJsonObject error = answer.value(QStringLiteral("error")).toObject();
   if (error.isEmpty()) {
+    forgetLibrarySearches();
     QStringList labels;
     for (const QJsonValue& version : answer.value(QStringLiteral("versions")).toArray()) {
       labels << version.toObject().value(QStringLiteral("text")).toString();

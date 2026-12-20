@@ -138,8 +138,13 @@ QHash<QString, QJsonObject>& libraryShowCache() {
   return cache;
 }
 
-QString libraryShowKey(const QString& url, const QString& library, const QString& rev) {
-  return normalUrl(url) + QLatin1Char('|') + library + QLatin1Char('|') + rev;
+QString libraryShowKey(const QString& url, const QString& library, const QString& rev,
+                       const QString& component = {}) {
+  QString key = normalUrl(url) + QLatin1Char('|') + library + QLatin1Char('|') + rev;
+  if (!component.isEmpty()) {
+    key += QStringLiteral("|component=") + component;
+  }
+  return key;
 }
 
 QString libraryShowCacheFile(const QString& key) {
@@ -188,14 +193,18 @@ QJsonObject lookupLibraryShow(const QString& key) {
   return {};
 }
 
-QJsonObject cachedLibraryShow(const QString& url, const QString& library, const QString& rev) {
-  const QString key = libraryShowKey(url, library, rev);
+QJsonObject cachedLibraryShow(const QString& url, const QString& library, const QString& rev,
+                              const QString& component) {
+  const QString key = libraryShowKey(url, library, rev, component);
   if (const QJsonObject known = lookupLibraryShow(key); !known.isEmpty()) {
     return known;
   }
   QJsonObject fields{{QStringLiteral("url"), url}, {QStringLiteral("id"), library}};
   if (!rev.isEmpty()) {
     fields.insert(QStringLiteral("rev"), rev);
+  }
+  if (!component.isEmpty()) {
+    fields.insert(QStringLiteral("component"), component);
   }
   const QJsonObject shown = command("library_show", fields);
   if (!shown.contains(QStringLiteral("error")) && !shown.value(QStringLiteral("components")).toArray().isEmpty()) {
@@ -917,6 +926,8 @@ int LibraryBrowser::currentIndex() const {
 }
 
 void LibraryBrowser::search() {
+  QElapsedTimer listing;
+  listing.start();
   QJsonObject query{{QStringLiteral("text"), m_search->text()},
                     {QStringLiteral("unlicensed"), m_unlicensed->isChecked()}};
   const QVariant licenses = m_license->currentData();
@@ -932,10 +943,11 @@ void LibraryBrowser::search() {
   if (m_reuseSearch && query == m_searchQuery && !m_searchAnswer.isEmpty()) {
     answer = m_searchAnswer;
   } else {
-    answer = command("library_search", query);
+    answer = cachedLibrarySearch(query);
     m_searchQuery = query;
     m_searchAnswer = answer;
   }
+  const qint64 searched = listing.elapsed();
   // Which clones it read: one per repository, removed sources' left out
   // (mitcad#1436).
   logLibraryClones(answer);
@@ -994,19 +1006,31 @@ void LibraryBrowser::search() {
   // Fill and restore the restored selection without selecting intermediate
   // first rows: each selection used to run library_show synchronously, so
   // opening the browser loaded a wrong default tile and then the wanted one.
+  qint64 tiled = 0;
+  qint64 gridded = 0;
+  qint64 restored = 0;
   {
     const QSignalBlocker filling(m_grid);
-    m_grid->setParts(tileParts());
+    const QList<PickerPart> tiles = tileParts();
+    tiled = listing.elapsed();
+    m_grid->setParts(tiles);
+    gridded = listing.elapsed();
     if (m_restorePending && m_search->text().trimmed().isEmpty()) {
       restorePlace();
     } else {
       m_grid->selectFirst(false);
     }
+    restored = listing.elapsed();
   }
   qInfo().noquote() << QStringLiteral("Library search '%1': %2 components, %3 hidden by the licence")
                            .arg(m_search->text())
                            .arg(components.size())
                            .arg(answer.value(QStringLiteral("hidden")).toInt());
+  qDebug().noquote() << QStringLiteral("Library browser listing profile: search %1 ms, tiles %2 ms, grid %3 ms, restore %4 ms")
+                            .arg(searched)
+                            .arg(tiled - searched)
+                            .arg(gridded - tiled)
+                            .arg(restored - gridded);
   if (m_deferInitialDetails) {
     m_deferInitialDetails = false;
     m_detailsPending = true;
@@ -1307,15 +1331,18 @@ void LibraryBrowser::select() {
   const QString url = str(item, "url");
   const QString library = str(item, "library");
   const QString rev = str(item, "rev");
-  const QString cacheKey = libraryShowKey(url, library, rev);
+  const QString componentId = str(item, "id");
+  const QString cacheKey = libraryShowKey(url, library, rev, componentId);
   const QJsonObject shown = lookupLibraryShow(cacheKey);
   if (shown.isEmpty()) {
-    // A cold catalogue is read off the UI thread. The window stays
-    // interactive while library_show reads the fetched repository; later
-    // processes read the immutable revision from the disk cache.
+    // A cold component is read off the UI thread. The window stays
+    // interactive while library_show reads the selected design; later
+    // processes read the immutable answer from the disk cache.
     m_details->setText(tr("<p>Loading %1…</p>").arg(escaped(str(item, "name"))));
     fitDetails();
-    QJsonObject fields{{QStringLiteral("url"), url}, {QStringLiteral("id"), library}};
+    QJsonObject fields{{QStringLiteral("url"), url},
+                       {QStringLiteral("id"), library},
+                       {QStringLiteral("component"), componentId}};
     if (!rev.isEmpty()) {
       fields.insert(QStringLiteral("rev"), rev);
     }
@@ -1651,7 +1678,7 @@ void LibraryBrowser::showVersion() {
     }
     return;
   }
-  m_shown = cachedLibraryShow(str(item, "url"), str(item, "library"), rev);
+  m_shown = cachedLibraryShow(str(item, "url"), str(item, "library"), rev, str(item, "id"));
   QJsonObject component;
   for (const QJsonValue& value : m_shown.value(QStringLiteral("components")).toArray()) {
     if (str(value.toObject(), "id") == str(item, "id")) {

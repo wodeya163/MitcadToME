@@ -595,8 +595,7 @@ PickerPart pickerPart(const build::Part& source) {
 QList<PickerPart> pickerParts(const QVector<build::Part>& parts) {
   // The fields a BUILD part does not keep: one search of every library.
   QHash<QString, PickerPart> known;
-  const QJsonObject answer = libraryCommand({{QStringLiteral("cmd"), QStringLiteral("library_search")},
-                                             {QStringLiteral("unlicensed"), true}});
+  const QJsonObject answer = cachedLibrarySearch({{QStringLiteral("unlicensed"), true}});
   logLibraryClones(answer); // which clones it read (mitcad#1436)
   for (const QJsonValue& value : answer.value(QStringLiteral("components")).toArray()) {
     const PickerPart found = pickerPart(value.toObject());

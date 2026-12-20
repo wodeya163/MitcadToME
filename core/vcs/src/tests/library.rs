@@ -237,6 +237,25 @@ fn libraries_are_fetched_and_read_at_their_versions() {
         pin["configurations"]["selector_values"],
         json!({"Size": ["M4", "M10"], "Length": ["10", "16", "20"]})
     );
+    // A picker asks for one selected component. It gets the same tables and
+    // library metadata without the design work for every other part.
+    let selected = library_command(
+        &cache,
+        None,
+        json!({"cmd": "library_show", "url": url, "component": "pin"}),
+    );
+    assert_eq!(selected["components"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        selected["components"][0]["configurations"],
+        pin["configurations"]
+    );
+    assert!(selected["manifest"].get("components").is_none());
+    let missing = library_command(
+        &cache,
+        None,
+        json!({"cmd": "library_show", "url": url, "component": "not-a-pin"}),
+    );
+    assert!(missing["components"].as_array().unwrap().is_empty());
     let listed = library_command(&cache, None, json!({"cmd": "library_list"}));
     assert_eq!(listed["libraries"][0]["id"], "test-pins", "{listed}");
     let preview = library_command(

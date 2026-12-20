@@ -674,6 +674,7 @@ fn show(cache: &LibraryCache, command: &Value) -> Result<Value, VcsError> {
     let repo = repo_of(cache, command)?;
     let commit = commit_of(&repo, command)?;
     let versions = repo.versions()?;
+    let component = optional(command, "component").filter(|id| !id.is_empty());
     let base = json!({
         "dir": repo.dir().to_string_lossy(),
         "url": repo.url(),
@@ -687,14 +688,36 @@ fn show(cache: &LibraryCache, command: &Value) -> Result<Value, VcsError> {
             let manifest = repo.manifest(commit)?;
             value["kind"] = json!("library");
             value["problems"] = json!(manifest.problems());
-            value["components"] = Value::Array(
-                manifest
-                    .components
-                    .iter()
-                    .map(|c| component_json(&repo, commit, &manifest, c, true))
-                    .collect(),
-            );
-            value["manifest"] = json!(manifest);
+            if let Some(id) = component {
+                // A picker needs the tables and mount frames of the selected
+                // component, not the designs of every part in the library.
+                // Keep the library-level metadata available to its details,
+                // but leave the manifest's component list out of this
+                // projection: it repeats the search answer's large catalogue.
+                value["components"] = Value::Array(
+                    manifest
+                        .components
+                        .iter()
+                        .filter(|c| c.id == id)
+                        .map(|c| component_json(&repo, commit, &manifest, c, true))
+                        .collect(),
+                );
+                let mut summary = serde_json::to_value(&manifest)
+                    .map_err(|e| invalid(format!("could not write the library manifest: {e}")))?;
+                if let Some(object) = summary.as_object_mut() {
+                    object.remove("components");
+                }
+                value["manifest"] = summary;
+            } else {
+                value["components"] = Value::Array(
+                    manifest
+                        .components
+                        .iter()
+                        .map(|c| component_json(&repo, commit, &manifest, c, true))
+                        .collect(),
+                );
+                value["manifest"] = json!(manifest);
+            }
         }
         RepoKind::Tutorials => {
             let (tutorials, entries, problems) = repo.tutorials(commit)?;
