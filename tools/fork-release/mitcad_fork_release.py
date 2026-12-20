@@ -257,7 +257,7 @@ def _api(method: str, url: str, token: str, body=None, raw=None, content_type=No
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=180) as resp:
+    with urllib.request.urlopen(req, timeout=3600) as resp:
         payload = resp.read()
         return resp.status, json.loads(payload.decode() or "null")
 
@@ -399,6 +399,17 @@ def main(argv):
             local = a[0]
             name = a[1] if len(a) > 1 else os.path.basename(local)
             asset_pairs.append((local, name))
+        part_dirs = _take(args, "--part-dir", 1)
+        if part_dirs:
+            directory = part_dirs[0][0]
+            part_files = sorted(
+                os.path.join(directory, entry)
+                for entry in os.listdir(directory)
+                if entry == "parts.json" or ".part" in entry
+            )
+            if not part_files:
+                raise SystemExit(f"no installer parts in {directory}")
+            asset_pairs.extend((path, os.path.basename(path)) for path in part_files)
         prerelease = any(x == "--prerelease" for x in args)
         upload_release(repo, tag, manifest, asset_pairs, prerelease=prerelease)
         return 0

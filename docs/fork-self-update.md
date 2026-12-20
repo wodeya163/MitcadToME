@@ -68,19 +68,30 @@ MitCad 的更新校验在发布版里是**编译期内嵌**的，不能靠改配
 同名资产已存在时直接停止，要求先递增版本。第一次从 `1.0.0` 更新到 `1.0.1` 后，
 此规则同样适用于之后的补丁更新。
 
-1. 在构建环境中按上游流程编译出 Windows NSIS 安装包（`mitcad-<version>-windows-x64.exe`）。
-2. 确认私钥文件就位，执行一键发布：
+1. 在构建环境中按上游流程编译出 Windows 离线 NSIS 安装包
+   （`mitcad-<version>-windows-x64-offline.exe`）。
+2. 生成该版本专属的 30 MiB 分片、完整校验值和断点续传引导器：
 
    ```powershell
-   .\tools\fork-release\publish.ps1 -Version 0.86.0 `
-       -Installer D:\build\mitcad-0.86.0-windows-x64.exe
+   .\tools\fork-release\make-windows-bootstrap.ps1 `
+       -Version 1.0.1 `
+       -Installer D:\build\mitcad-1.0.1-windows-x64-offline.exe
+   ```
+
+3. 确认私钥文件就位，使用上一步的 `PartsDir` 一键签名并发布：
+
+   ```powershell
+   .\tools\fork-release\publish.ps1 -Version 1.0.1 `
+       -Installer D:\build\release-parts\mitcad-1.0.1-windows-x64.exe `
+       -PartsDir D:\build\release-parts
    ```
 
    脚本会：
    - 用私钥签名 `update-manifest.json`（含安装包大小、SHA-256、下载地址）；
    - 用内嵌公钥回读校验清单与安装包；
-   - 在本 fork 创建/复用 `v<version>` Release，上传清单与安装包。
-3. 已安装的本 fork 构建启动后，每天检查一次
+   - 在本 fork 新建 draft Release，上传清单、引导器和分片，全部成功后才发布为
+     latest；已有 tag、Release 或同名资产时拒绝执行。
+4. 已安装的本 fork 构建启动后，每天检查一次
    `https://github.com/wodeya163/MitcadToME/releases/latest/download/update-manifest.json`，
    校验通过后提示安装更新。
 

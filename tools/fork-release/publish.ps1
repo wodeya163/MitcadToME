@@ -39,6 +39,7 @@ param(
     [string]$Repo = "wodeya163/MitcadToME",
     [string]$KeyFile = "E:\sc_tools\mitcad-fork-release.key",
     [string]$AssetName = "",
+    [string]$PartsDir = "",
     [switch]$Prerelease
 )
 
@@ -49,6 +50,9 @@ $repoRoot = Resolve-Path (Join-Path $here "..\..")
 if (-not (Test-Path -LiteralPath $Installer)) { throw "Installer not found: $Installer" }
 if (-not (Test-Path -LiteralPath $KeyFile))  { throw "Release key not found: $KeyFile" }
 if (-not $AssetName) { $AssetName = "mitcad-$Version-windows-x64.exe" }
+if ($PartsDir -and -not (Test-Path -LiteralPath (Join-Path $PartsDir "parts.json"))) {
+    throw "parts.json not found in PartsDir: $PartsDir"
+}
 
 # A version and its published assets are immutable. Refuse to repackage an
 # existing version instead of silently leaving or replacing an asset.
@@ -91,6 +95,7 @@ if ($LASTEXITCODE -ne 0) { throw "manifest verification failed" }
 # 3. Upload the manifest and installer to the GitHub release.
 $uploadArgs = @("upload", "--repo", $Repo, "--tag", $tag, "--manifest", $manifest,
                 "--asset", $Installer, $AssetName)
+if ($PartsDir) { $uploadArgs += @("--part-dir", (Resolve-Path -LiteralPath $PartsDir).Path) }
 if ($Prerelease) { $uploadArgs += "--prerelease" }
 & $py (Join-Path $here "mitcad_fork_release.py") @uploadArgs
 if ($LASTEXITCODE -ne 0) { throw "release upload failed" }
